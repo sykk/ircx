@@ -1,3 +1,0 @@
-ircx.command("loop", () => {
-  for (;;) {}
-});

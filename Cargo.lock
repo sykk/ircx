@@ -2018,7 +2018,6 @@ dependencies = [
  "ircx-store",
  "ring",
  "serde_json",
- "tempfile",
  "time",
  "tokio",
  "tracing",
@@ -2059,7 +2058,6 @@ dependencies = [
  "rquickjs",
  "serde",
  "serde_json",
- "tempfile",
  "thiserror 2.0.19",
  "tracing",
 ]
@@ -2077,13 +2075,11 @@ version = "0.1.1"
 dependencies = [
  "ircx-ipc",
  "keyring",
- "libc",
  "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.19",
- "time",
 ]
 
 [[package]]

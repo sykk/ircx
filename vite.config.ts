@@ -53,17 +53,4 @@ export default defineConfig({
     watch: { ignored: ["**/src-tauri/**", "**/target/**"] },
   },
   build: { target: "esnext", sourcemap: true },
-  test: {
-    environment: "jsdom",
-    setupFiles: ["./src/test/setup.ts"],
-    // Vitest blanks CSS imports by default, including `?raw` ones. The theme
-    // loader reads the built-in stylesheets that way, so those files — and no
-    // others — have to survive the trip.
-    css: { include: [/src\/styles\/themes\//] },
-    globals: true,
-    passWithNoTests: true,
-    // Agent worktrees under .claude hold full checkouts; without this vitest
-    // collects their tests alongside the real ones.
-    exclude: ["node_modules/**", "dist/**", ".claude/**", "target/**"],
-  },
 });

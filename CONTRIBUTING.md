@@ -31,7 +31,16 @@ match the Rust types.
 
 ## Run the checks
 
-Before pushing, run the same checks required by the repository:
+The integration and UI tests live in
+[sykk/ircx-tests](https://github.com/sykk/ircx-tests). Clone it beside this
+checkout and link the two:
+
+```sh
+scripts/checkout-tests.sh
+```
+
+Before pushing, run the same checks CI requires, in this checkout and then in
+`../ircx-tests`:
 
 ```sh
 cargo fmt --all
@@ -39,8 +48,11 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 npm run typecheck
 npm run lint
-npm run test
 ```
+
+In `../ircx-tests`, also run `npm run test`. If a change needs new or changed
+tests, open a PR in each repository on the same branch name; CI here runs the
+ircx-tests branch with that name, or `main` when there isn't one.
 
 Add tests for parsing, state transitions, and edge cases a server can trigger.
 Test behavior rather than whether a mock was called. Record checks that cannot

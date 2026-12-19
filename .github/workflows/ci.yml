@@ -37,6 +37,18 @@ jobs:
             exit 1
           fi
 
+      # The integration tests live in sykk/ircx-tests. They build into this
+      # target directory, so the cache above covers them too.
+      - run: scripts/checkout-tests.sh "$RUNNER_TEMP/ircx-tests"
+      - name: ircx-tests (Rust)
+        working-directory: ${{ runner.temp }}/ircx-tests
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          cargo fmt --all --check
+          cargo clippy --workspace --all-targets -- -D warnings
+          cargo test --workspace
+
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -48,5 +60,9 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      - run: npm run test
+      # The UI tests live in sykk/ircx-tests and run against this checkout.
+      - run: scripts/checkout-tests.sh "$RUNNER_TEMP/ircx-tests"
+      - name: ircx-tests (web)
+        working-directory: ${{ runner.temp }}/ircx-tests
+        run: npm run typecheck && npm run lint && npm run test
       - run: npx vite build

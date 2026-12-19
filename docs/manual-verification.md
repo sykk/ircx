@@ -130,7 +130,7 @@ covers what the icon says; these cover whether there is an icon to say it.
   confirm SASL PLAIN signs into the new account.
 - [ ] Register an account on a server whose `draft/account-registration`
   carries `email-required`, then run `/verify` with the emailed code. The rest
-  of that capability is `crates/ircx-core/tests/registration_ergo.rs`, which
+  of that capability is `ircx-tests/crates/ircx-core-tests/tests/registration_ergo.rs`, which
   registers and signs in against a real ergo; what it cannot reach is the
   verification path, because the code arrives by email and the rig has no MTA
   to read it out of.
@@ -151,7 +151,7 @@ covers what the icon says; these cover whether there is an icon to say it.
   see.
 - [ ] Have a channel operator withdraw one of *your* messages, and confirm the
   row says they took it away rather than you. Withdrawing your own is
-  `crates/ircx-core/tests/registration_ergo.rs`, through the server and back
+  `ircx-tests/crates/ircx-core-tests/tests/registration_ergo.rs`, through the server and back
   out of SQLite; somebody else doing it needs a second account with the power
   to, which is a rig this one is not.
 - [ ] Connect two authenticated sessions to a server with read markers. Move
@@ -234,8 +234,8 @@ cargo test -p ircx-core --test ergo -- --ignored --nocapture
 
 # DCC against HexChat, which is a different implementation of a protocol that
 # has no specification. Stands up its own server, display and client:
-scripts/dcc-interop.sh test
-scripts/dcc-interop.sh down
+ircx-tests/scripts/dcc-interop.sh test
+ircx-tests/scripts/dcc-interop.sh down
 cargo test -p ircx-core --test scram_ergo -- --ignored --nocapture
 cargo test -p ircx-core --test external_ergo -- --ignored --nocapture
 cargo test -p ircx-core --test gap_walk -- --ignored --nocapture

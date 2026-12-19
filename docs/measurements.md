@@ -507,7 +507,7 @@ waiting for, and the *Startup* table above did not move.
 
 ### What reading a page of history costs
 
-**Measured 2026-08-14** by `crates/ircx-store/tests/history_page.rs`, which is
+**Measured 2026-08-14** by `ircx-tests/crates/ircx-store-tests/tests/history_page.rs`, which is
 ignored by default and says how to run it. Release profile, a 100,000-message
 archive of one conversation on `TMPDIR`, medians of nine, every column taken on
 the same machine in the same sitting. The frontend pages back in 200s, so that
@@ -853,7 +853,7 @@ floor, not the whole cost. How far below the whole cost is the next section.
 
 ## The same burst through the real stack
 
-What the section above excludes, measured. `crates/ircx-core/tests/burst.rs`
+What the section above excludes, measured. `ircx-tests/crates/ircx-core-tests/tests/burst.rs`
 puts `n` ordinary clients in a channel against a local `ergo` and closes all
 their sockets at once, and times what reaches the events the frontend would be
 handed: the socket read, the line framing, the parse, the session state and the
@@ -930,7 +930,7 @@ ircx's own backfill working, and it is part of what the real stack does.
 
 ## What an archive command costs the connection
 
-**Measured 2026-08-05.** `crates/ircx-core/tests/archive_lock.rs`: a scripted
+**Measured 2026-08-05.** `ircx-tests/crates/ircx-core-tests/tests/archive_lock.rs`: a scripted
 server bursts 900 messages, sends a `PING`, and times the `PONG` — once with the
 archive quiet, once while `export_everything` runs over it, once while
 `delete_everything` does. 60,000 messages archived, 27 MB on disk, release
@@ -1026,7 +1026,7 @@ same mutex serialises is the section below.
 ## What an archive command costs a search
 
 **Measured 2026-08-07.** `a_search_typed_during_an_export` in
-`crates/ircx-core/tests/archive_lock.rs`, added because the section above kept
+`ircx-tests/crates/ircx-core-tests/tests/archive_lock.rs`, added because the section above kept
 listing this as untimed. Same archive as that probe — 60,000 messages, 27 MB,
 release profile, `TMPDIR` on btrfs — and no connection in it at all: a thread
 runs the archive command, and 50 ms later the main thread calls `Store::search`
@@ -1120,7 +1120,7 @@ past 56 MB — both of which the section below measures.
 ### What an export costs against a cold archive
 
 **Measured 2026-08-07.** `an_export_of_an_archive_nobody_has_read_yet` in
-`crates/ircx-store/tests/cold_archive.rs`. Every export figure above was taken
+`ircx-tests/crates/ircx-store-tests/tests/cold_archive.rs`. Every export figure above was taken
 seconds after the archive was seeded, so the file was entirely in the kernel's
 page cache. This probe covers an archive the kernel is not already holding.
 

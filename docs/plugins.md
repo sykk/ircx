@@ -252,7 +252,7 @@ ircx.annotate((message) => {
 ```
 
 Installable as it stands: `examples/plugins/units`. That directory is the copy
-`crates/ircx-plugin/tests/examples.rs` installs and runs, so an example that
+`ircx-tests/crates/ircx-plugin-tests/tests/examples.rs` installs and runs, so an example that
 stopped working fails the build rather than the person who trusted it. The one
 difference from the manifest above is `"channels": ["*"]`, which makes the
 install dialogue ask which conversations it may watch.
@@ -280,7 +280,7 @@ Three properties, and the first is what makes the other two affordable.
   to the caller that submitted it rather than appended, and its echo arrives as
   an update to that copy, so neither path reaches an annotator. This is not a
   rule that was decided; it falls out of how a sent message is delivered, and
-  `crates/ircx-core/tests/ergo.rs` is what established it. Anything that wants
+  `ircx-tests/crates/ircx-core-tests/tests/ergo.rs` is what established it. Anything that wants
   to annotate what you said would have to change that path first.
 - **Messages are handed over in batches.** A netsplit rejoin or a history
   backfill is hundreds of messages, and one call per batch keeps the call count
@@ -393,8 +393,8 @@ it was handed, the host asking rules on arrival, the raise surviving a restart,
 and the channel going loud.
 
 Installable as it stands: `examples/plugins/deploys`, which
-`crates/ircx-plugin/tests/examples.rs` installs and runs, and which
-`crates/ircx-core/tests/ergo.rs` drives against a real server.
+`ircx-tests/crates/ircx-plugin-tests/tests/examples.rs` installs and runs, and which
+`ircx-tests/crates/ircx-core-tests/tests/ergo.rs` drives against a real server.
 
 ```json
 {

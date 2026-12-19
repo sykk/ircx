@@ -51,8 +51,8 @@ been restarted is not party to a transfer it was party to before, so
 relaunch, which is correct.
 
 The protocol has no specification, so ircx agreeing with itself proves nothing
-about it. `crates/ircx-core/tests/hexchat_dcc.rs` drives the real stack against
-HexChat — an offer each way, a resume each way — and `scripts/dcc-interop.sh`
+about it. `ircx-tests/crates/ircx-core-tests/tests/hexchat_dcc.rs` drives the real stack against
+HexChat — an offer each way, a resume each way — and `ircx-tests/scripts/dcc-interop.sh`
 stands up the server, the display and the client it needs. It is ignored by
 default like the other live probes. Two things in that rig are worth knowing
 before changing it: HexChat has to be throttled, because on loopback a few

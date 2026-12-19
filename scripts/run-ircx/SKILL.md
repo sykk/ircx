@@ -292,9 +292,12 @@ needs a display, and it will refuse to start if another dev server holds port
 
 ## Test
 
+The integration and UI tests are in `sykk/ircx-tests`; `scripts/checkout-tests.sh`
+clones it to `../ircx-tests` and links it to this checkout.
+
 ```bash
-npm run typecheck && npm run lint && npx vitest run
-cargo test --workspace
+npm run typecheck && npm run lint && cargo test --workspace
+cd ../ircx-tests && npm run typecheck && npm run lint && npm run test && cargo test --workspace
 ```
 
 Do not set `CARGO_TARGET_DIR`. The default is `<checkout>/target`, which is

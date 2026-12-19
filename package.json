@@ -16,7 +16,7 @@
     "tauri:build:win": "scripts\\dev-windows.cmd build",
     "lint": "eslint . --max-warnings 0",
     "typecheck": "tsc --noEmit",
-    "test": "cross-env NODE_OPTIONS=--no-experimental-webstorage vitest run",
+    "test": "npm --prefix ../ircx-tests run test",
     "bindings": "cargo test -p ircx-ipc"
   },
   "dependencies": {

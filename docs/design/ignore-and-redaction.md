@@ -67,10 +67,10 @@ connected to can still be undone.
 The same argument reaches registration and redaction, and for the same
 reason: both were written against a script this project also wrote, so passing
 it proves the two halves agree rather than that either is right.
-`crates/ircx-core/tests/registration_ergo.rs` registers an account against a
+`ircx-tests/crates/ircx-core-tests/tests/registration_ergo.rs` registers an account against a
 real ergo, signs in with it, says something and withdraws it, and then reads
 the archive back — the row blanked, the words out of the search index.
-`scripts/registration-rig.sh` stands the server up, because neither capability
+`ircx-tests/scripts/registration-rig.sh` stands the server up, because neither capability
 is on in a stock one: registration needs `accounts.registration.enabled`, and
 ergo does not advertise `draft/message-redaction` at all until
 `history.retention.allow-individual-delete` is. A run against a server without

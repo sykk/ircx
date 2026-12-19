@@ -1,0 +1,64 @@
+# The settings dialog
+
+Moved unedited from `AGENTS.md`; only the headings are new.
+
+All of it lives in a dialog over the conversation, in
+`src/components/settings`, and **the dialog has no scrim**. That is the whole
+of the design: what ruled a sheet out was never the overlay but the scrim,
+because every control on the Appearance page changes how a conversation reads
+and dimming the window behind dims the only evidence any of them can be judged
+against. `SettingsOverlay` is told apart from the client by its own border and
+shadow instead, and what it does not cover stays lit. It is modal all the same —
+`aria-modal`, the focus trap in `useDialogFocus` — because the pages behind
+cannot be worked while their own settings are being changed.
+
+Two shapes were built before it and both are instructive. A second window kept
+the evidence and cost a second webview, a copy of every setting crossing
+between them, and a page that could not see a conversation. A pane of the
+layout kept it and charged the tree: a leaf that was not a conversation, a
+floor of its own for the divider beside it, and a second answer to "which pane
+is the reader in" for everything that asks. The dialog keeps the evidence and
+owes neither, so `AppState.settings` is a `SectionId | null` and nothing that
+walks the panes has to be told to pass over it.
+
+Escape and a click outside both close it, and both decline while a page has a
+request in flight — `SettingsBusy`, which `Done` is already disabled by:
+closing loses the answer. Escape from inside a field is not a close at all, on
+`isTextEntry`, because that is how a value being typed is abandoned and the
+token editor behind Custom… is nothing but fields.
+
+The sample channel stays. `previewChannel.ts`, drawn by `buildRows` and
+`renderRow` — the timeline's own — is what the page shows in the middle of the
+dialog while the reader's real channel reads around it, and the only evidence
+there is on a first run. It is the real render path because the components
+under it read the presentation out of the store, so a preview cannot show a
+layout the client would not, and it is scripted for what `groups.ts` makes of
+it: a run, an addressed pair, a declared topic and a message in no group, which
+are the four states a spine has.
+
+The sections are `sections.ts`, and Networks is no longer the gap among them.
+It was one for as long as settings was a window of its own: configuring a
+network is the onboarding flow, its last step watches the connection it
+started, and that window ran no event bridge to watch it with. A dialog inside
+the client does, so `Connecting` reads the store the sidebar reads.
+
+The flow moved whole rather than being written again — `NetworksPage` draws the
+same `Onboarding` the first launch does, on a `start` that skips the chooser.
+Which screen the page is on is `AppState.setup`, in the store rather than in the
+component, because the entry points are not the component: the sidebar's `+`, a
+network row's menu, the channel header's `⋮` and the palette each mean
+"configure this one", and `openSetup` opens settings on Networks and names the
+network in one write. Nothing else edits a network, which is what the
+standalone dialog had become.
+
+That form is the one screen in settings that claims Escape. The dialog declines
+Escape from inside a field, so that a value being typed is what the key
+abandons, and this form opens with a field focused — which left the key doing
+nothing at all on a screen that used to close with it. It goes back to the
+list, and focus goes back to the dialog with it: a field that unmounts leaves
+focus on `body`, outside the React tree the dialog's own handler listens in.
+
+A page that lays out against the window rather than against what holds it will
+clip; the Appearance rail was found doing exactly that, and asks its container
+rather than the viewport for the room to sit beside the preview. The dialog is
+sized so that it has it on the window this app opens at.

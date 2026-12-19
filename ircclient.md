@@ -26,8 +26,9 @@ account setup understandable without prior IRC administration knowledge.
 ## Current scope
 
 The [README status](README.md#status) lists what the current build implements.
-The current milestone excludes custom message encryption, voice, built-in file
-hosting, threads, and cloud sync. `EncryptionState` remains `Plaintext`.
+The current milestone excludes custom message encryption, built-in file
+hosting, threads, and cloud sync. Voice and video are planned for later, not
+excluded. `EncryptionState` remains `Plaintext`.
 
 Attachments are links and metadata: a file is uploaded to a provider and its
 address is what goes into the conversation. DCC is the other way of sending
@@ -47,7 +48,8 @@ in the historical prompt is not planned merely because it appeared there.
 
 - Code and tests define implemented behavior.
 - [AGENTS.md](AGENTS.md) defines layer boundaries, repository conventions, and
-  milestone constraints.
+  milestone constraints. [The design notes](docs/design/) record why each area
+  works the way it does.
 - [The visual mockup](docs/mockup.png) defines the minimal application shape;
   [the readability study](readability/READABILITY.md) defines timeline reading
   behavior where the two differ.

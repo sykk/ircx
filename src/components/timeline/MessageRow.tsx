@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { Annotation, ChatMessage } from "@/types";
 import { ipc } from "@/lib/ipc";
 import { nickColor } from "@/lib/nickColor";
@@ -41,6 +41,10 @@ interface MessageRowProps {
   /** Use the every-line sender prefix for this row even when the reader has
    * not asked for it globally. */
   prefixSender?: boolean;
+  /** A classic theme's line, given the body to put where its format says
+   * `{text}`. Replaces the sender prefix and the nick an action or notice
+   * writes for itself: the format states both. */
+  classicLine?: (body: ReactNode) => ReactNode;
 }
 
 export function MessageRow({
@@ -57,6 +61,7 @@ export function MessageRow({
   flashing,
   failure,
   prefixSender = false,
+  classicLine,
 }: MessageRowProps) {
   const loud = isHighlight(message, highlight, present);
   // A rule raised this line to the same loudness a mention has, so it is marked
@@ -136,8 +141,16 @@ export function MessageRow({
             className="selectable font-[family-name:var(--font-ui)]"
             style={{ lineHeight: "var(--timeline-body-leading)" }}
           >
-            <SenderPrefix message={message} forced={prefixSender} nickColors={nickColors} />
-            <Body message={message} highlight={loud ? highlight : null} nickColors={nickColors} />
+            {classicLine ? (
+              classicLine(
+                <Body message={message} highlight={loud ? highlight : null} nickColors={nickColors} bare />,
+              )
+            ) : (
+              <>
+                <SenderPrefix message={message} forced={prefixSender} nickColors={nickColors} />
+                <Body message={message} highlight={loud ? highlight : null} nickColors={nickColors} />
+              </>
+            )}
           </div>
 
           {message.attachments.map((attachment) => (
@@ -266,10 +279,14 @@ function Body({
   message,
   highlight,
   nickColors,
+  bare = false,
 }: {
   message: ChatMessage;
   highlight: HighlightRule | null;
   nickColors: boolean;
+  /** The words alone, without the `* nick` or `-nick-` an action or a notice
+   * writes in front of them, for a classic line whose format writes its own. */
+  bare?: boolean;
 }) {
   // Before every other shape, because a withdrawn message has no shape left:
   // there is no text to draw as an action, a notice or prose. What stays is
@@ -282,6 +299,15 @@ function Body({
         {own
           ? `${message.sender.nick} withdrew this message`
           : `${message.redactedBy} removed this message`}
+      </span>
+    );
+  }
+
+  if (bare && message.kind === "action") return <IrcText text={message.text} highlight={highlight} />;
+  if (bare && message.kind === "notice") {
+    return (
+      <span style={{ color: "var(--text-secondary)" }}>
+        <Markdown text={message.text} urls={urlsOf(message)} highlight={highlight} />
       </span>
     );
   }

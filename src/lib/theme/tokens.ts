@@ -34,6 +34,7 @@ export const TOKEN_GROUPS: readonly string[] = [
   "Radii",
   "Timeline density",
   "Timeline layout",
+  "Classic lines",
   "Focus ring",
   "Scrollbar",
   "Depth",
@@ -137,6 +138,17 @@ export const TOKEN_CATALOGUE: Readonly<Record<string, TokenSpec>> = {
     kind: "keyword",
     options: ["solid", "dotted", "dashed"],
   },
+
+  /* Only a classic theme defines these, and the editor lists them only for a
+   * theme that does. */
+  "--classic-prefix": { group: "Classic lines", kind: "color" },
+  "--classic-event": { group: "Classic lines", kind: "color" },
+  "--classic-dim": { group: "Classic lines", kind: "color" },
+  "--classic-bracket": { group: "Classic lines", kind: "color" },
+  "--classic-host": { group: "Classic lines", kind: "color" },
+  "--classic-channel": { group: "Classic lines", kind: "color" },
+  "--member-op": { group: "Classic lines", kind: "color" },
+  "--member-voice": { group: "Classic lines", kind: "color" },
 
   "--focus-ring-width": { group: "Focus ring", kind: "length" },
   "--focus-ring-offset": { group: "Focus ring", kind: "length" },

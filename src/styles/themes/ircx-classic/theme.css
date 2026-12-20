@@ -1,7 +1,7 @@
-/* A black terminal, the way a client that printed `<nick>` beside every line
- * looked. The layout it goes with — no spine, the time and `<nick>` in front
- * of every line — and the mono faces are in this theme's theme.json, as
- * defaults beneath whatever the reader has set (docs/design/themes.md).
+/* A black terminal, the way irssi looked. This is a classic theme: its
+ * theme.json says so, and the lines it writes — `<@nick>` on every message and
+ * a -!- in front of every event — come from the formats there, drawn in the
+ * --classic-* tokens below (docs/design/themes.md).
  *
  * The old clients had sixteen colours and no contrast floor. This one keeps
  * their weight and their black ground and gives up their exact values, because
@@ -101,6 +101,19 @@
   --timeline-group-gap: 0px;
   --timeline-digest-gap: 0px;
   --timeline-rule-style: dotted;
+
+  /* The classic lines, after irssi's default theme: a blue -!- in front of
+   * every event, hosts in cyan, channels bright, brackets grey, and the two
+   * ranks that matter in their own colours. Each solved for 4.5:1 against
+   * --surface-active, the lightest ground a line is drawn on. */
+  --classic-prefix: #6a8ff0;
+  --classic-event: #c39cff;
+  --classic-dim: #8f8f8f;
+  --classic-bracket: #8f8f8f;
+  --classic-host: #5fc8d0;
+  --classic-channel: #ffffff;
+  --member-op: #5fd38a;
+  --member-voice: #e0c36a;
 
   --focus-ring-width: 2px;
   --focus-ring-offset: 1px;

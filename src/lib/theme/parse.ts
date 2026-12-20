@@ -1,3 +1,4 @@
+import { parseClassic, type ClassicTheme } from "./classic";
 import { parseThemeTimeline } from "./presentation";
 import { parseThemeFaces } from "./typography";
 import type { Appearance, ThemeKind, ThemeManifest } from "./types";
@@ -150,6 +151,17 @@ export function parseManifest(json: string): {
   const faces = parseThemeFaces(fields.faces);
   problems.push(...faces.problems);
 
+  let classic: ClassicTheme | null = null;
+  if (kind === "classic") {
+    const parsed = parseClassic(fields.classic);
+    problems.push(...parsed.problems);
+    classic = parsed.classic;
+  } else if (fields.classic !== undefined) {
+    problems.push(
+      'theme.json has "classic" but not "kind": "classic". The line formats are only read by a classic theme.',
+    );
+  }
+
   if (problems.length > 0) return { manifest: null, problems };
 
   return {
@@ -161,6 +173,7 @@ export function parseManifest(json: string): {
       kind,
       timeline: timeline.timeline,
       faces: faces.faces,
+      classic,
     },
     problems: [],
   };

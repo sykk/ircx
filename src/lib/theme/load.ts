@@ -1,5 +1,6 @@
 import type { ThemeSource } from "@/types";
 import { parseManifest, parseStylesheet } from "./parse";
+import { CLASSIC_TOKENS } from "./classic";
 import { REQUIRED_TOKENS } from "./tokens";
 import type { Theme, ThemeLoad } from "./types";
 import { uiStylesheetProblem } from "./ui-css";
@@ -20,8 +21,8 @@ export { REQUIRED_TOKENS };
  * lands here like any other theme that is gone. */
 export const FALLBACK_THEME_ID = "ircx-reading";
 
-/** The built-in classic theme: black ground, no spine, and the time and
- * `<nick>` in front of every line, all of it in its own theme.json. */
+/** The built-in classic theme, and the one built-in of the classic kind: a
+ * black ground and irssi's lines, all of it in its own theme.json. */
 export const CLASSIC_THEME_ID = "ircx-classic";
 
 /** Two built-in themes, one of each look the rework settled on
@@ -57,11 +58,15 @@ export function loadTheme(source: ThemeSource): ThemeLoad {
   const { tokens, problems: stylesheetProblems } = parseStylesheet(source.stylesheet);
   problems.push(...manifestProblems, ...stylesheetProblems);
 
-  const missing = REQUIRED_TOKENS.filter((token) => !(token in tokens));
+  // A classic theme draws its lines in tokens of its own, which nothing else
+  // reads: a modern theme does not have to define them.
+  const required =
+    manifest?.kind === "classic" ? [...REQUIRED_TOKENS, ...CLASSIC_TOKENS] : REQUIRED_TOKENS;
+  const missing = required.filter((token) => !(token in tokens));
   if (missing.length > 0) {
     problems.push(
       `theme.css leaves ${missing.length === 1 ? "one property" : `${missing.length} properties`} undefined: ${missing.join(", ")}. ` +
-        "Give each one a value; copying it from src/styles/themes/ircx-reading/theme.css and changing it is the usual way.",
+        `Give each one a value; copying it from src/styles/themes/${manifest?.kind === "classic" ? "ircx-classic" : "ircx-reading"}/theme.css and changing it is the usual way.`,
     );
   }
 

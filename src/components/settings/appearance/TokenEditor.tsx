@@ -49,6 +49,12 @@ export function TokenEditor({ theme, onBack }: { theme: Theme; onBack: () => voi
    * warnings have to be argued against: a nick is checked against the surfaces
    * as they now are, not as the theme's author left them. */
   const merged = { ...theme.tokens, ...edits };
+  /* Only the tokens this theme defines: the classic ones are in the catalogue
+   * for the themes that have them and mean nothing to the rest. */
+  const tokensIn = (group: string) =>
+    Object.entries(TOKEN_CATALOGUE).filter(
+      ([token, spec]) => spec.group === group && token in theme.tokens,
+    );
   const changed = Object.keys(edits).length;
 
   /* The gates in src/lib/theme/overrides.ts run when the record is read back at
@@ -109,10 +115,9 @@ export function TokenEditor({ theme, onBack }: { theme: Theme; onBack: () => voi
         </div>
       </header>
 
-      {TOKEN_GROUPS.map((group) => (
+      {TOKEN_GROUPS.filter((group) => tokensIn(group).length > 0).map((group) => (
         <Group key={group} title={group}>
-          {Object.entries(TOKEN_CATALOGUE)
-            .filter(([, spec]) => spec.group === group)
+          {tokensIn(group)
             .map(([token, spec]) => (
               <Field
                 key={token}

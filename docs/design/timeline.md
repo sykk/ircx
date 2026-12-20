@@ -100,7 +100,10 @@ wrote, because a preset was code here. So the bundle moved into the theme:
 choosing its look (`docs/design/themes.md`, `examples/themes/README.md`).
 
 Two themes ship, one for each look the rework settled on: Reading room, the
-default, with the spine and prose faces; and Classic IRC, without either. Every
+default, with the spine and prose faces; and Classic IRC, the classic kind, which
+writes one line per event from format strings (`src/lib/theme/classic.ts`,
+`src/components/timeline/Classic.tsx`). Everything in this note about runs, the
+spine and the head of a run is the modern kind's. Every
 other look is a theme somebody installs, and the retired built-in ids are mapped
 to the nearer of the two where a stored id is read (`apply.ts`).
 

@@ -1,18 +1,22 @@
 {
   "name": "Classic IRC",
   "author": "ircx",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "appearance": "dark",
+  "kind": "classic",
   "timeline": {
-    "spine": false,
-    "clock": "24h",
-    "clockSide": "left",
-    "nickBrackets": true,
-    "nickEveryLine": true,
-    "align": "rail"
+    "clock": "24h"
   },
   "faces": {
     "prose": "mono",
     "mono": "jetbrains"
+  },
+  "classic": {
+    "nick": "inline",
+    "wrap": "hang-text",
+    "marker": "rule",
+    "formats": {
+      "day": "{dim:---} Day changed {date}"
+    }
   }
 }

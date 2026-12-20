@@ -18,6 +18,10 @@ the second block of every exchange the reader was in.
 
 ## Presentation settings
 
+> **Proposed change:** `themes.md` lets a theme set these as defaults the
+> reader can still override, and dissolves presets into theme files. Until
+> that ships, what follows is current.
+
 The spine, the clock's format, whether it is set before the spine or on either
 side of the nickname, whether the name is stated in front of every line or once
 above the run, and the angle
@@ -87,6 +91,10 @@ scaling `window.innerWidth` — it goes to the webview's own zoom, where every
 measurement scales together.
 
 ## Presets
+
+> **Proposed change:** `themes.md` lets a theme set these as defaults the
+> reader can still override, and dissolves presets into theme files. Until
+> that ships, what follows is current.
 
 A look is more than a palette, so `src/lib/theme/presets.ts` is what bundles
 one: a theme, the timeline settings and the two faces, applied together and each

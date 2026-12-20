@@ -17,17 +17,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ircx_ipc::{
-    ChatMessage, CommandOutcome, ComposerAction, InstalledPlugin, MessageKind, PluginCommand,
-    PluginGrants, PluginPermission, PluginPermissionInfo, PluginSetting, PluginSettingKind,
-    PluginSettingOption,
+    ChatMessage, CommandOutcome, ComposerAction, InstalledPlugin, MessageKind, PluginActionIcon,
+    PluginCommand, PluginGrants, PluginPermission, PluginPermissionInfo, PluginSetting,
+    PluginSettingKind, PluginSettingOption,
 };
 use ircx_net::http::request::{BodyPart, Request, RequestBody, RequestPolicy};
 use ircx_net::http::{fetch, FetchPolicy};
 use ircx_plugin::{
-    ActionRequest, ArrivedMessage, CommandReply, CommandRequest, ContextMessage, Failure, Fetched,
-    Fetcher, Grants, Installed, OutgoingAnswer, OutgoingRequest, Permission, PluginAction,
-    PluginBody, PluginFailure, PluginPart, PluginRequest, PluginResponse, PluginRuntime, Route,
-    SettingKind, SettingSpec, Transformer,
+    ActionIcon, ActionRequest, ArrivedMessage, CommandReply, CommandRequest, ContextMessage,
+    Failure, Fetched, Fetcher, Grants, Installed, OutgoingAnswer, OutgoingRequest, Permission,
+    PluginAction, PluginBody, PluginFailure, PluginPart, PluginRequest, PluginResponse,
+    PluginRuntime, Route, SettingKind, SettingSpec, Transformer,
 };
 
 use crate::dispatch;
@@ -350,6 +350,19 @@ pub fn describe_action(action: &PluginAction) -> ComposerAction {
         id: action.action.id.clone(),
         label: action.action.label.clone(),
         picks_files: action.action.picks_files,
+        icon: action.action.icon().map(drawn),
+    }
+}
+
+fn drawn(icon: ActionIcon) -> PluginActionIcon {
+    match icon {
+        ActionIcon::Paperclip => PluginActionIcon::Paperclip,
+        ActionIcon::Upload => PluginActionIcon::Upload,
+        ActionIcon::Image => PluginActionIcon::Image,
+        ActionIcon::Link => PluginActionIcon::Link,
+        ActionIcon::Code => PluginActionIcon::Code,
+        ActionIcon::Smile => PluginActionIcon::Smile,
+        ActionIcon::Clock => PluginActionIcon::Clock,
     }
 }
 

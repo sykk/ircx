@@ -338,6 +338,24 @@ pub struct ComposerAction {
     pub label: String,
     /// Whether pressing it asks for files first.
     pub picks_files: bool,
+    /// The glyph it is drawn with instead of its label, which is then the
+    /// tooltip. `None` draws the label.
+    pub icon: Option<PluginActionIcon>,
+}
+
+/// The glyphs a plugin's button may be drawn with. The window draws each one;
+/// the plugin only names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginActionIcon {
+    Paperclip,
+    Upload,
+    Image,
+    Link,
+    Code,
+    Smile,
+    Clock,
 }
 
 /// The kinds of field a plugin may declare. The page draws each one; the

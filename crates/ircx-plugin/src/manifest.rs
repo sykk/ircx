@@ -242,6 +242,64 @@ pub struct ActionSpec {
     /// then handed. Needs `read-picked-files`.
     #[serde(default)]
     pub picks_files: bool,
+    /// One of the glyphs ircx draws, by name. The plugin chooses among them
+    /// and supplies none of its own: see [`ActionIcon`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
+}
+
+impl ActionSpec {
+    /// The glyph it is drawn with, or `None` for its label. A manifest naming
+    /// one ircx does not draw is refused at install, so this is `None` only
+    /// when it named none.
+    pub fn icon(&self) -> Option<ActionIcon> {
+        self.icon.as_deref().and_then(ActionIcon::named)
+    }
+}
+
+/// The glyphs a composer action may be drawn with. A closed set the host
+/// draws, as a setting's kinds are: a plugin that could hand over its own
+/// image could draw a padlock or the client's own send button beside the
+/// composer, and an SVG is a document, not a picture. Growing the set is a
+/// change to ircx, not to a plugin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionIcon {
+    Paperclip,
+    Upload,
+    Image,
+    Link,
+    Code,
+    Smile,
+    Clock,
+}
+
+impl ActionIcon {
+    pub const ALL: [Self; 7] = [
+        Self::Paperclip,
+        Self::Upload,
+        Self::Image,
+        Self::Link,
+        Self::Code,
+        Self::Smile,
+        Self::Clock,
+    ];
+
+    /// What a manifest calls it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Paperclip => "paperclip",
+            Self::Upload => "upload",
+            Self::Image => "image",
+            Self::Link => "link",
+            Self::Code => "code",
+            Self::Smile => "smile",
+            Self::Clock => "clock",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|icon| icon.name() == name)
+    }
 }
 
 /// A slash command the plugin adds. Declared here rather than discovered at
@@ -375,6 +433,11 @@ impl Manifest {
             if !action_ids.insert(action.id.as_str()) {
                 return Err(ManifestError::Undeclared("declares an action twice"));
             }
+            if let Some(icon) = &action.icon {
+                if ActionIcon::named(icon).is_none() {
+                    return Err(ManifestError::Icon(action.id.clone(), icon.clone()));
+                }
+            }
         }
         if !self.actions.is_empty() && !self.requests.holds(Permission::AddActions) {
             return Err(ManifestError::Undeclared(
@@ -494,6 +557,8 @@ pub enum ManifestError {
     NotRequested(String),
     #[error("its setting {0} {1}")]
     Setting(String, &'static str),
+    #[error("its action {0} asks for an icon ircx does not draw: {1}")]
+    Icon(String, String),
 }
 
 #[cfg(test)]
@@ -610,5 +675,38 @@ mod tests {
             .map(|n| format!(r#"{{"id":"a{n}","label":"A"}}"#))
             .collect();
         assert!(with_actions(granted, &format!("[{}]", nine.join(","))).is_err());
+    }
+
+    /// A plugin names one of the host's glyphs or none, and a name the host
+    /// does not draw is refused rather than drawn as the label: the author
+    /// asked for a picture, and a silent fallback hides the typo.
+    #[test]
+    fn an_action_icon_is_one_the_host_draws() {
+        let granted = r#"["add-actions"]"#;
+        for icon in ActionIcon::ALL {
+            let manifest = with_actions(
+                granted,
+                &format!(r#"[{{"id":"a","label":"A","icon":"{}"}}]"#, icon.name()),
+            )
+            .expect("a glyph the host draws");
+            assert_eq!(manifest.actions[0].icon(), Some(icon));
+        }
+        let plain = with_actions(granted, r#"[{"id":"a","label":"A"}]"#).expect("no icon");
+        assert_eq!(plain.actions[0].icon(), None);
+
+        for unknown in ["rocket", "Paperclip", "", "data:image/svg+xml,<svg/>"] {
+            let refused = with_actions(
+                granted,
+                &format!(
+                    r#"[{{"id":"a","label":"A","icon":{}}}]"#,
+                    serde_json::json!(unknown)
+                ),
+            )
+            .expect_err(unknown);
+            assert_eq!(
+                refused.to_string(),
+                format!("its action a asks for an icon ircx does not draw: {unknown}")
+            );
+        }
     }
 }

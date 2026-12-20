@@ -1,14 +1,26 @@
 import { useMemo, useState } from "react";
+import { Icon, type IconName } from "@/components/common/Icon";
 import { formatBytes } from "@/lib/bytes";
 import { chooseFiles, ipc, reasonOr } from "@/lib/ipc";
 import { useAppStore } from "@/store";
-import type { ComposerAction, PluginRequestProgress } from "@/types";
+import type { ComposerAction, PluginActionIcon, PluginRequestProgress } from "@/types";
+
+/** Every glyph a plugin may name, drawn by the client. */
+const GLYPHS: Record<PluginActionIcon, IconName> = {
+  paperclip: "paperclip",
+  upload: "upload",
+  image: "image",
+  link: "link",
+  code: "code",
+  smile: "smile",
+  clock: "clock",
+};
 
 /**
- * The buttons plugins add beside the composer. Each is the plugin's label and
- * nothing else: the host draws it, and the tooltip names the plugin, because
- * two plugins may both offer "Upload" and the reader should know whose code a
- * press runs.
+ * The buttons plugins add beside the composer. Each is the plugin's label, or
+ * one of the client's own glyphs if the plugin named one, and nothing else: the
+ * host draws it, and the tooltip names the plugin, because two plugins may both
+ * offer "Upload" and the reader should know whose code a press runs.
  *
  * An action that picks files opens the picker first and hands the plugin only
  * what was chosen. Cancelling the picker presses nothing.
@@ -64,9 +76,9 @@ export function PluginActionButtons({
             onClick={() => void press(action)}
             title={`${action.label}, from ${action.pluginName}`}
             aria-label={`${action.label}, from ${action.pluginName}`}
-            className="mb-0.5 shrink-0 rounded-[var(--radius-sm)] px-1.5 py-0.5 text-[12px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-[var(--disabled-opacity)]"
+            className={`mb-0.5 shrink-0 rounded-[var(--radius-sm)] text-[12px] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)] disabled:opacity-[var(--disabled-opacity)] ${action.icon ? "p-1" : "px-1.5 py-0.5"}`}
           >
-            {action.label}
+            {action.icon ? <Icon name={GLYPHS[action.icon]} /> : action.label}
           </button>
         );
       })}

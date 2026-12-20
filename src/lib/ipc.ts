@@ -12,7 +12,6 @@ import type {
   ChatMessage,
   CommandOutcome,
   ComposerAction,
-  FileToUpload,
   HistoryRequest,
   IgnoredPerson,
   InstalledPlugin,
@@ -30,13 +29,11 @@ import type {
   Transfer,
   TransferSettings,
   TraySettings,
-  UploadProvider,
-  UploadedFile,
   WatchedPerson,
 } from "@/types";
 import { SERVER_TARGET } from "@/types";
 
-/** A file dragged onto the window, with the path the upload needs. */
+/** A file dragged onto the window, with the path a plugin's action needs. */
 export interface FileDrop {
   kind: "over" | "drop" | "leave";
   paths: string[];
@@ -57,7 +54,7 @@ export function insideTauri(): boolean {
  * The window's own drop events, not the webview's.
  *
  * Tauri intercepts the drop before the page sees it and hands over real paths.
- * An HTML5 drop inside a webview gives a `File` with no path, which the upload
+ * An HTML5 drop inside a webview gives a `File` with no path, which the action
  * command cannot open.
  *
  * Outside the app there is nothing to subscribe to, and this used to say so by
@@ -103,13 +100,6 @@ export const ipc = {
     target: string,
     messageId: string,
   ) => invoke<void>("show_message_notification", { title, body, network, target, messageId }),
-
-  getUploadProvider: () => invoke<UploadProvider | null>("get_upload_provider"),
-  saveUploadProvider: (provider: UploadProvider) =>
-    invoke<void>("save_upload_provider", { provider }),
-  removeUploadProvider: () => invoke<void>("remove_upload_provider"),
-  describeUploads: (paths: string[]) => invoke<FileToUpload[]>("describe_uploads", { paths }),
-  uploadFile: (path: string) => invoke<UploadedFile>("upload_file", { path }),
 
   connectNetwork: (network: string) => invoke<void>("connect_network", { network }),
   disconnectNetwork: (network: string, quitMessage?: string) =>
@@ -365,7 +355,7 @@ export async function chooseFile(
 
 /** The native file picker taking as many files as the user selects, or null if
  * it was dismissed. Wrapped as `chooseFolder` is. Unfiltered, unlike
- * `chooseFile`: an upload host takes whatever it is handed, so there is no
+ * `chooseFile`: a plugin's action takes whatever it is handed, so there is no
  * extension worth hinting at. */
 export async function chooseFiles(title: string): Promise<string[] | null> {
   const picked = await open({ directory: false, multiple: true, title });

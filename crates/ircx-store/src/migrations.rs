@@ -272,7 +272,7 @@ ALTER TABLE upload_provider ADD COLUMN s3_access_key_id TEXT;
 
 /// A host that takes the file as a form upload rather than as the request
 /// body, which is what the hosts asking for no account take. The field the file
-/// goes in and whatever else the host wants told, as the JSON `FormUpload`
+/// goes in and whatever else the host wants told, as the JSON `LegacyForm`
 /// serialises to; null is a provider that sends the file as the body.
 const UPLOAD_FORM: &str = r#"
 ALTER TABLE upload_provider ADD COLUMN form TEXT;

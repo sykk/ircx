@@ -5,7 +5,7 @@
 //
 // Versioned: anything that breaks a plugin changes the version, and ircx loads
 // only the version it was built with.
-package ircx:plugin@0.2.2;
+package ircx:plugin@0.2.3;
 
 interface types {
   /// A message already in the conversation, handed to a command whose plugin
@@ -85,6 +85,13 @@ interface types {
     file(u32),
   }
 
+  /// One piece of a body sent in pieces: text the plugin built, or a picked
+  /// file read from disk as it is sent. Since 0.2.3.
+  variant body-part {
+    bytes(list<u8>),
+    file(u32),
+  }
+
   /// A request that runs after the call that started it has returned, with
   /// progress drawn by ircx and a Cancel the user can press. Since 0.2.2.
   record http-request {
@@ -110,7 +117,7 @@ interface types {
 /// What ircx does for a plugin. A call the plugin's grants do not allow
 /// returns an error saying so, which the plugin may handle and carry on.
 interface host {
-  use types.{http-request};
+  use types.{http-request, body-part};
 
   /// Sends a message as you ("send-messages", in a granted channel). Only
   /// while answering a command, and at most eight per command.
@@ -136,11 +143,17 @@ interface host {
   /// of the file. Since 0.2.2.
   file-read: func(handle: u32, offset: u64, length: u32) -> result<list<u8>, string>;
 
-  /// Starts a request to a granted host ("network-requests") and returns its
-  /// id at once. `on-http-done` is called with that id when it finishes, is
-  /// cancelled, or fails. Not while annotating or deciding whether to
-  /// interrupt you. Since 0.2.2.
+  /// Starts a request to a granted host ("network-requests"), or to one the
+  /// user entered in a setting that reaches, and returns its id at once.
+  /// `on-http-done` is called with that id when it finishes, is cancelled,
+  /// or fails. Not while annotating or deciding whether to interrupt you.
+  /// Since 0.2.2.
   start-request: func(request: http-request) -> result<u64, string>;
+
+  /// The same, with a body sent as its pieces in order: a form upload is
+  /// text, a picked file, and text again, and the file is never in the
+  /// plugin's memory. `request.body` must be none. Since 0.2.3.
+  start-request-parts: func(request: http-request, parts: list<body-part>) -> result<u64, string>;
 }
 
 world plugin {

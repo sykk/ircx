@@ -76,7 +76,7 @@ confirming Escape closed it.
 
 By default every `invoke` rejects, so the app has no networks and no
 conversations. Anything needing one — the timeline, the composer, the panes, the
-roster, the archive and upload sheets — has to be driven with `--seeded`, which
+roster, the archive sheet — has to be driven with `--seeded`, which
 answers from `seed.mjs` instead:
 
 ```bash
@@ -307,7 +307,7 @@ already one directory per worktree — see Gotchas for what sharing one costs.
 
 - **The frontend throws without Tauri, and the failure looks like CSS.**
   `onFileDrop` in `src/lib/ipc.ts` calls `getCurrentWindow()` unguarded the
-  moment `<DropToUpload>` mounts. Outside a Tauri webview that throws
+  moment `<DropFiles>` mounts. Outside a Tauri webview that throws
   synchronously and React unmounts the whole tree, leaving a window that is the
   right dark colour and **completely empty** — it reads like a stylesheet
   problem, not a crash. `vite.browser.config.mjs` injects a
@@ -343,7 +343,8 @@ already one directory per worktree — see Gotchas for what sharing one costs.
   which drops the plugin, and builds on every run because a binary an earlier
   run left may not carry it. Launching the app by hand, build the same way:
   `cargo build --manifest-path src-tauri/Cargo.toml --features walk`, which
-  keeps the default `dcc` and `uploads` features beside it.
+  keeps the default `dcc` feature beside it. Every build also needs
+  `rustup target add wasm32-wasip2`: `build.rs` builds the Uploads plugin.
 - **Two checkouts must not share one target directory.** This entry used to say
   the opposite — that a fresh worktree rebuilds ~51G, so point
   `CARGO_TARGET_DIR` at another checkout's `target/`. Both halves were wrong.
@@ -401,7 +402,7 @@ already one directory per worktree — see Gotchas for what sharing one costs.
   lists — the app's own working directory is where it opens — then click its row
   and click Open.
 - **Backend-dependent UI is empty, not broken.** Without `--seeded` every
-  `invoke` rejects, so the network list, plugins, uploads and themes installed on
+  `invoke` rejects, so the network list, plugins and themes installed on
   disk show their backend-absent state — the plugins sheet renders "no backend:
   the frontend is running in a browser" where the list would be. The two built-in
   themes still load, being compiled in rather than read from disk. `--seeded`

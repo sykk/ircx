@@ -14,8 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      # Plugins are WebAssembly components: the example plugins here, and the
-      # test plugins in ircx-tests, build for wasm32-wasip2.
+      # Plugins are WebAssembly components: Uploads, which src-tauri/build.rs
+      # builds into the app, the example plugins, and the test plugins in
+      # ircx-tests, all build for wasm32-wasip2.
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt, clippy
@@ -30,9 +31,9 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
-      # DCC and uploads are Cargo features, on by default. A build without
-      # them has to compile, lint clean and pass its own tests too, or the
-      # features only exist on paper.
+      # DCC is a Cargo feature, on by default. A build without it has to
+      # compile, lint clean and pass its own tests too, or the feature only
+      # exists on paper.
       - run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
       - run: cargo test --workspace --no-default-features
 
@@ -44,6 +45,15 @@ jobs:
             cargo fmt --check --manifest-path "$example"
             cargo clippy --manifest-path "$example" --target wasm32-wasip2 -- -D warnings
           done
+
+      # Uploads, the plugin ircx ships with: also a crate of its own. Its
+      # provider and signing logic is plain Rust, tested natively.
+      - name: Uploads plugin
+        run: |
+          cargo fmt --check --manifest-path plugins/uploads/Cargo.toml
+          cargo clippy --manifest-path plugins/uploads/Cargo.toml --target wasm32-wasip2 -- -D warnings
+          cargo clippy --manifest-path plugins/uploads/Cargo.toml --all-targets -- -D warnings
+          cargo test --manifest-path plugins/uploads/Cargo.toml
 
       # ts-rs writes the bindings during `cargo test`. A dirty tree here means
       # someone changed a Rust type without committing the regenerated TS.

@@ -6,11 +6,9 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["dcc", "uploads"]
+default = ["dcc"]
 # DCC file transfers: the listening and dialling sockets and the file writes.
 dcc = []
-# Sending a file to the upload provider the user configured.
-uploads = []
 
 [dependencies]
 thiserror.workspace = true

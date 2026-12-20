@@ -32,7 +32,7 @@ pub mod runtime;
 pub mod sandbox;
 pub mod settings;
 
-pub use library::{Installed, Library, LibraryError};
+pub use library::{Installed, Library, LibraryError, Offered};
 pub use manifest::{ActionSpec, CommandSpec, Grants, Manifest, ManifestError, Permission};
 pub use net::{FetchRequest, Fetched, Fetcher};
 pub use runtime::{Annotator, Notifier, PluginAction, PluginRuntime, Route};
@@ -196,11 +196,25 @@ pub struct PluginRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: PluginBody,
+    /// The host is one the user typed into a setting that reaches, so it may
+    /// be on their own network: self-hosted storage behind their router is
+    /// theirs to send to. A host only the manifest names is held to the
+    /// public internet, as a fetch is.
+    pub user_named_host: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginBody {
     Empty,
+    Bytes(Vec<u8>),
+    File(std::path::PathBuf),
+    /// Sent one after another, from `start-request-parts`.
+    Parts(Vec<PluginPart>),
+}
+
+/// One piece of a [`PluginBody::Parts`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginPart {
     Bytes(Vec<u8>),
     File(std::path::PathBuf),
 }

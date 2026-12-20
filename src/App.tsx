@@ -3,7 +3,7 @@ import { Onboarding } from "@/components/onboarding/Onboarding";
 import { CommandPalette, SearchOverlay, ShortcutReference } from "@/components/palette";
 import { PaneTree } from "@/components/panes/PaneTree";
 import { ChannelList } from "@/components/channels";
-import { DropToUpload } from "@/components/uploads/DropToUpload";
+import { DropFiles } from "@/components/drop/DropFiles";
 import { AppShell } from "@/components/shell/AppShell";
 import { StartupFailure } from "@/components/shell/StartupFailure";
 import { WindowFrame } from "@/components/shell/WindowFrame";
@@ -39,7 +39,6 @@ export function App() {
    * first, so nothing it started is left behind by the attempt that failed. */
   const [attempt, setAttempt] = useState(0);
   const settingsOpen = useAppStore((state) => state.settings !== null);
-  const uploads = useAppStore((state) => state.features.uploads);
   /** Why the window could not read its own data, or null. In the store rather
    * than here because the sidebar has to know too: while this is set it must
    * not say there are no networks configured. */
@@ -138,7 +137,7 @@ export function App() {
       <CommandPalette />
       <ShortcutReference />
       <SearchOverlay />
-      {uploads && <DropToUpload />}
+      <DropFiles />
       <ChannelList />
 
       {/* Last, so the four pixels at the window's edge outrank whatever sheet

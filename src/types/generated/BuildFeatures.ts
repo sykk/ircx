@@ -8,8 +8,4 @@ export type BuildFeatures = {
 /**
  * DCC file transfers.
  */
-dcc: boolean, 
-/**
- * Sending a file to the upload provider the user configured.
- */
-uploads: boolean, };
+dcc: boolean, };

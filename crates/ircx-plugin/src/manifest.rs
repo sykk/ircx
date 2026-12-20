@@ -157,6 +157,42 @@ impl Grants {
                 .any(|allowed| allowed.eq_ignore_ascii_case(host))
     }
 
+    /// What of this grant a plugin asking for `requested` may keep: the
+    /// permissions, channels and hosts it still asks for, and nothing else.
+    pub fn narrowed_to(&self, requested: &Self) -> Self {
+        let wildcard = requested.channels.iter().any(|channel| channel == "*");
+        Self {
+            permissions: self
+                .permissions
+                .intersection(&requested.permissions)
+                .copied()
+                .collect(),
+            channels: self
+                .channels
+                .iter()
+                .filter(|channel| {
+                    wildcard
+                        || requested
+                            .channels
+                            .iter()
+                            .any(|asked| asked.eq_ignore_ascii_case(channel))
+                })
+                .cloned()
+                .collect(),
+            hosts: self
+                .hosts
+                .iter()
+                .filter(|host| {
+                    requested
+                        .hosts
+                        .iter()
+                        .any(|asked| asked.eq_ignore_ascii_case(host))
+                })
+                .cloned()
+                .collect(),
+        }
+    }
+
     /// Refuses a grant of anything the plugin did not ask for. The user can
     /// always give less: fewer permissions, fewer channels, fewer hosts.
     pub fn within(&self, requested: &Self) -> Result<(), ManifestError> {
@@ -357,9 +393,21 @@ impl Manifest {
                 "asks for use-secrets without declaring a secret setting",
             ));
         }
-        if self.requests.holds(Permission::NetworkRequests) && self.requests.hosts.is_empty() {
+        // A host comes from the manifest or from an address the user enters,
+        // and the permission is worth granting only if one of them can name
+        // one.
+        let reaches = self.settings.iter().any(SettingSpec::reaches);
+        if self.requests.holds(Permission::NetworkRequests)
+            && self.requests.hosts.is_empty()
+            && !reaches
+        {
             return Err(ManifestError::Undeclared(
                 "asks for network-requests without naming a host",
+            ));
+        }
+        if reaches && !self.requests.holds(Permission::NetworkRequests) {
+            return Err(ManifestError::Undeclared(
+                "declares a setting that reaches a host without asking for network-requests",
             ));
         }
         // `*` is a channel word, not a host one. `Grants::reaches` reads it as

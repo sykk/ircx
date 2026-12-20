@@ -44,6 +44,22 @@ pub enum RequestBody {
     /// A file read from disk as it is sent, so a large one is never held in
     /// memory. The caller has already decided the plugin may read it.
     File(PathBuf),
+    /// Pieces sent one after another: a form upload's text, its file, and
+    /// its closing text, with the file still read from disk as it goes.
+    Parts(Vec<BodyPart>),
+}
+
+/// One piece of a [`RequestBody::Parts`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BodyPart {
+    Bytes(Vec<u8>),
+    File(PathBuf),
+}
+
+/// A piece ready to send: bytes in hand, or a file opened and measured.
+enum Ready<'a> {
+    Bytes(&'a [u8]),
+    File(tokio::fs::File, u64),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,17 +156,43 @@ pub async fn send(
         source,
     };
 
-    let mut file = None;
-    let total = match &request.body {
-        RequestBody::Empty => 0,
-        RequestBody::Bytes(bytes) => bytes.len() as u64,
-        RequestBody::File(path) => {
-            let opened = tokio::fs::File::open(path).await.map_err(io)?;
-            let length = opened.metadata().await.map_err(io)?.len();
-            file = Some(opened);
-            length
+    // Every file is opened and measured before anything is sent, so the
+    // head can promise the length and a missing file fails before connecting.
+    let mut pieces = Vec::new();
+    let open = |path: &PathBuf| {
+        let path = path.clone();
+        async move {
+            let opened = tokio::fs::File::open(&path).await?;
+            let length = opened.metadata().await?.len();
+            Ok::<_, std::io::Error>((opened, length))
         }
     };
+    match &request.body {
+        RequestBody::Empty => {}
+        RequestBody::Bytes(bytes) => pieces.push(Ready::Bytes(bytes)),
+        RequestBody::File(path) => {
+            let (file, length) = open(path).await.map_err(io)?;
+            pieces.push(Ready::File(file, length));
+        }
+        RequestBody::Parts(parts) => {
+            for part in parts {
+                match part {
+                    BodyPart::Bytes(bytes) => pieces.push(Ready::Bytes(bytes)),
+                    BodyPart::File(path) => {
+                        let (file, length) = open(path).await.map_err(io)?;
+                        pieces.push(Ready::File(file, length));
+                    }
+                }
+            }
+        }
+    }
+    let total: u64 = pieces
+        .iter()
+        .map(|piece| match piece {
+            Ready::Bytes(bytes) => bytes.len() as u64,
+            Ready::File(_, length) => *length,
+        })
+        .sum();
 
     let mut stream = timeout(policy.idle, connect(&target, policy.allow_local_addresses))
         .await
@@ -164,44 +206,48 @@ pub async fn send(
 
     progress(0, total);
     let mut sent = 0u64;
-    match (&request.body, file.as_mut()) {
-        (RequestBody::Bytes(bytes), _) => {
-            for piece in bytes.chunks(SEND_CHUNK) {
-                timeout(policy.idle, stream.write_all(piece))
-                    .await
-                    .map_err(|_| idle(policy.idle))?
-                    .map_err(io)?;
-                sent += piece.len() as u64;
-                progress(sent, total);
-            }
-        }
-        (RequestBody::File(_), Some(file)) => {
-            let mut piece = vec![0u8; SEND_CHUNK];
-            // Exactly the length the head promised, even if the file grew
-            // while it was being sent: more would be read as the next request.
-            while sent < total {
-                let want = SEND_CHUNK.min((total - sent) as usize);
-                let read = file.read(&mut piece[..want]).await.map_err(io)?;
-                if read == 0 {
-                    // It shrank. The server is waiting for bytes that will
-                    // never come, so say what happened rather than time out.
-                    return Err(HttpError::Connect {
-                        host: target.host.clone(),
-                        source: std::io::Error::new(
-                            std::io::ErrorKind::UnexpectedEof,
-                            "the file got shorter while it was being sent",
-                        ),
-                    });
+    let mut piece_buffer = vec![0u8; SEND_CHUNK];
+    for piece in &mut pieces {
+        match piece {
+            Ready::Bytes(bytes) => {
+                for chunk in bytes.chunks(SEND_CHUNK) {
+                    timeout(policy.idle, stream.write_all(chunk))
+                        .await
+                        .map_err(|_| idle(policy.idle))?
+                        .map_err(io)?;
+                    sent += chunk.len() as u64;
+                    progress(sent, total);
                 }
-                timeout(policy.idle, stream.write_all(&piece[..read]))
-                    .await
-                    .map_err(|_| idle(policy.idle))?
-                    .map_err(io)?;
-                sent += read as u64;
-                progress(sent, total);
+            }
+            Ready::File(file, length) => {
+                // Exactly the length measured, even if the file grew while it
+                // was being sent: more would be read as the next request.
+                let mut left = *length;
+                while left > 0 {
+                    let want = SEND_CHUNK.min(usize::try_from(left).unwrap_or(SEND_CHUNK));
+                    let read = file.read(&mut piece_buffer[..want]).await.map_err(io)?;
+                    if read == 0 {
+                        // It shrank. The server is waiting for bytes that
+                        // will never come, so say what happened rather than
+                        // time out.
+                        return Err(HttpError::Connect {
+                            host: target.host.clone(),
+                            source: std::io::Error::new(
+                                std::io::ErrorKind::UnexpectedEof,
+                                "the file got shorter while it was being sent",
+                            ),
+                        });
+                    }
+                    timeout(policy.idle, stream.write_all(&piece_buffer[..read]))
+                        .await
+                        .map_err(|_| idle(policy.idle))?
+                        .map_err(io)?;
+                    left -= read as u64;
+                    sent += read as u64;
+                    progress(sent, total);
+                }
             }
         }
-        _ => {}
     }
     timeout(policy.idle, stream.flush())
         .await

@@ -217,13 +217,23 @@ function Field({
       return (
         <TextField
           label={setting.label}
-          hint={hint}
+          hint={setting.reaches ? reaching(hint) : hint}
           value={value}
           onChange={onChange}
           {...(setting.default !== null && { placeholder: setting.default })}
         />
       );
   }
+}
+
+/**
+ * The hint under an address field the plugin may send to. Entering the
+ * address is what lets it, so the field says so rather than the permission
+ * list, which cannot name a host the user has not typed yet.
+ */
+function reaching(hint: string | undefined): string {
+  const grant = "This plugin may send requests to the server at the address you enter.";
+  return hint === undefined ? grant : `${hint} ${grant}`;
 }
 
 /** A number field's range in words, when the manifest gave one. */

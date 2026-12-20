@@ -450,8 +450,8 @@ const STATIC_ACTIONS: readonly { label: string; detail: string; action: Candidat
   },
   {
     label: "Uploads",
-    detail: "Where files go before their link is sent",
-    action: { type: "settings", section: "uploads" },
+    detail: "Where files go before their link is sent, in the Uploads plugin's settings",
+    action: { type: "settings", section: "plugins" },
   },
   {
     label: "Privacy",

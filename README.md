@@ -22,7 +22,8 @@ It includes:
   desktop notifications
 - a local SQLite archive with full-text search, drafts, retention, export,
   deletion, mute, and ignore controls
-- themes, S3-compatible uploads, and permissioned WebAssembly plugins for commands,
+- themes, uploads (to S3-compatible storage or a form host, by a plugin that ships
+  with ircx), and permissioned WebAssembly plugins for commands,
   annotations, and notification rules
 - DCC file transfers, sending and receiving, with resume and passive offers
 
@@ -37,6 +38,13 @@ This milestone does not include:
 Requires Rust 1.99.0, Node 24, and the
 [Tauri system dependencies](https://tauri.app/start/prerequisites/) for your
 platform.
+
+The build compiles the Uploads plugin ircx ships with to WebAssembly, so Rust
+also needs that target:
+
+```sh
+rustup target add wasm32-wasip2
+```
 
 ### Windows
 

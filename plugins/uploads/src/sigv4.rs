@@ -1,20 +1,19 @@
 //! AWS Signature Version 4, enough of it to store one object.
 //!
-//! Not an SDK. It signs a single request whose body is already in memory, for
-//! the one operation this client performs against S3-compatible storage, and it
-//! knows nothing about sessions, chunked uploads or temporary credentials.
+//! Not an SDK. It signs a single `PUT` for the one operation this plugin
+//! performs against S3-compatible storage, and knows nothing about sessions,
+//! chunked uploads or temporary credentials.
 //!
-//! The reason it exists rather than a crate: the whole of it is a hash chain
-//! over strings, `ring` is already in the tree for the object name, and the
-//! alternative pulls an HTTP stack and an async runtime this crate has decided
-//! twice already not to have.
+//! The body is a file ircx streams from disk, which this plugin never holds,
+//! so an upload is signed with `UNSIGNED-PAYLOAD`: the signature covers the
+//! request line and headers, and TLS covers the bytes. S3, R2, MinIO and B2
+//! all take it over https, and the endpoint setting only takes https.
 //!
 //! `signed()` is checked against the example AWS publishes for a single-chunk
-//! `PUT`, which is the same operation with the same shape.
+//! `PUT`, which is the same operation with the payload hash given.
 
-use ring::digest;
-use ring::hmac;
-use time::OffsetDateTime;
+use hmac::{Hmac, Mac};
+use sha2::{Digest, Sha256};
 
 /// What the provider issued. The secret is read at the moment of the upload
 /// and never held anywhere it could be shown.
@@ -23,6 +22,9 @@ pub struct Credentials<'a> {
     pub secret: &'a str,
     pub region: &'a str,
 }
+
+/// What an upload says in place of the body's hash.
+pub const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 
 /// The service name in the credential scope. Every S3-compatible provider uses
 /// S3's, whatever they call themselves.
@@ -34,14 +36,14 @@ pub fn hex(bytes: &[u8]) -> String {
 }
 
 pub fn sha256_hex(body: &[u8]) -> String {
-    hex(digest::digest(&digest::SHA256, body).as_ref())
+    hex(&Sha256::digest(body))
 }
 
 /// The headers to add to the request, in the order they should be sent.
 ///
-/// `host` and `path` come from the transport rather than from parsing the URL
-/// again — a signature covering a different host or path than the one sent is
-/// rejected with nothing to say why.
+/// `host` and `path` must be exactly what is sent — a signature covering a
+/// different host or path is rejected with nothing to say why. `unix` is the
+/// time in seconds since 1970, UTC.
 ///
 /// `extra` is every other header that will be sent and should be covered.
 /// Anything sent but not listed here is unsigned, which S3 allows for
@@ -53,9 +55,9 @@ pub fn signed(
     payload_sha256: &str,
     extra: &[(String, String)],
     credentials: &Credentials,
-    at: OffsetDateTime,
+    unix: u64,
 ) -> Vec<(String, String)> {
-    let stamp = timestamp(at);
+    let stamp = timestamp(unix);
     let day = &stamp[..8];
 
     // Everything that will be covered, lowercased and sorted, which is what the
@@ -79,8 +81,7 @@ pub fn signed(
         .map(|(name, value)| format!("{name}:{value}\n"))
         .collect();
 
-    // A query string, when one is sent, is signed too — the bucket-policy PUT
-    // in the MinIO walk sends `?policy=`.
+    // A query string, when one is sent, is signed too.
     let (path, query) = match path.split_once('?') {
         Some((path, query)) => (path, query),
         None => (path, ""),
@@ -95,7 +96,7 @@ pub fn signed(
         sha256_hex(canonical_request.as_bytes())
     );
 
-    let signature = hex(hmac::sign(&signing_key(credentials, day), to_sign.as_bytes()).as_ref());
+    let signature = hex(&mac(&signing_key(credentials, day), to_sign.as_bytes()));
     let authorization = format!(
         "{ALGORITHM} Credential={}/{scope}, SignedHeaders={signed_headers}, Signature={signature}",
         credentials.access_key_id
@@ -109,45 +110,62 @@ pub fn signed(
 }
 
 /// `YYYYMMDDTHHMMSSZ`, which is the only format the signature accepts.
-fn timestamp(at: OffsetDateTime) -> String {
-    let at = at.to_offset(time::UtcOffset::UTC);
+fn timestamp(unix: u64) -> String {
+    let days = unix / 86_400;
+    let seconds = unix % 86_400;
+    let (year, month, day) = civil(days);
     format!(
-        "{:04}{:02}{:02}T{:02}{:02}{:02}Z",
-        at.year(),
-        u8::from(at.month()),
-        at.day(),
-        at.hour(),
-        at.minute(),
-        at.second(),
+        "{year:04}{month:02}{day:02}T{:02}{:02}{:02}Z",
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60
     )
+}
+
+/// The calendar date `days` after 1970-01-01, by Howard Hinnant's
+/// `civil_from_days`. Written out rather than pulled in, because it is the
+/// only date this plugin ever formats.
+fn civil(days: u64) -> (u64, u64, u64) {
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + u64::from(month <= 2);
+    (year, month, day)
+}
+
+fn mac(key: &[u8], data: &[u8]) -> Vec<u8> {
+    // HMAC takes a key of any length, so this cannot fail.
+    let mut mac = match Hmac::<Sha256>::new_from_slice(key) {
+        Ok(mac) => mac,
+        Err(_) => unreachable!("HMAC accepts any key length"),
+    };
+    mac.update(data);
+    mac.finalize().into_bytes().to_vec()
 }
 
 /// The key is the secret walked through date, region and service, so a stolen
 /// signature is good for one day in one region for one service and nothing else.
-fn signing_key(credentials: &Credentials, day: &str) -> hmac::Key {
-    let start = hmac::Key::new(
-        hmac::HMAC_SHA256,
+fn signing_key(credentials: &Credentials, day: &str) -> Vec<u8> {
+    let date = mac(
         format!("AWS4{}", credentials.secret).as_bytes(),
+        day.as_bytes(),
     );
-    let date = hmac::sign(&start, day.as_bytes());
-    let region = hmac::sign(
-        &hmac::Key::new(hmac::HMAC_SHA256, date.as_ref()),
-        credentials.region.as_bytes(),
-    );
-    let service = hmac::sign(
-        &hmac::Key::new(hmac::HMAC_SHA256, region.as_ref()),
-        SERVICE.as_bytes(),
-    );
-    let signing = hmac::sign(
-        &hmac::Key::new(hmac::HMAC_SHA256, service.as_ref()),
-        b"aws4_request",
-    );
-    hmac::Key::new(hmac::HMAC_SHA256, signing.as_ref())
+    let region = mac(&date, credentials.region.as_bytes());
+    let service = mac(&region, SERVICE.as_bytes());
+    mac(&service, b"aws4_request")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 2013-05-24T00:00:00Z, the clock in Amazon's example.
+    const MAY_24_2013: u64 = 1_369_353_600;
 
     /// Amazon's own worked example for storing an object in a single chunk,
     /// from "Signature Calculations for the Authorization Header". Their
@@ -174,7 +192,6 @@ mod tests {
                 "REDUCED_REDUNDANCY".to_owned(),
             ),
         ];
-        let at = OffsetDateTime::from_unix_timestamp(1_369_353_600).expect("2013-05-24T00:00:00Z");
 
         let headers = signed(
             "PUT",
@@ -187,7 +204,7 @@ mod tests {
                 secret: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
                 region: "us-east-1",
             },
-            at,
+            MAY_24_2013,
         );
         (payload, headers)
     }
@@ -220,12 +237,43 @@ mod tests {
         assert_eq!(header(&headers, "x-amz-content-sha256"), payload);
     }
 
+    /// The date is worked out by hand, so check it where calendars go wrong:
+    /// a leap day, the turn of a century that is a leap year, and the end of
+    /// a day.
+    #[test]
+    fn the_timestamp_is_the_calendar_date() {
+        assert_eq!(timestamp(0), "19700101T000000Z");
+        assert_eq!(timestamp(951_782_400), "20000229T000000Z");
+        assert_eq!(timestamp(1_709_251_199), "20240229T235959Z");
+        assert_eq!(timestamp(4_102_444_800), "21000101T000000Z");
+    }
+
+    /// An upload is signed without its body's hash, and says so in the
+    /// header S3 reads, so the two cannot disagree.
+    #[test]
+    fn an_unsigned_payload_is_sent_as_it_was_signed() {
+        let headers = signed(
+            "PUT",
+            "bucket.example.com",
+            "/object",
+            UNSIGNED_PAYLOAD,
+            &[],
+            &Credentials {
+                access_key_id: "key",
+                secret: "secret",
+                region: "us-east-1",
+            },
+            MAY_24_2013,
+        );
+        assert_eq!(header(&headers, "x-amz-content-sha256"), "UNSIGNED-PAYLOAD");
+    }
+
     /// Every part of the key is walked in, so a signature is good for one day,
     /// one region and one service. Changing any of them changes the answer.
     #[test]
     fn a_signature_is_bound_to_its_day_and_region() {
         let payload = sha256_hex(b"");
-        let sign_at = |region: &str, unix: i64| {
+        let sign_at = |region: &str, unix: u64| {
             let headers = signed(
                 "PUT",
                 "bucket.example.com",
@@ -237,17 +285,13 @@ mod tests {
                     secret: "secret",
                     region,
                 },
-                OffsetDateTime::from_unix_timestamp(unix).expect("a time"),
+                unix,
             );
             header(&headers, "Authorization").to_owned()
         };
 
-        let first = sign_at("us-east-1", 1_369_353_600);
-        assert_ne!(
-            first,
-            sign_at("eu-west-1", 1_369_353_600),
-            "region is in it"
-        );
+        let first = sign_at("us-east-1", MAY_24_2013);
+        assert_ne!(first, sign_at("eu-west-1", MAY_24_2013), "region is in it");
         assert_ne!(first, sign_at("us-east-1", 1_369_440_000), "so is the day");
     }
 
@@ -260,9 +304,16 @@ mod tests {
             secret: "secret",
             region: "us-east-1",
         };
-        let at = OffsetDateTime::from_unix_timestamp(1_369_353_600).expect("a time");
 
-        let plain = signed("PUT", "s3.example.com", "/o", &payload, &[], &creds, at);
+        let plain = signed(
+            "PUT",
+            "s3.example.com",
+            "/o",
+            &payload,
+            &[],
+            &creds,
+            MAY_24_2013,
+        );
         let ported = signed(
             "PUT",
             "s3.example.com:9000",
@@ -270,7 +321,7 @@ mod tests {
             &payload,
             &[],
             &creds,
-            at,
+            MAY_24_2013,
         );
 
         assert_ne!(
@@ -289,7 +340,6 @@ mod tests {
             secret: "secret",
             region: "us-east-1",
         };
-        let at = OffsetDateTime::from_unix_timestamp(1_369_353_600).expect("a time");
         let one = [
             ("Content-Type".to_owned(), "image/png".to_owned()),
             ("Date".to_owned(), "whenever".to_owned()),
@@ -301,11 +351,11 @@ mod tests {
 
         assert_eq!(
             header(
-                &signed("PUT", "h", "/o", &payload, &one, &creds, at),
+                &signed("PUT", "h", "/o", &payload, &one, &creds, MAY_24_2013),
                 "Authorization"
             ),
             header(
-                &signed("PUT", "h", "/o", &payload, &other, &creds, at),
+                &signed("PUT", "h", "/o", &payload, &other, &creds, MAY_24_2013),
                 "Authorization"
             ),
         );

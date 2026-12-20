@@ -10,8 +10,7 @@ import {
 } from "react";
 import type { KeyboardEvent } from "react";
 import type { ChatMessage, CommandOutcome } from "@/types";
-import { Icon } from "@/components/common/Icon";
-import { chooseFiles, ipc, reasonOr } from "@/lib/ipc";
+import { ipc } from "@/lib/ipc";
 import { hasIrcFormatting, ircColour, ircCss, ircRuns } from "@/lib/ircFormat";
 import { nickColor } from "@/lib/nickColor";
 import { useAnnounce } from "@/hooks/useAnnounce";
@@ -103,7 +102,6 @@ function ComposerFor({
   // shape rebuilds every pane in the window (#308), and the line comes back
   // through the draft while the reason for its refusal would not.
   const error = useAppStore((s) => s.composerError[view] ?? null);
-  const uploads = useAppStore((s) => s.features.uploads);
   useAnnounce(error);
   const setError = useCallback(
     (reason: string | null) => useAppStore.getState().setComposerError(view, reason),
@@ -265,24 +263,6 @@ function ComposerFor({
     const closing = selected === "" ? "" : close;
     caretRef.current = from + code.length + selected.length + closing.length;
     onChange(value.slice(0, from) + code + selected + closing + value.slice(to));
-  };
-
-  /** Picked files go to the confirmation a drop gets, which is mounted with the
-   * app and reads the focused pane. Pressing this button focused this pane, so
-   * what was picked is offered to the conversation it was picked from.
-   *
-   * Files only: a folder is not something the upload can send, and the picker
-   * offers one or the other rather than both. */
-  const attach = async () => {
-    let picked: string[] | null;
-    try {
-      picked = await chooseFiles(`Choose files to send to ${target}`);
-    } catch (reason) {
-      setError(reasonOr(reason, "The file picker could not be opened."));
-      return;
-    }
-    if (picked === null) return;
-    useAppStore.getState().setUploadRequest(picked);
   };
 
   const toggleEmojiPicker = () => {
@@ -526,19 +506,6 @@ function ComposerFor({
           style={{ color: "var(--text-primary)" }}
         />
         <PluginActionButtons network={network} target={target} onError={setError} />
-        {uploads && (
-          <button
-            type="button"
-            onClick={() => void attach()}
-            aria-label="Attach files"
-            // Flex rather than the emoji button's line box: an inline SVG sits on
-            // the baseline and would hang the icon a descender below its
-            // neighbour.
-            className="mb-0.5 inline-flex shrink-0 items-center rounded-[var(--radius-sm)] px-1 py-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-          >
-            <Icon name="paperclip" size={16} />
-          </button>
-        )}
         <span
           className="relative shrink-0 pb-0.5"
           onBlur={(event) => {

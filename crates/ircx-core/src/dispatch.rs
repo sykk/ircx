@@ -449,7 +449,7 @@ impl SessionState {
     /// Text typed into a tab. The first piece goes back as the optimistic copy
     /// the caller renders; anything the split produced beyond it is appended
     /// like any other arrival.
-    fn say_here(
+    pub(crate) fn say_here(
         &mut self,
         target: &str,
         text: &str,

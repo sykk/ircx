@@ -5,7 +5,7 @@
 //
 // Versioned: anything that breaks a plugin changes the version, and ircx loads
 // only the version it was built with.
-package ircx:plugin@0.2.3;
+package ircx:plugin@0.2.4;
 
 interface types {
   /// A message already in the conversation, handed to a command whose plugin
@@ -105,6 +105,32 @@ interface types {
     label: string,
   }
 
+  /// A line you are about to send, handed to a plugin that may change it
+  /// ("transform-outgoing"). Since 0.2.4.
+  record outgoing-message {
+    /// The conversation it is going to.
+    target: string,
+    /// Your own nick on that network.
+    nick: string,
+    /// What you typed. It may hold several lines, which ircx sends as one
+    /// message where the server allows it.
+    text: string,
+    /// Typed with `/me`: `text` is the action, without the `/me`.
+    action: bool,
+  }
+
+  /// What becomes of a line you are about to send. Since 0.2.4.
+  variant outgoing {
+    /// Send it as it is.
+    keep,
+    /// Send this instead. It is still your line: it is sent as what you
+    /// typed would have been, and never read as a command.
+    replace(string),
+    /// Do not send it. The line goes back where you typed it, with the
+    /// reason.
+    stop(string),
+  }
+
   /// What the server answered, whatever the status. Since 0.2.2.
   record http-response {
     status: u16,
@@ -190,4 +216,26 @@ world plugin-with-actions {
   /// answer, or why there is none: cancelled, refused, unreachable. It may
   /// send, show text, and start another request.
   export on-http-done: func(id: u64, outcome: result<http-response, string>) -> result<option<string>, string>;
+}
+
+/// A plugin that may change what you send ("transform-outgoing"). Everything
+/// in `plugin`, and one export more. Since 0.2.4.
+world plugin-that-transforms {
+  include plugin;
+  use types.{outgoing-message, outgoing};
+
+  /// You are about to send `message`, as typed or as a plugin before this
+  /// one left it. Asked only for the conversations the plugin was granted.
+  /// It may read its settings and data, and may not send, fetch or start
+  /// requests. An error stops the line, as `stop` does.
+  export on-outgoing: func(message: outgoing-message) -> result<outgoing, string>;
+}
+
+/// Both of the above: buttons, and changing what you send. Since 0.2.4.
+world plugin-with-actions-that-transforms {
+  include plugin-with-actions;
+  use types.{outgoing-message, outgoing};
+
+  /// As in `plugin-that-transforms`.
+  export on-outgoing: func(message: outgoing-message) -> result<outgoing, string>;
 }

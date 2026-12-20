@@ -261,6 +261,7 @@ pub enum PluginPermission {
     UseSecrets,
     AddActions,
     ReadPickedFiles,
+    TransformOutgoing,
 }
 
 /// A permission and the plain terms the install dialogue shows for it. Sent

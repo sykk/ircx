@@ -25,12 +25,13 @@ use ircx_net::http::request::{BodyPart, Request, RequestBody, RequestPolicy};
 use ircx_net::http::{fetch, FetchPolicy};
 use ircx_plugin::{
     ActionRequest, ArrivedMessage, CommandReply, CommandRequest, ContextMessage, Failure, Fetched,
-    Fetcher, Grants, Installed, Permission, PluginAction, PluginBody, PluginFailure, PluginPart,
-    PluginRequest, PluginResponse, PluginRuntime, Route, SettingKind, SettingSpec,
+    Fetcher, Grants, Installed, OutgoingAnswer, OutgoingRequest, Permission, PluginAction,
+    PluginBody, PluginFailure, PluginPart, PluginRequest, PluginResponse, PluginRuntime, Route,
+    SettingKind, SettingSpec, Transformer,
 };
 
 use crate::dispatch;
-use crate::session::{Action, SessionState};
+use crate::session::{Action, SessionState, SERVER_TARGET};
 use crate::text;
 
 /// How many recent messages a plugin granted `read-messages` is handed.
@@ -198,6 +199,55 @@ impl SessionState {
             }
             Err(failure) => CommandOutcome::Rejected(failure.to_string()),
         };
+        (outcome, self.drain())
+    }
+
+    /// The line `input` says in `target`, as the plugins that may change it
+    /// are handed it: plain text, a line started with `//`, or `/me`. `None`
+    /// for anything else — a command, an empty line, the server tab, or a
+    /// session not yet registered — which `submit` answers as it always has.
+    ///
+    /// `/msg`, `/notice` and `/query` with text are left out: they address
+    /// somebody other than the conversation the plugin was granted for. So is
+    /// what a plugin sends, which a plugin changing it would make a chain.
+    pub fn outgoing_line(&self, target: &str, input: &str) -> Option<OutgoingRequest> {
+        if !self.registered || target == SERVER_TARGET {
+            return None;
+        }
+        let (text, action) = match input.strip_prefix('/') {
+            None => (input.to_owned(), false),
+            Some(rest) => match rest.strip_prefix('/') {
+                Some(escaped) => (format!("/{escaped}"), false),
+                None => match dispatch::slash_command(input)? {
+                    (name, args) if name == "me" => (args.to_owned(), true),
+                    _ => return None,
+                },
+            },
+        };
+        if text.trim().is_empty() {
+            return None;
+        }
+        Some(OutgoingRequest {
+            target: target.to_owned(),
+            nick: self.nick.clone(),
+            text,
+            action,
+        })
+    }
+
+    /// Sends a line the plugins have been through, as the user's own. It is
+    /// never read as a command: a plugin that answers `/quit` has the
+    /// conversation read `/quit`, not the network.
+    pub fn submit_line(
+        &mut self,
+        line: &OutgoingRequest,
+        reply_to: Option<&str>,
+    ) -> (CommandOutcome, Vec<Action>) {
+        let kind = match line.action {
+            true => MessageKind::Action,
+            false => MessageKind::Privmsg,
+        };
+        let outcome = self.say_here(&line.target, &line.text, kind, reply_to);
         (outcome, self.drain())
     }
 
@@ -425,6 +475,7 @@ fn sent(permission: Permission) -> PluginPermission {
         Permission::UseSecrets => PluginPermission::UseSecrets,
         Permission::AddActions => PluginPermission::AddActions,
         Permission::ReadPickedFiles => PluginPermission::ReadPickedFiles,
+        Permission::TransformOutgoing => PluginPermission::TransformOutgoing,
     }
 }
 
@@ -442,6 +493,7 @@ fn enforced(permission: PluginPermission) -> Permission {
         PluginPermission::UseSecrets => Permission::UseSecrets,
         PluginPermission::AddActions => Permission::AddActions,
         PluginPermission::ReadPickedFiles => Permission::ReadPickedFiles,
+        PluginPermission::TransformOutgoing => Permission::TransformOutgoing,
     }
 }
 
@@ -495,4 +547,40 @@ pub async fn run_plugin(
             failure: Failure::Host("the task running it did not finish".into()),
         }),
     }
+}
+
+/// Runs `line` through each plugin in `transformers`, in order, on the
+/// blocking pool, and gives back what is left to send — or, when one stopped
+/// it or failed, why it was not sent. A failure stops the line rather than
+/// letting it through unchanged: a plugin granted this may be the one keeping
+/// something out of what you send, and when it breaks the safe thing is to
+/// keep the line in the composer and say so.
+pub async fn transform_line(
+    runtime: Arc<PluginRuntime>,
+    transformers: Vec<Transformer>,
+    line: OutgoingRequest,
+) -> Result<OutgoingRequest, String> {
+    let ran = tokio::task::spawn_blocking(move || {
+        let mut line = line;
+        for transformer in &transformers {
+            match runtime.transform(transformer, line.clone()) {
+                Ok(OutgoingAnswer::Keep) => {}
+                Ok(OutgoingAnswer::Replace(text)) => line.text = text,
+                Ok(OutgoingAnswer::Stop(reason)) => {
+                    return Err(format!(
+                        "The plugin \"{}\" kept this from being sent: {reason}",
+                        transformer.plugin
+                    ));
+                }
+                Err(failure) => {
+                    return Err(format!(
+                        "{failure}, so this was not sent. Settings → Plugins can turn it off."
+                    ));
+                }
+            }
+        }
+        Ok(line)
+    })
+    .await;
+    ran.unwrap_or_else(|_| Err("A plugin could not be run, so this was not sent.".into()))
 }

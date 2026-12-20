@@ -30,8 +30,8 @@ use crate::net::{FetchRequest, Fetcher};
 use crate::settings::{SecretStore, Settings};
 use crate::{
     ActionRequest, AnnotateReply, AnnotateRequest, ArrivedMessage, CommandReply, CommandRequest,
-    Failure, Limits, Note, NotifyReply, NotifyRequest, Outgoing, PluginBody, PluginPart,
-    PluginRequest, PluginResponse,
+    Failure, Limits, Note, NotifyReply, NotifyRequest, Outgoing, OutgoingAnswer, OutgoingRequest,
+    PluginBody, PluginPart, PluginRequest, PluginResponse,
 };
 
 mod bindings {
@@ -73,6 +73,10 @@ const MAX_FILE_READ: u32 = 1 << 20;
 const MAX_REQUEST_BYTES: usize = 16 << 20;
 /// Pieces in one body. A form upload needs three.
 const MAX_PARTS: usize = 64;
+/// The most a plugin may turn your line into. A line longer than the server
+/// takes is split or sent as a multiline batch, as a long line you typed is;
+/// this bounds what one keystroke can become.
+const MAX_OUTGOING_BYTES: usize = 8 * 1024;
 const MAX_LABEL_CHARS: usize = 80;
 const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 /// The framing is the host's. Checked again where the request is sent; here so
@@ -907,6 +911,69 @@ impl Sandbox {
             }
         }
         Ok(NotifyReply { raised })
+    }
+
+    /// A line the user is about to send, through the plugin's `on-outgoing`.
+    ///
+    /// Held like an arrival hook: it may read its settings and data and may
+    /// not send, fetch or start requests, because it runs on every line typed
+    /// and a send from it would be one the user never made. What it hands back
+    /// is still the user's line, so it is cleaned of what could make it more
+    /// than one — the null and the carriage return — and kept to a size, and
+    /// a line it empties is one it stopped.
+    pub fn outgoing(&mut self, request: &OutgoingRequest) -> Result<OutgoingAnswer, Failure> {
+        if let Some(dead) = &self.poisoned {
+            return Err(dead.clone());
+        }
+        self.arrival_allowed(Permission::TransformOutgoing, &request.target)?;
+        let Ok(export) = self
+            .instance
+            .get_typed_func::<(wit::OutgoingMessage,), (Result<wit::Outgoing, String>,)>(
+                &mut self.store,
+                "on-outgoing",
+            )
+        else {
+            return Err(Failure::Host("it cannot change what you send".into()));
+        };
+        let message = wit::OutgoingMessage {
+            target: request.target.clone(),
+            nick: request.nick.clone(),
+            text: request.text.clone(),
+            action: request.action,
+        };
+        self.begin(Some("changing a line you are sending"));
+        let outcome = export
+            .call(&mut self.store, (message,))
+            .map(|(answer,)| answer);
+        match self.finish(outcome)? {
+            wit::Outgoing::Keep => Ok(OutgoingAnswer::Keep),
+            wit::Outgoing::Replace(text) => {
+                let text: String = text.chars().filter(|c| *c != '\0' && *c != '\r').collect();
+                if text.trim().is_empty() {
+                    return Ok(OutgoingAnswer::Stop("it left nothing to send".into()));
+                }
+                if text.len() > MAX_OUTGOING_BYTES {
+                    return Err(Failure::Raised(format!(
+                        "it made your line longer than {} KiB",
+                        MAX_OUTGOING_BYTES / 1024
+                    )));
+                }
+                Ok(OutgoingAnswer::Replace(text))
+            }
+            wit::Outgoing::Stop(reason) => {
+                // A reason is shown under the composer, one line, like a note.
+                let reason: String = reason
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(MAX_NOTE_CHARS)
+                    .collect();
+                let reason = reason.trim();
+                Ok(OutgoingAnswer::Stop(match reason.is_empty() {
+                    true => "it stopped the line without saying why".into(),
+                    false => reason.to_owned(),
+                }))
+            }
+        }
     }
 
     fn arrival_allowed(&self, hook: Permission, target: &str) -> Result<(), Failure> {

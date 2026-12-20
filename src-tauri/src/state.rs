@@ -334,6 +334,7 @@ mod tests {
             entry: "main.wasm".into(),
             annotates: false,
             notifies: false,
+            transforms: false,
             commands: vec![CommandSpec {
                 name: id.into(),
                 summary: format!("what {id} does"),

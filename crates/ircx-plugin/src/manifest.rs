@@ -10,11 +10,13 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::settings::{self, SettingSpec};
+
 /// Longest a plugin id, command name or channel may be. Ids and commands
 /// become a directory name and a `/word`, so both stay short.
 const MAX_NAME: usize = 48;
 
-/// The nine grants documented in `docs/plugins.md`. One variant each.
+/// The ten grants documented in `docs/plugins.md`. One variant each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
@@ -27,10 +29,11 @@ pub enum Permission {
     RenderContent,
     AnnotateMessages,
     RaiseNotifications,
+    UseSecrets,
 }
 
 impl Permission {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::ReadMessages,
         Self::SendMessages,
         Self::AddCommands,
@@ -40,6 +43,7 @@ impl Permission {
         Self::RenderContent,
         Self::AnnotateMessages,
         Self::RaiseNotifications,
+        Self::UseSecrets,
     ];
 
     /// The name in a manifest.
@@ -54,6 +58,7 @@ impl Permission {
             Self::RenderContent => "render-content",
             Self::AnnotateMessages => "annotate-messages",
             Self::RaiseNotifications => "raise-notifications",
+            Self::UseSecrets => "use-secrets",
         }
     }
 
@@ -75,6 +80,9 @@ impl Permission {
             }
             Self::RaiseNotifications => {
                 "Read every message as it arrives in the channels you choose, and mark ones worth interrupting you for"
+            }
+            Self::UseSecrets => {
+                "Read the passwords and keys you enter in its settings, which ircx keeps in your keyring"
             }
         }
     }
@@ -198,6 +206,10 @@ pub struct Manifest {
     /// Declared for the same reason `annotates` is.
     #[serde(default)]
     pub notifies: bool,
+    /// Fields the plugins page draws for the user to fill in, and the plugin
+    /// reads with `config-get`.
+    #[serde(default)]
+    pub settings: Vec<SettingSpec>,
     /// What the plugin asks for. What it gets is the `Grants` beside it in the
     /// library, which the user wrote.
     #[serde(flatten)]
@@ -264,6 +276,22 @@ impl Manifest {
         if scoped_to_channels && !self.requests.holds(Permission::AccessChannels) {
             return Err(ManifestError::Undeclared(
                 "asks to send or read messages without asking for access-channels, which is what says where",
+            ));
+        }
+        settings::check(&self.settings)?;
+        // A secret field is only worth filling in if the plugin may read it,
+        // and the permission is only worth granting if there is a secret to
+        // read. Either without the other is a manifest mistake, said at
+        // install rather than discovered as a field that does nothing.
+        let has_secret = self.settings.iter().any(SettingSpec::is_secret);
+        if has_secret && !self.requests.holds(Permission::UseSecrets) {
+            return Err(ManifestError::Undeclared(
+                "declares a secret setting without asking for use-secrets",
+            ));
+        }
+        if !has_secret && self.requests.holds(Permission::UseSecrets) {
+            return Err(ManifestError::Undeclared(
+                "asks for use-secrets without declaring a secret setting",
             ));
         }
         if self.requests.holds(Permission::NetworkRequests) && self.requests.hosts.is_empty() {
@@ -337,6 +365,8 @@ pub enum ManifestError {
     Undeclared(&'static str),
     #[error("it never asked for {0}, so it cannot be granted")]
     NotRequested(String),
+    #[error("its setting {0} {1}")]
+    Setting(String, &'static str),
 }
 
 #[cfg(test)]

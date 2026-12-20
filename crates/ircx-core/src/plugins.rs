@@ -18,12 +18,12 @@ use std::time::Duration;
 
 use ircx_ipc::{
     ChatMessage, CommandOutcome, InstalledPlugin, MessageKind, PluginCommand, PluginGrants,
-    PluginPermission, PluginPermissionInfo,
+    PluginPermission, PluginPermissionInfo, PluginSetting, PluginSettingKind, PluginSettingOption,
 };
 use ircx_net::http::{fetch, FetchPolicy};
 use ircx_plugin::{
     ArrivedMessage, CommandReply, CommandRequest, ContextMessage, Failure, Fetched, Fetcher,
-    Grants, Installed, Permission, PluginFailure, PluginRuntime, Route,
+    Grants, Installed, Permission, PluginFailure, PluginRuntime, Route, SettingKind, SettingSpec,
 };
 
 use crate::dispatch;
@@ -244,6 +244,53 @@ pub fn describe_plugin(installed: &Installed) -> InstalledPlugin {
         requests: listed(&manifest.requests),
         grants: listed(&installed.grants),
         needs_update: installed.needs_update(),
+        settings: manifest
+            .settings
+            .iter()
+            .map(|spec| describe_setting(installed, spec))
+            .collect(),
+    }
+}
+
+/// A secret's value is never read here: the window is told it is set and
+/// nothing else, so the keyring is the only place it exists.
+fn describe_setting(installed: &Installed, spec: &SettingSpec) -> PluginSetting {
+    let (kind, options, min, max) = match &spec.kind {
+        SettingKind::Text { .. } => (PluginSettingKind::Text, Vec::new(), None, None),
+        SettingKind::Secret => (PluginSettingKind::Secret, Vec::new(), None, None),
+        SettingKind::Toggle { .. } => (PluginSettingKind::Toggle, Vec::new(), None, None),
+        SettingKind::Select { options, .. } => (
+            PluginSettingKind::Select,
+            options
+                .iter()
+                .map(|option| PluginSettingOption {
+                    value: option.value.clone(),
+                    label: option.label.clone(),
+                })
+                .collect(),
+            None,
+            None,
+        ),
+        SettingKind::Number { min, max, .. } => (PluginSettingKind::Number, Vec::new(), *min, *max),
+    };
+    let (value, is_set) = if spec.is_secret() {
+        (None, installed.secrets_set.contains(&spec.key))
+    } else {
+        let value = installed.values.get(&spec.key).cloned();
+        let is_set = value.is_some();
+        (value, is_set)
+    };
+    PluginSetting {
+        key: spec.key.clone(),
+        label: spec.label.clone(),
+        help: spec.help.clone(),
+        kind,
+        options,
+        min,
+        max,
+        default: spec.default_value(),
+        value,
+        is_set,
     }
 }
 
@@ -282,6 +329,7 @@ fn sent(permission: Permission) -> PluginPermission {
         Permission::RenderContent => PluginPermission::RenderContent,
         Permission::AnnotateMessages => PluginPermission::AnnotateMessages,
         Permission::RaiseNotifications => PluginPermission::RaiseNotifications,
+        Permission::UseSecrets => PluginPermission::UseSecrets,
     }
 }
 
@@ -296,6 +344,7 @@ fn enforced(permission: PluginPermission) -> Permission {
         PluginPermission::RenderContent => Permission::RenderContent,
         PluginPermission::AnnotateMessages => Permission::AnnotateMessages,
         PluginPermission::RaiseNotifications => Permission::RaiseNotifications,
+        PluginPermission::UseSecrets => Permission::UseSecrets,
     }
 }
 

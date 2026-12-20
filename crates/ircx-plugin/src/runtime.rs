@@ -19,6 +19,7 @@ use crate::library::{Installed, Library, LibraryError};
 use crate::manifest::{Grants, Permission};
 use crate::net::Fetcher;
 use crate::sandbox::{Compiled, Sandbox};
+use crate::settings::{no_secrets, SecretStore, SettingError, Settings};
 use crate::{
     AnnotateReply, AnnotateRequest, CommandReply, CommandRequest, Failure, Limits, NotifyReply,
     NotifyRequest, PluginFailure,
@@ -70,6 +71,9 @@ pub struct PluginRuntime {
     /// because `ircx-net` owns every outbound socket. `net::refuses` is the one
     /// for a host that makes no requests.
     fetch: Fetcher,
+    /// Where plugins' secret settings are kept. Handed in, because the keyring
+    /// belongs to `ircx-store`; `no_secrets` until the host says otherwise.
+    secrets: SecretStore,
 }
 
 impl PluginRuntime {
@@ -85,7 +89,55 @@ impl PluginRuntime {
             compiled: Mutex::new(HashMap::new()),
             limits,
             fetch,
+            secrets: no_secrets(),
         })
+    }
+
+    /// Keeps plugins' secret settings in `secrets`: the operating system's
+    /// keyring, in the app.
+    pub fn with_secrets(mut self, secrets: SecretStore) -> Self {
+        self.secrets = secrets;
+        self
+    }
+
+    /// Keeps what the user entered in one of a plugin's settings, or clears
+    /// it when `value` is `None`. A secret goes to the keyring and nowhere
+    /// else. The plugin is started again on its next call, because a running
+    /// one holds the values it started with.
+    pub fn set_setting(
+        &self,
+        id: &str,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<Installed, LibraryError> {
+        let mut library = hold(&self.library);
+        let installed = library
+            .get(id)
+            .cloned()
+            .ok_or_else(|| LibraryError::Unknown(id.to_owned()))?;
+        let spec = installed
+            .manifest
+            .settings
+            .iter()
+            .find(|spec| spec.key == key)
+            .ok_or_else(|| LibraryError::Setting(SettingError::Unknown(key.to_owned())))?;
+        let installed = if spec.is_secret() {
+            let kept = match value {
+                Some(value) => {
+                    let value = spec.accept(value).map_err(LibraryError::Setting)?;
+                    self.secrets.set(id, key, &value)
+                }
+                None => self.secrets.delete(id, key),
+            };
+            kept.map_err(|why| {
+                LibraryError::Setting(SettingError::Unkept(spec.label.clone(), why))
+            })?;
+            library.set_secret_set(id, key, value.is_some())?
+        } else {
+            library.set_value(id, key, value)?
+        };
+        self.stop(id);
+        Ok(installed)
     }
 
     pub fn installed(&self) -> Vec<Installed> {
@@ -113,9 +165,29 @@ impl PluginRuntime {
         Ok(installed)
     }
 
+    /// Its secrets go with it. They were entered for this plugin and nothing
+    /// else can read them, so a keyring entry left behind would be a password
+    /// kept for nobody.
     pub fn remove(&self, id: &str) -> Result<(), LibraryError> {
         let mut library = hold(&self.library);
+        let secrets: Vec<String> = library
+            .get(id)
+            .map(|installed| {
+                installed
+                    .manifest
+                    .settings
+                    .iter()
+                    .filter(|spec| spec.is_secret())
+                    .map(|spec| spec.key.clone())
+                    .collect()
+            })
+            .unwrap_or_default();
         library.remove(id)?;
+        for key in secrets {
+            if let Err(why) = self.secrets.delete(id, &key) {
+                tracing::warn!(plugin = %id, %key, %why, "a removed plugin's secret stayed in the keyring");
+            }
+        }
         self.stop(id);
         hold(&self.compiled).remove(id);
         *hold(&self.routes) = routes_of(&library);
@@ -268,7 +340,13 @@ impl PluginRuntime {
 
         let mut workers = hold(&self.workers);
         let worker = workers.entry(id.to_owned()).or_insert_with(|| {
-            let worker = Worker::spawn(installed, compiled, self.limits, Arc::clone(&self.fetch));
+            let worker = Worker::spawn(
+                installed,
+                compiled,
+                self.limits,
+                Arc::clone(&self.fetch),
+                Arc::clone(&self.secrets),
+            );
             Arc::new(Mutex::new(worker))
         });
         Ok(Arc::clone(worker))
@@ -351,7 +429,13 @@ struct Worker {
 }
 
 impl Worker {
-    fn spawn(installed: Installed, compiled: Compiled, limits: Limits, fetch: Fetcher) -> Self {
+    fn spawn(
+        installed: Installed,
+        compiled: Compiled,
+        limits: Limits,
+        fetch: Fetcher,
+        secrets: SecretStore,
+    ) -> Self {
         let (jobs, inbox) = mpsc::channel();
         let name = format!("ircx-plugin-{}", installed.id());
         // A thread that cannot be spawned shows up as a send failure on the
@@ -359,7 +443,7 @@ impl Worker {
         let _ = std::thread::Builder::new()
             .name(name)
             .stack_size(2 * 1024 * 1024)
-            .spawn(move || work(installed, compiled, limits, fetch, inbox));
+            .spawn(move || work(installed, compiled, limits, fetch, secrets, inbox));
         Self { jobs }
     }
 }
@@ -371,8 +455,16 @@ fn work(
     compiled: Compiled,
     limits: Limits,
     fetch: Fetcher,
+    secrets: SecretStore,
     jobs: Receiver<Work>,
 ) {
+    let settings = Settings {
+        plugin: installed.id().to_owned(),
+        specs: installed.manifest.settings.clone(),
+        values: installed.values.clone(),
+        secrets_set: installed.secrets_set.clone(),
+        secrets,
+    };
     // A dead instance is not asked for more work: dropping it, as the arms
     // below do, is what makes the next call a fresh plugin rather than a
     // dead one.
@@ -387,7 +479,8 @@ fn work(
                 limits,
                 Arc::clone(&fetch),
                 installed.data_file(),
-            ),
+            )
+            .map(|sandbox| sandbox.with_settings(settings.clone())),
         };
         let gave_up = match (loaded, job) {
             (Ok(mut ready), Work::Command(request, reply)) => {

@@ -376,6 +376,7 @@ pub enum PluginPermission {
     RenderContent,
     AnnotateMessages,
     RaiseNotifications,
+    UseSecrets,
 }
 
 /// A permission and the plain terms the install dialogue shows for it. Sent
@@ -433,6 +434,59 @@ pub struct InstalledPlugin {
     /// and data, and never runs until it is replaced by one built for
     /// WebAssembly.
     pub needs_update: bool,
+    /// The fields its manifest declares, in its order, with what the user
+    /// entered. Empty for a plugin with nothing to set.
+    pub settings: Vec<PluginSetting>,
+}
+
+/// The kinds of field a plugin may declare. The page draws each one; the
+/// plugin draws nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "kebab-case")]
+pub enum PluginSettingKind {
+    Text,
+    /// A password, token or key. Kept in the keyring and never sent back to
+    /// the window once entered.
+    Secret,
+    Toggle,
+    Select,
+    Number,
+}
+
+/// One choice of a `select` field.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSettingOption {
+    pub value: String,
+    pub label: String,
+}
+
+/// One field of a plugin's settings, and what it holds now.
+#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginSetting {
+    pub key: String,
+    pub label: String,
+    /// A line under the field. Empty for none.
+    pub help: String,
+    pub kind: PluginSettingKind,
+    /// A `select` field's choices; empty for every other kind.
+    pub options: Vec<PluginSettingOption>,
+    /// A `number` field's range.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    /// What the plugin reads when nothing is entered, as text: `true` or
+    /// `false` for a toggle. Never set for a secret.
+    pub default: Option<String>,
+    /// What the user entered, as text. Always `None` for a secret: the value
+    /// stays in the keyring, and `is_set` is all the window is told.
+    pub value: Option<String>,
+    /// Whether the field holds something the user entered. For a secret, the
+    /// only thing the window learns about it.
+    pub is_set: bool,
 }
 
 /// One theme directory, read but not understood: the backend does not parse

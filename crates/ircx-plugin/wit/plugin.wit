@@ -5,7 +5,7 @@
 //
 // Versioned: anything that breaks a plugin changes the version, and ircx loads
 // only the version it was built with.
-package ircx:plugin@0.2.0;
+package ircx:plugin@0.2.1;
 
 interface types {
   /// A message already in the conversation, handed to a command whose plugin
@@ -72,6 +72,11 @@ interface host {
   store-set: func(key: string, value: string) -> result<_, string>;
   store-remove: func(key: string) -> result<_, string>;
   store-keys: func() -> result<list<string>, string>;
+
+  /// What the user entered in one of the settings plugin.json declares, or
+  /// its default when they entered nothing. A secret needs "use-secrets" and
+  /// is none until the user enters one. Since 0.2.1.
+  config-get: func(key: string) -> result<option<string>, string>;
 }
 
 world plugin {

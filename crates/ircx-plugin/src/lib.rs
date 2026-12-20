@@ -30,12 +30,17 @@ pub mod manifest;
 pub mod net;
 pub mod runtime;
 pub mod sandbox;
+pub mod settings;
 
 pub use library::{Installed, Library, LibraryError};
 pub use manifest::{CommandSpec, Grants, Manifest, ManifestError, Permission};
 pub use net::{FetchRequest, Fetched, Fetcher};
 pub use runtime::{Annotator, Notifier, PluginRuntime, Route};
 pub use sandbox::{Compiled, Sandbox};
+pub use settings::{
+    memory_secrets, no_secrets, SecretStore, Secrets, SelectOption, SettingError, SettingKind,
+    SettingSpec, Settings,
+};
 
 /// What the host allows a plugin to cost. Not the plugin's to declare: a
 /// manifest that set its own deadline would be setting how long a misbehaving
@@ -219,6 +224,7 @@ fn denied(permission: Permission) -> &'static str {
         Permission::RaiseNotifications => {
             "read messages as they arrive and decide which are worth interrupting you for"
         }
+        Permission::UseSecrets => "read a password or key from its settings",
     }
 }
 

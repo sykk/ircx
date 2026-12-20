@@ -5,9 +5,9 @@ import { useAnnounce } from "@/hooks/useAnnounce";
 import { grantLine } from "@/components/plugins/grants";
 
 /**
- * What is installed, and the three things that can be done to it: install
- * another, change what one holds, remove one. Removal asks first, because a
- * plugin's grants go with it and nothing brings them back.
+ * What is installed, and what can be done to it: install another, change what
+ * one holds, fill in its settings, remove one. Removal asks first, because a
+ * plugin's grants and settings go with it and nothing brings them back.
  */
 export function PluginList({
   plugins,
@@ -15,6 +15,7 @@ export function PluginList({
   busy,
   onInstall,
   onPermissions,
+  onSettings,
   onRemove,
 }: {
   plugins: readonly InstalledPlugin[];
@@ -23,6 +24,7 @@ export function PluginList({
   busy: boolean;
   onInstall: () => void;
   onPermissions: (plugin: string) => void;
+  onSettings: (plugin: string) => void;
   onRemove: (plugin: string) => void;
 }) {
   useAnnounce(unavailable);
@@ -115,7 +117,16 @@ export function PluginList({
                   </>
                 ) : (
                   <>
-                    {/* Nothing to allow for a plugin that cannot run. */}
+                    {/* Nothing to allow or set for a plugin that cannot run. */}
+                    {!plugin.needsUpdate && plugin.settings.length > 0 && (
+                      <SecondaryButton
+                        label={`Settings for ${plugin.name}`}
+                        disabled={busy}
+                        onClick={() => onSettings(plugin.id)}
+                      >
+                        Settings
+                      </SecondaryButton>
+                    )}
                     {!plugin.needsUpdate && (
                       <SecondaryButton
                         label={`Permissions for ${plugin.name}`}

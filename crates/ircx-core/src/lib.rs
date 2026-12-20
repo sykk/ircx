@@ -56,5 +56,5 @@ pub use transfers::{TransferEndpoint, TransferJob};
 /// through the same types the session enforces against.
 pub use ircx_plugin::{
     CommandSpec, Grants, Installed, LibraryError, Limits as PluginLimits, Manifest, Permission,
-    PluginFailure, PluginRuntime,
+    PluginFailure, PluginRuntime, SecretStore, Secrets,
 };

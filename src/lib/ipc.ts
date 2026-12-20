@@ -262,6 +262,10 @@ export const ipc = {
   setPluginGrants: (plugin: string, grants: PluginGrants) =>
     invoke<InstalledPlugin>("set_plugin_grants", { plugin, grants }),
   removePlugin: (plugin: string) => invoke<void>("remove_plugin", { plugin }),
+  /** `null` clears the setting. A secret is written and never read back: the
+   * plugin that comes back says it is set. */
+  setPluginSetting: (plugin: string, key: string, value: string | null) =>
+    invoke<InstalledPlugin>("set_plugin_setting", { plugin, key, value }),
 
   /** Says `message` to a screen reader, through the window rather than the
    * page: a live region in this webview reaches the accessibility tree

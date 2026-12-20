@@ -21,6 +21,8 @@ use tracing::warn;
 
 mod networks;
 mod plugins;
+
+pub use plugins::plugin_secrets;
 mod settings;
 
 /// How long a command waits for its network task before reporting the network
@@ -337,6 +339,7 @@ mod tests {
                 summary: format!("what {id} does"),
             }],
             requests: Grants::command_only(),
+            settings: Vec::new(),
         };
         let directory = root.join(format!("{id}-source"));
         std::fs::create_dir_all(&directory).expect("write a plugin");
@@ -616,6 +619,65 @@ mod tests {
         assert_eq!(
             app.list_plugins().unwrap()[0].grants.permissions,
             vec![PluginPermission::AddCommands]
+        );
+    }
+
+    /// A secret goes to the store's keyring and the window is told only that
+    /// it is set; an ordinary value comes back as itself.
+    #[tokio::test]
+    async fn a_secret_setting_is_kept_in_the_keyring_and_never_sent_back() {
+        let root = tempfile::tempdir().expect("a temporary directory");
+        let store = store();
+        let runtime = PluginRuntime::open(
+            root.path().join("plugins"),
+            PluginLimits::default(),
+            network_for_plugins(tokio::runtime::Handle::current()),
+        )
+        .expect("open the plugin library")
+        .with_secrets(plugin_secrets(Arc::clone(&store)));
+        let app = App::new(Arc::clone(&store), events(), Some(Arc::new(runtime)));
+
+        let source = author(root.path(), "uploader");
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(source.join("plugin.json")).unwrap()).unwrap();
+        manifest["permissions"] =
+            serde_json::json!(["add-commands", "render-content", "use-secrets"]);
+        manifest["settings"] = serde_json::json!([
+            {"key": "endpoint", "label": "Endpoint", "type": "text"},
+            {"key": "token", "label": "Token", "type": "secret"}
+        ]);
+        std::fs::write(source.join("plugin.json"), manifest.to_string()).unwrap();
+        app.install_plugin(&source).await.unwrap();
+
+        app.set_plugin_setting("uploader", "endpoint", Some("https://up.example".into()))
+            .await
+            .unwrap();
+        let shown = app
+            .set_plugin_setting("uploader", "token", Some("hunter2".into()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            shown.settings[0].value.as_deref(),
+            Some("https://up.example")
+        );
+        assert_eq!(
+            shown.settings[1].value, None,
+            "a secret never crosses to the window"
+        );
+        assert!(shown.settings[1].is_set);
+        assert_eq!(
+            store.plugin_secret("uploader", "token").unwrap().as_deref(),
+            Some("hunter2")
+        );
+        let listed = serde_json::to_string(&app.list_plugins().unwrap()).unwrap();
+        assert!(!listed.contains("hunter2"), "{listed}");
+
+        app.remove_plugin("uploader").await.unwrap();
+        assert_eq!(
+            store.plugin_secret("uploader", "token").unwrap(),
+            None,
+            "a removed plugin's secret goes with it"
         );
     }
 

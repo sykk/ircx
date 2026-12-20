@@ -42,6 +42,28 @@ impl Store {
         }))
     }
 
+    /// One of a plugin's secret settings, read from the keyring when the
+    /// plugin asks for it and handed to nobody else.
+    pub fn plugin_secret(&self, plugin: &str, key: &str) -> Result<Option<String>, StoreError> {
+        self.credentials
+            .get(&credentials::plugin_secret(plugin, key))
+    }
+
+    pub fn set_plugin_secret(
+        &self,
+        plugin: &str,
+        key: &str,
+        value: &str,
+    ) -> Result<(), StoreError> {
+        self.credentials
+            .set(&credentials::plugin_secret(plugin, key), value)
+    }
+
+    pub fn delete_plugin_secret(&self, plugin: &str, key: &str) -> Result<(), StoreError> {
+        self.credentials
+            .delete(&credentials::plugin_secret(plugin, key))
+    }
+
     /// The token the provider is called with, read at the moment of an upload
     /// rather than held anywhere it could be shown.
     pub fn upload_token(&self) -> Result<Option<String>, StoreError> {

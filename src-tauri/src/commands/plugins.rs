@@ -31,6 +31,18 @@ pub async fn set_plugin_grants(
     app.set_plugin_grants(&plugin, grants).await
 }
 
+/// `value` of `None` clears the setting. A secret is written and never read
+/// back: the answer says it is set.
+#[tauri::command]
+pub async fn set_plugin_setting(
+    app: State<'_, App>,
+    plugin: String,
+    key: String,
+    value: Option<String>,
+) -> Result<InstalledPlugin, String> {
+    app.set_plugin_setting(&plugin, &key, value).await
+}
+
 #[tauri::command]
 pub async fn remove_plugin(app: State<'_, App>, plugin: String) -> Result<(), String> {
     app.remove_plugin(&plugin).await

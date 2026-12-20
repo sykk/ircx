@@ -24,6 +24,13 @@ pub(crate) fn channel_key(network: &str, channel: &str) -> String {
     format!("channel-key:{network}:{}", channel.to_lowercase())
 }
 
+/// Where one of a plugin's secret settings is kept. A plugin id and a setting
+/// key are both lowercase letters, digits and hyphens, so the colons keep two
+/// plugins' entries apart and nothing generated for a network can equal one.
+pub(crate) fn plugin_secret(plugin: &str, key: &str) -> String {
+    format!("plugin-secret:{plugin}:{key}")
+}
+
 /// The seam that keeps tests off the developer's real keyring.
 pub(crate) trait CredentialStore: Send + Sync {
     fn get(&self, key: &str) -> Result<Option<String>, StoreError>;

@@ -8,6 +8,7 @@ import type { PluginGrants, PluginPermissionInfo } from "@/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { PermissionsForm } from "./PermissionsForm";
 import { PluginList } from "./PluginList";
+import { SettingsForm, type SettingChange } from "./SettingsForm";
 
 /**
  * Everything the user does to a plugin: what is installed, what each one may
@@ -39,6 +40,9 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
    * themselves rather than any one plugin. */
   const [summaries, setSummaries] = useState<PluginPermissionInfo[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
+  /* A plugin's settings, which replace the page as its permissions do. Never
+     both at once: each is a question about one plugin. */
+  const [configuring, setConfiguring] = useState<string | null>(null);
   const [busy, setBusyHere] = useState(false);
   /* The window's Escape is caught on the document, above every page, so a
      page cannot guard its own way out — it says it is busy instead. */
@@ -76,6 +80,7 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
   }, []);
 
   const editingPlugin = plugins.find((plugin) => plugin.id === editing) ?? null;
+  const configuringPlugin = plugins.find((plugin) => plugin.id === configuring) ?? null;
 
   async function install() {
     setError(null);
@@ -126,6 +131,50 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
     setBusy(false);
   }
 
+  /** One call per changed field, in the manifest's order. A refusal stops
+   * there and says which field it was, with the fields before it already
+   * kept — the plugin that comes back from each call is what the page draws,
+   * so what is shown is what is saved. */
+  async function saveSettings(id: string, changes: SettingChange[]) {
+    setError(null);
+    setBusy(true);
+    try {
+      for (const change of changes) {
+        useAppStore
+          .getState()
+          .upsertPlugin(await ipc.setPluginSetting(id, change.key, change.value));
+      }
+      setConfiguring(null);
+    } catch (reason) {
+      setError(reasonOr(reason, "The settings could not be saved."));
+    }
+    setBusy(false);
+  }
+
+  if (configuringPlugin !== null) {
+    return (
+      <SettingsPage
+        title={configuringPlugin.name}
+        blurb="What this plugin is set up with."
+        onDone={close}
+      >
+        <SettingsForm
+          // Remounted per plugin, and after each save, so the draft starts
+          // from what was kept rather than from what was typed.
+          key={`${configuringPlugin.id}:${JSON.stringify(configuringPlugin.settings)}`}
+          plugin={configuringPlugin}
+          error={error}
+          busy={busy}
+          onSave={(changes) => void saveSettings(configuringPlugin.id, changes)}
+          onCancel={() => {
+            setError(null);
+            setConfiguring(null);
+          }}
+        />
+      </SettingsPage>
+    );
+  }
+
   /* The permissions screen replaces the page rather than sitting under it, as
    * it did in the sheet: it is a question about one plugin and the list behind
    * it is not part of the answer. */
@@ -172,7 +221,7 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
   return (
     <SettingsPage
       title="Plugins"
-      blurb="A plugin is a folder holding a plugin.json and the script it names. Installing one grants it nothing."
+      blurb="A plugin is a folder holding a plugin.json and the WebAssembly file it names. Installing one grants it nothing."
       onDone={close}
     >
       <PluginList
@@ -186,6 +235,10 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
           // read as one.
           setError(null);
           setEditing(id);
+        }}
+        onSettings={(id) => {
+          setError(null);
+          setConfiguring(id);
         }}
         onRemove={(id) => void remove(id)}
       />

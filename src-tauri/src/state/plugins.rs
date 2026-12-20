@@ -2,6 +2,30 @@
 
 use super::*;
 
+/// Plugins' secret settings, kept in the keyring through the store: the same
+/// place a network's password is kept, under entries of their own.
+pub fn plugin_secrets(store: Arc<Store>) -> ircx_core::SecretStore {
+    struct Keyring(Arc<Store>);
+    impl ircx_core::Secrets for Keyring {
+        fn get(&self, plugin: &str, key: &str) -> Result<Option<String>, String> {
+            self.0
+                .plugin_secret(plugin, key)
+                .map_err(|error| error.to_string())
+        }
+        fn set(&self, plugin: &str, key: &str, value: &str) -> Result<(), String> {
+            self.0
+                .set_plugin_secret(plugin, key, value)
+                .map_err(|error| error.to_string())
+        }
+        fn delete(&self, plugin: &str, key: &str) -> Result<(), String> {
+            self.0
+                .delete_plugin_secret(plugin, key)
+                .map_err(|error| error.to_string())
+        }
+    }
+    Arc::new(Keyring(store))
+}
+
 impl App {
     /// Every installed plugin, with what it asks for beside what it was given.
     pub fn list_plugins(&self) -> Result<Vec<InstalledPlugin>, String> {
@@ -36,6 +60,22 @@ impl App {
             .set_grants(plugin, chosen_grants(grants))
             .map_err(describe_library)?;
         self.plugin_changed(plugin).await;
+        Ok(describe_plugin(&installed))
+    }
+
+    /// Keeps what the user entered in one of a plugin's settings, or clears it
+    /// when `value` is `None`. A secret goes to the keyring and comes back as
+    /// set, never as itself.
+    pub async fn set_plugin_setting(
+        &self,
+        plugin: &str,
+        key: &str,
+        value: Option<String>,
+    ) -> Result<InstalledPlugin, String> {
+        let runtime = self.plugin_runtime()?;
+        let installed = runtime
+            .set_setting(plugin, key, value.as_deref())
+            .map_err(describe_library)?;
         Ok(describe_plugin(&installed))
     }
 

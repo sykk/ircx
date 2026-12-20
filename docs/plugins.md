@@ -8,9 +8,12 @@ enforce every permission by refusing the corresponding function. A native subpro
 and network access.
 
 The interface is `crates/ircx-plugin/wit/plugin.wit`, package
-`ircx:plugin@0.2.0`. Anything that breaks a plugin changes the version, and ircx
-loads only the version it was built with; a component built for another one is
-refused at load and says so. Any language that targets the component model
+`ircx:plugin@0.2.1`. Anything that breaks a plugin changes the minor version;
+adding a host function changes only the patch. ircx loads a plugin built for any
+0.2.x up to its own, because an older one imports a subset of what the host
+offers — `settings.rs::a_plugin_built_for_an_earlier_patch_version_still_runs`
+holds it to that with a plugin built from a copy of 0.2.0. A component built
+for another minor version is refused at load and says so. Any language that targets the component model
 works. The examples are Rust, built with `wit-bindgen` for `wasm32-wasip2`.
 
 The extension points built are the **custom slash command**, the **annotator**
@@ -150,6 +153,8 @@ from inside a plugin.
 | `notify` | `raise-notifications`, and `notifies` in the manifest |
 | `host.store-get/set/remove/keys` | `store-local-data` |
 | `host.fetch(url)` | `network-requests`, and the URL's host among the granted hosts |
+| `host.config-get(key)`, an ordinary setting | nothing: the plugin declared it, and the user filled it in for it |
+| `host.config-get(key)`, a secret setting | `use-secrets` |
 | `run-command`'s answer | `render-content` |
 
 `run-command` is given `{ command, args, target, nick, messages }` and answers
@@ -180,6 +185,58 @@ refusal it was — *not granted*, or *too many messages* — rather than as the
 plugin's own error, because the host remembers what it refused during the
 call.
 
+## Settings
+
+A plugin that needs to be set up — an address, a token, a choice between two
+services — declares its fields in the manifest, and the plugins page draws
+them. The plugin draws nothing: it never puts HTML or script in the window, and
+everything on the page is the host's, the way a plugin's notes are.
+
+```json
+"permissions": ["add-commands", "use-secrets"],
+"settings": [
+  { "key": "endpoint", "label": "Endpoint", "type": "text", "default": "https://s3.example.com" },
+  { "key": "secret-key", "label": "Secret key", "type": "secret" },
+  { "key": "public", "label": "Public links", "type": "toggle", "default": true },
+  { "key": "method", "label": "Method", "type": "select",
+    "options": [{ "value": "s3", "label": "S3" }, { "value": "form", "label": "A form upload" }] },
+  { "key": "days", "label": "Days kept", "type": "number", "min": 1, "max": 365, "default": 30 }
+]
+```
+
+Five kinds: `text`, `secret`, `toggle`, `select` and `number`. Each may carry a
+`help` line. A key is shaped like a command name, at most 32 fields, and a
+manifest that declares a field the page could not draw — a select without
+options, a default the field would refuse, a range holding no number — is
+refused at install.
+
+**The plugin reads; only the user writes.** `config-get(key)` answers with what
+the user entered, as text — `true` or `false` for a toggle, a number in its
+shortest form — or the default, or none. Ordinary values are kept in
+`settings.json` in the plugin's folder, which the host writes and the plugin
+cannot reach: its own writing goes to `data.json`. A plugin therefore cannot
+change its settings behind the user's back. Every value is checked against its
+field when it is kept, and again when it is read back, so a value a new version
+of the plugin no longer accepts is forgotten rather than handed over.
+
+**A secret lives in the keyring and nowhere else.** It is written to the
+operating system's keyring under the plugin's id, the same store a network's
+password uses. The window is never sent it back: the field starts empty, says
+whether one is set, and replaces it when something is typed; Clear removes it.
+`settings.json` notes which secrets are set, by name only, so that listing the
+plugins never asks the keyring — which can put an unlock prompt on screen at
+launch for nothing — and a secret never entered is not asked for either.
+
+Reading a secret needs `use-secrets`, granted like any permission, and asked for
+exactly when the manifest declares a secret field: asking for it without one, or
+declaring one without asking, is refused at install. The user can enter a
+secret before granting the permission, and the page says the plugin cannot read
+it yet.
+
+Settings outlive installing over the plugin, as its data does: they are what the
+user typed. Its grants do not, for the reason given above. Removing the plugin
+removes its secrets from the keyring with it.
+
 ## What each permission means, and what enforces it
 
 | permission | in plain terms | enforced by |
@@ -193,6 +250,7 @@ call.
 | render message content | Show text in your conversations | A returned answer is refused without it, and sanitised with it |
 | annotate messages | Read every message as it arrives in the channels you choose, and show its own note beside them | `Sandbox::annotate` refuses without it, and `annotators` does not offer the plugin at all |
 | raise notifications | Read every message as it arrives in the channels you choose, and mark ones worth interrupting you for | `Sandbox::notify` refuses without it, and `notifiers` does not offer the plugin at all |
+| use secrets | Read the passwords and keys you enter in its settings, which ircx keeps in your keyring | `host.config-get` refuses a secret without it; the secret is in the keyring and nowhere the plugin can reach |
 
 Sanitising the answer is the host's job under **every** isolation mechanism:
 control characters go, and the output is cut to 40 lines and 8 KiB. Nothing
@@ -257,7 +315,11 @@ constraints on future work, not things already banked.
   deadline and no more, so a call still ends when it was supposed to, but the
   guarantee rests on whoever makes the request honouring that budget rather
   than on nothing being able to wait at all. Any further host function that
-  waits owes the same discipline.
+  waits owes the same discipline, and `config-get` is the second: reading a
+  secret asks the keyring, which can wait on an unlock prompt for as long as
+  it stays on screen, so the read runs on its own thread and is given what is
+  left of the call. A keyring that does not answer in time is an error the
+  plugin sees, not a plugin held past its deadline.
 
   The request itself is `ircx-net`'s, under the policy an attachment preview
   gets — size cap, redirect limits, no fetching the user's own network — because
@@ -574,6 +636,10 @@ more than the message in front of it, such as the third failure this hour.
 
 - **Three plugin extension points.** Message renderers, link and attachment
   providers, and protocol adapters are outside this milestone.
+- **Composer actions, picked files and long requests.** The rest of what a
+  feature plugin needs — a button beside the composer, files the user picks for
+  it, and an upload that outlives a call's deadline with progress the host draws
+  — is the next step.
 - **Transforming your own outgoing text.** Decided, not built: a plugin will be
   able to change what *you* are about to send, behind a permission of its own,
   and never what anybody else said or a raw line to the server.

@@ -226,6 +226,7 @@ pub fn run() {
             commands::install_plugin,
             commands::set_plugin_grants,
             commands::remove_plugin,
+            commands::set_plugin_setting,
             commands::archive_summary,
             commands::set_retention,
             commands::highlight_words,
@@ -276,7 +277,8 @@ pub fn run() {
             let (events, inbox) = mpsc::channel(EVENT_QUEUE);
             events::pump(app.handle().clone(), inbox);
             themes::watch(app.handle().clone());
-            app.manage(App::new(store, events, open_plugins(app.handle())));
+            let plugins = open_plugins(app.handle(), &store);
+            app.manage(App::new(store, events, plugins));
 
             // Before the close handler, which asks whether one was built.
             tray::build(app.handle());
@@ -409,7 +411,7 @@ fn say_why_and_quit(app: &tauri::AppHandle, reason: &dyn std::error::Error) {
 /// The fetcher is built with a handle rather than taking one, because a plugin
 /// granted `network-requests` calls from its own thread, which is not the async
 /// runtime's and has no current handle.
-fn open_plugins(app: &tauri::AppHandle) -> Option<Arc<PluginRuntime>> {
+fn open_plugins(app: &tauri::AppHandle, store: &Arc<Store>) -> Option<Arc<PluginRuntime>> {
     let directory = app
         .path()
         .app_data_dir()
@@ -420,6 +422,7 @@ fn open_plugins(app: &tauri::AppHandle) -> Option<Arc<PluginRuntime>> {
     PluginRuntime::open(directory.join("plugins"), PluginLimits::default(), fetch)
         .inspect_err(|error| warn!(%error, "starting without plugins"))
         .ok()
+        .map(|runtime| runtime.with_secrets(state::plugin_secrets(Arc::clone(store))))
         .map(Arc::new)
 }
 

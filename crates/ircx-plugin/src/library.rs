@@ -5,20 +5,25 @@
 //! <root>/<id>/<entry>.wasm  the code: a WebAssembly component
 //! <root>/<id>/grants.json   what the user allowed, written only from here
 //! <root>/<id>/data.json     the plugin's own storage, if it was granted any
+//! <root>/<id>/settings.json what the user entered in its settings, secrets aside
 //! ```
 //!
 //! Installing copies those first two files and nothing else, so a plugin
 //! cannot arrive with its own grants already written.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::manifest::{Grants, Manifest, ManifestError};
+use crate::settings::{self, SettingError};
 
 const MANIFEST_FILE: &str = "plugin.json";
 const GRANTS_FILE: &str = "grants.json";
 const DATA_FILE: &str = "data.json";
+/// What the user entered in the plugin's settings, secrets aside. Written by
+/// the host only: the plugin's own writing goes to `data.json`.
+const SETTINGS_FILE: &str = "settings.json";
 /// A plugin is a small program: a Rust one with its standard library is a few
 /// hundred kilobytes. Anything this large is a mistake or an attempt to make
 /// loading expensive, because the whole of it is compiled when it loads.
@@ -35,6 +40,13 @@ pub struct Installed {
     /// plugin grants it nothing.
     pub grants: Grants,
     pub directory: PathBuf,
+    /// What the user entered in the settings the manifest declares, secrets
+    /// aside: those are in the keyring. A key missing here has its default.
+    pub values: BTreeMap<String, String>,
+    /// Which secret settings hold something in the keyring. Kept here, names
+    /// only, so listing the plugins never has to ask the keyring — which can
+    /// put an unlock prompt on screen at launch for nothing.
+    pub secrets_set: BTreeSet<String>,
 }
 
 impl Installed {
@@ -153,10 +165,18 @@ impl Library {
         let grants = Grants::default();
         write_grants(&directory, &grants)?;
 
+        // Settings outlive an install over the plugin, as its data does: they
+        // are what the user typed, and the new version may read them. Only
+        // the ones it still declares, in a shape it still accepts, are kept.
+        let file = read_settings(&directory);
+        let values = settings::kept(&manifest.settings, file.values);
+        let secrets_set = settings::secret_keys(&manifest.settings, file.secrets_set);
         let installed = Installed {
             manifest,
             grants,
             directory,
+            values,
+            secrets_set,
         };
         self.plugins
             .insert(installed.id().to_owned(), installed.clone());
@@ -176,6 +196,63 @@ impl Library {
             .map_err(|error| LibraryError::Refused(id.to_owned(), error))?;
         write_grants(&installed.directory, &grants)?;
         installed.grants = grants;
+        Ok(installed.clone())
+    }
+
+    /// Keeps what the user entered in one of the plugin's ordinary settings,
+    /// or clears it when `value` is `None`. Secrets are not kept here: the
+    /// runtime puts those in the keyring, and calls [`Library::set_secret_set`].
+    pub fn set_value(
+        &mut self,
+        id: &str,
+        key: &str,
+        value: Option<&str>,
+    ) -> Result<Installed, LibraryError> {
+        let installed = self
+            .plugins
+            .get_mut(id)
+            .ok_or_else(|| LibraryError::Unknown(id.to_owned()))?;
+        let spec = installed
+            .manifest
+            .settings
+            .iter()
+            .find(|spec| spec.key == key && !spec.is_secret())
+            .ok_or_else(|| LibraryError::Setting(SettingError::Unknown(key.to_owned())))?;
+        let mut values = installed.values.clone();
+        match value {
+            Some(value) => {
+                let accepted = spec.accept(value).map_err(LibraryError::Setting)?;
+                values.insert(key.to_owned(), accepted);
+            }
+            None => {
+                values.remove(key);
+            }
+        }
+        write_settings(&installed.directory, &values, &installed.secrets_set)?;
+        installed.values = values;
+        Ok(installed.clone())
+    }
+
+    /// Notes whether a secret setting holds something, after the runtime has
+    /// put it in or taken it out of the keyring. The name only.
+    pub fn set_secret_set(
+        &mut self,
+        id: &str,
+        key: &str,
+        set: bool,
+    ) -> Result<Installed, LibraryError> {
+        let installed = self
+            .plugins
+            .get_mut(id)
+            .ok_or_else(|| LibraryError::Unknown(id.to_owned()))?;
+        let mut secrets_set = installed.secrets_set.clone();
+        if set {
+            secrets_set.insert(key.to_owned());
+        } else {
+            secrets_set.remove(key);
+        }
+        write_settings(&installed.directory, &installed.values, &secrets_set)?;
+        installed.secrets_set = secrets_set;
         Ok(installed.clone())
     }
 
@@ -217,11 +294,48 @@ fn read_installed(directory: &Path) -> Result<Installed, LibraryError> {
         Err(_) => Grants::default(),
     };
 
+    let file = read_settings(directory);
+    let values = settings::kept(&manifest.settings, file.values);
+    let secrets_set = settings::secret_keys(&manifest.settings, file.secrets_set);
     Ok(Installed {
         manifest,
         grants,
         directory: directory.to_path_buf(),
+        values,
+        secrets_set,
     })
+}
+
+/// `settings.json`: the ordinary values, and the names of the secrets that
+/// are set. Never a secret's value.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct SettingsFile {
+    #[serde(default)]
+    values: BTreeMap<String, String>,
+    #[serde(default)]
+    secrets_set: BTreeSet<String>,
+}
+
+/// A settings file that cannot be read is a plugin with nothing entered yet,
+/// which is what the user sees, rather than a plugin that cannot be listed.
+fn read_settings(directory: &Path) -> SettingsFile {
+    fs::read(directory.join(SETTINGS_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write_settings(
+    directory: &Path,
+    values: &BTreeMap<String, String>,
+    secrets_set: &BTreeSet<String>,
+) -> Result<(), LibraryError> {
+    let file = SettingsFile {
+        values: values.clone(),
+        secrets_set: secrets_set.clone(),
+    };
+    let json = serde_json::to_vec_pretty(&file).map_err(LibraryError::Unwritable)?;
+    fs::write(directory.join(SETTINGS_FILE), json).map_err(LibraryError::Unreadable)
 }
 
 fn write_grants(directory: &Path, grants: &Grants) -> Result<(), LibraryError> {
@@ -257,4 +371,6 @@ pub enum LibraryError {
     Misplaced(String),
     #[error("no plugin named \"{0}\" is installed")]
     Unknown(String),
+    #[error("{0}")]
+    Setting(#[source] SettingError),
 }

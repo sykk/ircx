@@ -14,7 +14,7 @@
 //!
 //! The instance is built on the thread that will use it and never moves.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -26,6 +26,7 @@ use wasmtime_wasi::{WasiCtx, WasiCtxBuilder, WasiCtxView, WasiView};
 use crate::data::LocalData;
 use crate::manifest::{Grants, Permission};
 use crate::net::{FetchRequest, Fetcher};
+use crate::settings::{SecretStore, Settings};
 use crate::{
     AnnotateReply, AnnotateRequest, ArrivedMessage, CommandReply, CommandRequest, Failure, Limits,
     Note, NotifyReply, NotifyRequest, Outgoing,
@@ -158,6 +159,12 @@ struct HostState {
     refusal: Option<Refusal>,
     data: LocalData,
     fetch: Fetcher,
+    /// What the plugin declared and what the user entered. Replaced whole:
+    /// the runtime starts a new instance when a value changes.
+    settings: Settings,
+    /// Secrets already read from the keyring by this instance, so a plugin
+    /// that asks on every call waits for the keyring once.
+    secrets_read: HashMap<String, Option<String>>,
     /// When the current call started, and what it was given.
     started: Instant,
     budget: Duration,
@@ -280,6 +287,73 @@ impl host::Host for HostState {
         }
         Ok(self.data.keys())
     }
+
+    /// Needs no permission for an ordinary field: the plugin declared it and
+    /// the user filled it in for this plugin to read. A secret needs
+    /// `use-secrets`, in every hook, because what decides is whose password
+    /// it is rather than what the plugin is doing.
+    fn config_get(&mut self, key: String) -> Result<Option<String>, String> {
+        let Some(spec) = self.settings.spec(&key) else {
+            return Err(format!("ircx: {key} is not one of this plugin's settings"));
+        };
+        if !spec.is_secret() {
+            return Ok(self
+                .settings
+                .values
+                .get(&key)
+                .cloned()
+                .or_else(|| spec.default_value()));
+        }
+        if !self.grants.holds(Permission::UseSecrets) {
+            return Err(self.deny(Permission::UseSecrets));
+        }
+        if !self.settings.secrets_set.contains(&key) {
+            return Ok(None);
+        }
+        if let Some(read) = self.secrets_read.get(&key) {
+            return Ok(read.clone());
+        }
+        let read = read_secret(
+            &self.settings.secrets,
+            &self.settings.plugin,
+            &key,
+            self.remaining(),
+        )?;
+        self.secrets_read.insert(key, read.clone());
+        Ok(read)
+    }
+}
+
+/// Reads one secret, waiting at most `budget` for it.
+///
+/// The keyring is a service on the other end of a bus, and asking it can
+/// block for as long as an unlock prompt stays on screen. The epoch cannot
+/// interrupt a host function, so without this a plugin could be held past its
+/// deadline by something it never did; with it the read is given what is left
+/// of the call, as `fetch` is. A read that runs over is abandoned on its own
+/// thread and its answer dropped.
+fn read_secret(
+    secrets: &SecretStore,
+    plugin: &str,
+    key: &str,
+    budget: Duration,
+) -> Result<Option<String>, String> {
+    let (answer, answered) = std::sync::mpsc::channel();
+    let secrets = std::sync::Arc::clone(secrets);
+    let (plugin, wanted) = (plugin.to_owned(), key.to_owned());
+    std::thread::Builder::new()
+        .name("ircx-plugin-secret".into())
+        .spawn(move || {
+            let _ = answer.send(secrets.get(&plugin, &wanted));
+        })
+        .map_err(|_| "ircx: the keyring could not be asked".to_string())?;
+    match answered.recv_timeout(budget) {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => Err(format!("ircx: {key} could not be read: {error}")),
+        Err(_) => Err(format!(
+            "ircx: the keyring did not answer in time to read {key}"
+        )),
+    }
 }
 
 /// The ids an on-arrival hook was handed, which is the whole of what it may
@@ -366,6 +440,8 @@ impl Sandbox {
             refusal: None,
             data: LocalData::open(data_file),
             fetch,
+            settings: Settings::none(),
+            secrets_read: HashMap::new(),
             started: Instant::now(),
             budget: limits.call,
             limiter: Limiter {
@@ -405,6 +481,16 @@ impl Sandbox {
             limits,
             poisoned: None,
         })
+    }
+
+    /// Gives the plugin its settings: what it declared, what the user entered,
+    /// and where its secrets are. Without this it has none, and `config-get`
+    /// answers that every key is unknown.
+    pub fn with_settings(mut self, settings: Settings) -> Self {
+        let state = self.store.data_mut();
+        state.settings = settings;
+        state.secrets_read.clear();
+        self
     }
 
     /// Whether this instance trapped and will refuse every further call. The

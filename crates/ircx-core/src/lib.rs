@@ -42,7 +42,7 @@ pub use client::version_reply;
 pub use isupport::ISupport;
 pub use plugins::{
     chosen_grants, describe_action, describe_permissions, describe_plugin, network_for_plugins,
-    press_action, run_plugin, spoken, PluginCall,
+    press_action, run_plugin, spoken, transform_line, PluginCall,
 };
 pub use session::{
     Action, PageBack, Restored, SaslCredentials, SessionConfig, SessionState, SERVER_TARGET,
@@ -57,5 +57,6 @@ pub use transfers::{TransferEndpoint, TransferJob};
 /// through the same types the session enforces against.
 pub use ircx_plugin::{
     ActionSpec, CommandSpec, Grants, Installed, LibraryError, Limits as PluginLimits, Manifest,
-    Offered, Permission, PluginFailure, PluginRuntime, SecretStore, Secrets,
+    Offered, OutgoingAnswer, OutgoingRequest, Permission, PluginFailure, PluginRuntime,
+    SecretStore, Secrets, Transformer,
 };

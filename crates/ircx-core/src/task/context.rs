@@ -86,6 +86,29 @@ impl Context {
         }
     }
 
+    /// `input` after the plugins granted `transform-outgoing` here have been
+    /// through it, or why it is not to be sent. `None` when it is not a line,
+    /// or no plugin was granted this conversation, which is decided from the
+    /// library without starting a plugin.
+    ///
+    /// The wait is on the connection task, as a plugin command's is, and
+    /// bounded by each plugin's deadline: the line is not sent until every
+    /// plugin that may change it has answered.
+    pub(super) async fn transform_line(
+        &self,
+        session: &SessionState,
+        target: &str,
+        input: &str,
+    ) -> Option<Result<OutgoingRequest, String>> {
+        let runtime = self.plugins.clone()?;
+        let line = session.outgoing_line(target, input)?;
+        let transformers = runtime.transformers(target);
+        if transformers.is_empty() {
+            return None;
+        }
+        Some(plugins::transform_line(runtime, transformers, line).await)
+    }
+
     /// Waits for the plugin and applies what it produced. The wait is bounded
     /// by the plugin's limits, so the worst a plugin does to the connection is
     /// hold this command for its deadline.

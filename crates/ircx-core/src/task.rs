@@ -15,7 +15,9 @@ use ircx_ipc::{
 #[cfg(feature = "dcc")]
 use ircx_net::dcc::{self, TransferError};
 use ircx_net::{Backoff, BackoffPolicy, ConnectionConfig, LineSender, Transport, TransportEvent};
-use ircx_plugin::{AnnotateRequest, ArrivedMessage, Failure, NotifyRequest, PluginRuntime};
+use ircx_plugin::{
+    AnnotateRequest, ArrivedMessage, Failure, NotifyRequest, OutgoingRequest, PluginRuntime,
+};
 use ircx_store::{OpenTarget, Store, StsPolicy};
 #[cfg(feature = "dcc")]
 use tokio::sync::watch;
@@ -746,7 +748,11 @@ async fn apply(
                 let _ = reply.send(outcome);
                 return actions;
             }
-            let (outcome, actions) = session.submit(&target, &input, reply_to.as_deref());
+            let (outcome, actions) = match context.transform_line(session, &target, &input).await {
+                Some(Ok(line)) => session.submit_line(&line, reply_to.as_deref()),
+                Some(Err(reason)) => (CommandOutcome::Rejected(reason), Vec::new()),
+                None => session.submit(&target, &input, reply_to.as_deref()),
+            };
             if let CommandOutcome::Sent(message) = &outcome {
                 context
                     .persist(std::slice::from_ref(message.as_ref()))

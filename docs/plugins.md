@@ -8,7 +8,7 @@ enforce every permission by refusing the corresponding function. A native subpro
 and network access.
 
 The interface is `crates/ircx-plugin/wit/plugin.wit`, package
-`ircx:plugin@0.2.3`. Anything that breaks a plugin changes the minor version;
+`ircx:plugin@0.2.4`. Anything that breaks a plugin changes the minor version;
 adding a host function changes only the patch. ircx loads a plugin built for any
 0.2.x up to its own, because an older one imports a subset of what the host
 offers — `settings.rs::a_plugin_built_for_an_earlier_patch_version_still_runs`
@@ -17,7 +17,8 @@ for another minor version is refused at load and says so. Any language that targ
 works. The examples are Rust, built with `wit-bindgen` for `wasm32-wasip2`.
 
 The extension points built are the **custom slash command**, the **annotator**,
-the **notification rule** and the **composer action**. Message renderers, link and attachment providers
+the **notification rule**, the **composer action** and the **outgoing
+transform**. Message renderers, link and attachment providers
 and protocol capability adapters are the same shape — the host hands a value
 over, the plugin returns one, the host applies a deadline — and are follow-up
 work.
@@ -160,6 +161,7 @@ from inside a plugin.
 | `host.start-request(request)` | `network-requests` and the URL's host among the granted hosts or an address the user entered in a setting that reaches; `read-picked-files` as well for a file body |
 | `host.start-request-parts(request, parts)` | the same, with `read-picked-files` for any file among the parts |
 | `on-http-done` | nothing more: it answers a request the plugin was allowed to start |
+| `on-outgoing` | `transform-outgoing`, `transforms` in the manifest, and the conversation among the granted channels |
 | `run-command`'s answer | `render-content` |
 
 `run-command` is given `{ command, args, target, nick, messages }` and answers
@@ -269,6 +271,7 @@ removes its secrets from the keyring with it.
 | use secrets | Read the passwords and keys you enter in its settings, which ircx keeps in your keyring | `host.config-get` refuses a secret without it; the secret is in the keyring and nowhere the plugin can reach |
 | add buttons | Add buttons beside where you type | `PluginRuntime::actions` draws none without it, and `press` refuses an action it does not hold or the manifest does not declare |
 | read picked files | Read the files you pick or drop for it, and no others, and send them where it may fetch from | `host.file-read` and a file body refuse without it; a handle names only a file the user picked for this instance, and the path never reaches the plugin |
+| change what you send | Read what you send in the channels you choose before it is sent, and change it or stop it | `transformers` does not offer the plugin without it, and `Sandbox::outgoing` refuses; what it hands back is sent as your line and never read as a command |
 
 Sanitising the answer is the host's job under **every** isolation mechanism:
 control characters go, and the output is cut to 40 lines and 8 KiB. Nothing
@@ -363,9 +366,13 @@ constraints on future work, not things already banked.
 
 - **A plugin may not change what somebody else said.** It can add to a
   conversation and its addition is named — `ChatMessage.via` carries the plugin
-  and the timeline draws it — but no host function takes a message the plugin
-  did not write and returns a different one. The text beside a nick is what that
-  person sent.
+  and the timeline draws it — but no hook takes a message somebody else sent and
+  returns a different one. The text beside a nick is what that person sent.
+
+  What a plugin may change is what *you* are about to send, with
+  `transform-outgoing`: your own line, before it leaves, in the channels you
+  granted. That is your text handed to code you allowed to edit it, and what is
+  drawn beside your nick is what was sent.
 
   This is a decision rather than an accident, and it is what the
   permissions are worth. A plugin that can rewrite a message can make someone
@@ -518,8 +525,9 @@ bound.
 ### It annotates and does not transform
 
 The handler is handed the message and answers with its own text. No signature in
-the host surface takes a message and returns a different one, which is the
-standing constraint above holding as a type rather than as a convention. The
+the host surface takes a message somebody else sent and returns a different one,
+which is the standing constraint above holding as a type rather than as a
+convention. The
 annotation is drawn beside what it is about and carries the plugin's id, for the
 reason a command's answer does: it is how a reader tells what somebody else's
 code said from what the person said.
@@ -705,6 +713,67 @@ is closed because a fetch per arriving message is the client reaching a remote
 URL on its own, and `host.store-*` works — it is the only way a rule can be about
 more than the message in front of it, such as the third failure this hour.
 
+## Changing what you send
+
+A plugin granted `transform-outgoing` is handed each line you send in the
+channels it was granted, before it is sent, and answers with one of three:
+
+```wit
+variant outgoing { keep, replace(string), stop(string) }
+export on-outgoing: func(message: outgoing-message) -> result<outgoing, string>;
+```
+
+`outgoing-message` is `{ target, nick, text, action }`: where it is going, your
+nick, the text, and whether you typed it with `/me`. A plugin that does this
+targets the world `plugin-that-transforms`, or `plugin-with-actions-that-transforms`
+if it also has buttons. The manifest says so:
+
+```json
+"transforms": true,
+"permissions": ["transform-outgoing", "access-channels"],
+"channels": ["*"]
+```
+
+### Which lines
+
+What you type into a conversation: plain text, a line started with `//`, and
+`/me`. Not `/msg`, `/notice` or `/query` with text, which address someone other
+than the conversation the plugin was granted for; not a slash command; and not
+a message a plugin sends, because a plugin changing another plugin's message is
+a chain nobody chose. A line you type in a conversation no granted plugin
+reaches is sent without waiting on anything — `transformers` answers from the
+library, as `annotators` does.
+
+### In what order, and what comes back
+
+Every granted plugin is asked in turn, by id, each handed what the one before
+left. A `replace` is still your line: it is sent the way what you typed would
+have been — split to fit, or a multiline batch where the server allows one —
+and never read as a command, so a plugin that answers `/quit` has the
+conversation read `/quit`. The null byte and the carriage return are taken out,
+and a line longer than 8 KiB is refused rather than sent.
+
+`stop` keeps the line from being sent and puts it back in the composer with the
+plugin's reason. So does a line the plugin empties.
+
+### When it fails
+
+A plugin that errors, overruns its deadline or crashes **stops the line**, the
+way `stop` does, and the composer says which plugin and that Settings → Plugins
+can turn it off. Letting the line through unchanged would be the other choice,
+and it is the wrong one: a plugin granted this may be the one keeping something
+out of what you send, and when it breaks you should find out before the line
+leaves, not after.
+
+The line waits on the connection task, as a plugin command does, so each
+plugin's deadline bounds how long sending takes.
+
+### What it cannot reach
+
+The same as an annotator: `host.send`, `host.fetch` and `host.start-request`
+are closed — it runs on every line you send, and a send or a fetch caused by
+your typing is not one you made — and `host.store-*` and `host.config-get` work.
+
 ## Plugins ircx ships with
 
 **Uploads** (`plugins/uploads`) sends a file you pick or drop to a server you
@@ -744,8 +813,5 @@ to fix. `ircx-core::uploads` does the move.
 
 - **Three plugin extension points.** Message renderers, link and attachment
   providers, and protocol adapters are outside this milestone.
-- **Transforming your own outgoing text.** Decided, not built: a plugin will be
-  able to change what *you* are about to send, behind a permission of its own,
-  and never what anybody else said or a raw line to the server.
 - **A second plugin's marginal cost.** Every figure in `docs/measurements.md` is
   one plugin.

@@ -22,7 +22,8 @@ use crate::sandbox::{Compiled, Sandbox};
 use crate::settings::{no_secrets, SecretStore, SettingError, Settings};
 use crate::{
     ActionRequest, AnnotateReply, AnnotateRequest, CommandReply, CommandRequest, Failure, Limits,
-    NotifyReply, NotifyRequest, PluginFailure, PluginResponse,
+    NotifyReply, NotifyRequest, OutgoingAnswer, OutgoingRequest, PluginFailure, PluginResponse,
+    Transformer,
 };
 
 /// Which plugin owns a slash command, and what it was granted at the moment
@@ -399,6 +400,38 @@ impl PluginRuntime {
             .collect()
     }
 
+    /// The plugins that may change what the user sends in `target`, in the
+    /// order a line goes through them: by id, so the order does not change
+    /// with the order they were installed in. Answered from the library, as
+    /// [`PluginRuntime::annotators`] is, so a conversation no plugin was
+    /// granted sends without waiting on anything.
+    pub fn transformers(&self, target: &str) -> Vec<Transformer> {
+        let mut found: Vec<Transformer> = hold(&self.library)
+            .installed()
+            .into_iter()
+            .filter(|installed| installed.manifest.transforms && !installed.needs_update())
+            .filter(|installed| {
+                installed.grants.holds(Permission::TransformOutgoing)
+                    && installed.grants.reaches(target)
+            })
+            .map(|installed| Transformer {
+                plugin: installed.id().to_owned(),
+            })
+            .collect();
+        found.sort_by(|a, b| a.plugin.cmp(&b.plugin));
+        found
+    }
+
+    /// Runs a line the user is about to send through one plugin. Blocking and
+    /// bounded, as [`PluginRuntime::run`] is.
+    pub fn transform(
+        &self,
+        transformer: &Transformer,
+        request: OutgoingRequest,
+    ) -> Result<OutgoingAnswer, PluginFailure> {
+        self.ask(&transformer.plugin, |reply| Work::Outgoing(request, reply))
+    }
+
     /// Runs one batch through one notification rule. Blocking and bounded, as
     /// [`PluginRuntime::annotate`] is.
     pub fn notify(
@@ -528,6 +561,7 @@ enum Work {
     Command(CommandRequest, Sender<Result<CommandReply, Failure>>),
     Annotate(AnnotateRequest, Sender<Result<AnnotateReply, Failure>>),
     Notify(NotifyRequest, Sender<Result<NotifyReply, Failure>>),
+    Outgoing(OutgoingRequest, Sender<Result<OutgoingAnswer, Failure>>),
     Action(ActionRequest, Sender<Result<CommandReply, Failure>>),
     RequestDone(
         u64,
@@ -616,6 +650,13 @@ fn work(
                 }
                 reply.send(outcome).is_err()
             }
+            (Ok(mut ready), Work::Outgoing(request, reply)) => {
+                let outcome = ready.outgoing(&request);
+                if !ready.is_dead() {
+                    sandbox = Some(ready);
+                }
+                reply.send(outcome).is_err()
+            }
             (Ok(mut ready), Work::Action(request, reply)) => {
                 let outcome = ready.action(&request);
                 if !ready.is_dead() {
@@ -635,6 +676,7 @@ fn work(
             (Err(failure), Work::RequestDone(_, _, reply)) => reply.send(Err(failure)).is_err(),
             (Err(failure), Work::Annotate(_, reply)) => reply.send(Err(failure)).is_err(),
             (Err(failure), Work::Notify(_, reply)) => reply.send(Err(failure)).is_err(),
+            (Err(failure), Work::Outgoing(_, reply)) => reply.send(Err(failure)).is_err(),
         };
         if gave_up {
             // The caller gave up on this plugin, so it has been quarantined

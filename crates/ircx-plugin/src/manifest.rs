@@ -34,10 +34,11 @@ pub enum Permission {
     UseSecrets,
     AddActions,
     ReadPickedFiles,
+    TransformOutgoing,
 }
 
 impl Permission {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::ReadMessages,
         Self::SendMessages,
         Self::AddCommands,
@@ -50,6 +51,7 @@ impl Permission {
         Self::UseSecrets,
         Self::AddActions,
         Self::ReadPickedFiles,
+        Self::TransformOutgoing,
     ];
 
     /// The name in a manifest.
@@ -67,6 +69,7 @@ impl Permission {
             Self::UseSecrets => "use-secrets",
             Self::AddActions => "add-actions",
             Self::ReadPickedFiles => "read-picked-files",
+            Self::TransformOutgoing => "transform-outgoing",
         }
     }
 
@@ -95,6 +98,9 @@ impl Permission {
             Self::AddActions => "Add buttons beside where you type",
             Self::ReadPickedFiles => {
                 "Read the files you pick or drop for it, and no others, and send them where it may fetch from"
+            }
+            Self::TransformOutgoing => {
+                "Read what you send in the channels you choose before it is sent, and change it or stop it"
             }
         }
     }
@@ -269,6 +275,10 @@ pub struct Manifest {
     /// Declared for the same reason `annotates` is.
     #[serde(default)]
     pub notifies: bool,
+    /// Declared for the same reason again: a line is sent without waiting on
+    /// any plugin unless one that declares this was granted it.
+    #[serde(default)]
+    pub transforms: bool,
     /// Fields the plugins page draws for the user to fill in, and the plugin
     /// reads with `config-get`.
     #[serde(default)]
@@ -326,6 +336,11 @@ impl Manifest {
                 "notifies without asking for raise-notifications",
             ));
         }
+        if self.transforms != self.requests.holds(Permission::TransformOutgoing) {
+            return Err(ManifestError::Undeclared(
+                "must both declare transforms and ask for transform-outgoing, or neither",
+            ));
+        }
         if self.requests.holds(Permission::AccessChannels) && self.requests.channels.is_empty() {
             return Err(ManifestError::Undeclared(
                 "asks for access-channels without naming a channel",
@@ -338,7 +353,8 @@ impl Manifest {
         let scoped_to_channels = self.requests.holds(Permission::SendMessages)
             || self.requests.holds(Permission::ReadMessages)
             || self.requests.holds(Permission::AnnotateMessages)
-            || self.requests.holds(Permission::RaiseNotifications);
+            || self.requests.holds(Permission::RaiseNotifications)
+            || self.requests.holds(Permission::TransformOutgoing);
         if scoped_to_channels && !self.requests.holds(Permission::AccessChannels) {
             return Err(ManifestError::Undeclared(
                 "asks to send or read messages without asking for access-channels, which is what says where",

@@ -83,6 +83,35 @@ pub struct CommandRequest {
     pub messages: Vec<ContextMessage>,
 }
 
+/// A line the user is about to send, on its way through the plugins granted
+/// `transform-outgoing` for its conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutgoingRequest {
+    pub target: String,
+    /// The user's own nick on that network.
+    pub nick: String,
+    /// As typed, or as the plugin before this one left it.
+    pub text: String,
+    /// Typed with `/me`.
+    pub action: bool,
+}
+
+/// What a plugin made of a line the user is about to send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OutgoingAnswer {
+    Keep,
+    /// Send this instead, as the user's own line.
+    Replace(String),
+    /// Do not send it, for this reason.
+    Stop(String),
+}
+
+/// A plugin that may change what the user sends in a conversation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Transformer {
+    pub plugin: String,
+}
+
 /// A batch of messages that arrived in one conversation, handed to every
 /// annotator that reaches it. One call per batch rather than per message: a
 /// netsplit rejoin or a history backfill is hundreds of them, and calling once
@@ -286,6 +315,7 @@ fn denied(permission: Permission) -> &'static str {
         Permission::UseSecrets => "read a password or key from its settings",
         Permission::AddActions => "add a button beside where you type",
         Permission::ReadPickedFiles => "read a file you picked for it",
+        Permission::TransformOutgoing => "change what you send",
     }
 }
 

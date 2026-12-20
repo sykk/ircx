@@ -6,15 +6,14 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish = false
-description = "Sandboxed plugins: the manifest, the permission grants, and the QuickJS runtime that enforces them."
+description = "Sandboxed plugins: the manifest, the permission grants, and the WebAssembly runtime that enforces them."
 
 [dependencies]
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }
-rquickjs = "0.12"
-
-[[bin]]
-name = "bench"
-path = "src/bin/bench.rs"
+# Cranelift compiles a plugin when it loads. Without it wasmtime could only
+# load code compiled elsewhere, which it cannot check, so it is not optional.
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "component-model", "runtime", "std"] }
+wasmtime-wasi = { version = "51", default-features = false, features = ["p2"] }

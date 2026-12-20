@@ -320,7 +320,7 @@ mod tests {
     }
 
     /// A plugin as an author would ship it: a manifest asking for what it needs
-    /// and one file of code, in the folder the user would pick. It asks for
+    /// and one component, in the folder the user would pick. It asks for
     /// `add-commands` and `render-content` and for nothing else, so a grant of
     /// anything else is one the manifest never made.
     fn author(root: &Path, id: &str) -> PathBuf {
@@ -329,7 +329,7 @@ mod tests {
             name: format!("{id} for tests"),
             version: "1.0.0".into(),
             description: String::new(),
-            entry: "main.js".into(),
+            entry: "main.wasm".into(),
             annotates: false,
             notifies: false,
             commands: vec![CommandSpec {
@@ -342,9 +342,11 @@ mod tests {
         std::fs::create_dir_all(&directory).expect("write a plugin");
         let json = serde_json::to_vec(&manifest).expect("a manifest serialises");
         std::fs::write(directory.join("plugin.json"), json).expect("write the manifest");
+        // Installed and granted here, never run, so a component's header is
+        // all of one the library looks at.
         std::fs::write(
-            directory.join("main.js"),
-            format!(r#"ircx.command("{id}", () => "hello");"#),
+            directory.join("main.wasm"),
+            [0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00],
         )
         .expect("write the code");
         directory

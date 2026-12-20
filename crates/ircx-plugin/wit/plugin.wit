@@ -1,0 +1,93 @@
+// The interface between ircx and its plugins. A plugin is a WebAssembly
+// component targeting the `plugin` world below: for Rust, wit-bindgen and the
+// wasm32-wasip2 target. docs/plugins.md says what each permission allows and
+// why the surface is this small.
+//
+// Versioned: anything that breaks a plugin changes the version, and ircx loads
+// only the version it was built with.
+package ircx:plugin@0.2.0;
+
+interface types {
+  /// A message already in the conversation, handed to a command whose plugin
+  /// may read it ("read-messages").
+  record context-message {
+    nick: string,
+    text: string,
+    /// RFC 3339 UTC.
+    time: string,
+  }
+
+  /// A slash command the user typed.
+  record command-request {
+    /// The command's name, lowercase, without the slash.
+    command: string,
+    /// Everything after the name.
+    args: string,
+    /// The conversation it was typed in.
+    target: string,
+    /// The user's own nick on that network.
+    nick: string,
+    /// Recent messages in `target`, oldest first. Empty unless the plugin
+    /// was granted "read-messages" for `target`.
+    messages: list<context-message>,
+  }
+
+  /// A message that has just arrived.
+  record arrived-message {
+    /// What a note or a raise names it by.
+    id: string,
+    nick: string,
+    text: string,
+    /// RFC 3339 UTC.
+    time: string,
+  }
+
+  /// Messages that arrived together in one conversation.
+  record batch {
+    target: string,
+    messages: list<arrived-message>,
+  }
+
+  /// Text shown beside one message.
+  record note {
+    /// The `arrived-message.id` it is about.
+    message: string,
+    text: string,
+  }
+}
+
+/// What ircx does for a plugin. A call the plugin's grants do not allow
+/// returns an error saying so, which the plugin may handle and carry on.
+interface host {
+  /// Sends a message as you ("send-messages", in a granted channel). Only
+  /// while answering a command, and at most eight per command.
+  send: func(target: string, text: string) -> result<_, string>;
+
+  /// Fetches an http or https URL from a granted host ("network-requests")
+  /// and returns the body. Only while answering a command.
+  fetch: func(url: string) -> result<string, string>;
+
+  /// The plugin's own saved strings ("store-local-data").
+  store-get: func(key: string) -> result<option<string>, string>;
+  store-set: func(key: string, value: string) -> result<_, string>;
+  store-remove: func(key: string) -> result<_, string>;
+  store-keys: func() -> result<list<string>, string>;
+}
+
+world plugin {
+  use types.{command-request, batch, note};
+  import host;
+
+  /// One of the commands in plugin.json was typed ("add-commands"). Returns
+  /// text to show in the conversation ("render-content"), or none. An error
+  /// is shown to the user.
+  export run-command: func(request: command-request) -> result<option<string>, string>;
+
+  /// Notes about messages as they arrive ("annotate-messages"). A message
+  /// with nothing to say is left out.
+  export annotate: func(batch: batch) -> result<list<note>, string>;
+
+  /// The ids of the messages worth interrupting you for
+  /// ("raise-notifications"). A rule can raise a message and cannot quiet one.
+  export notify: func(batch: batch) -> result<list<string>, string>;
+}

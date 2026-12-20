@@ -202,6 +202,15 @@ the spike measured on its own at 793 KiB. The `network-requests` permission
 adds nothing to that: plugins fetch through `ircx-net`, which the binary
 already carried. None of it is touched at launch by a user with no plugins.
 
+**Moving plugins to WebAssembly added 8.36 MiB**: 13,614,032 to 22,375,416
+bytes, Rust side only, `main` at 8d0c37f against the wasm host branch on
+2026-12-19, one machine, same profile. That is wasmtime with Cranelift and the
+component model, less QuickJS. A spike the week before measured wasmtime alone
+at +9.13 MiB with the same features, and the 793 KiB QuickJS took with it is
+most of the difference. Winch, the baseline compiler, was measured as an
+alternative and was not smaller once it needed Cranelift beside it. As with
+QuickJS, none of it is touched at launch by a user with no plugins.
+
 ### A build without DCC or uploads
 
 | | measured | bytes | |
@@ -754,6 +763,10 @@ Added cost per mechanism, measured exec-to-answer over 200 process launches on
 the release profile. The prototype binaries differed only in the plugin backend;
 permission enforcement, not startup cost, selected QuickJS.
 
+Historical: this chose QuickJS in July 2026. Plugins moved to wasmtime in
+December, for the reasons `docs/plugins.md` gives; the figures are what the
+prototypes measured then and are not current for either.
+
 | backend | median | added |
 |---|---|---|
 | none | 0.87 ms | — |
@@ -767,52 +780,60 @@ did not decide that choice. Permission enforcement did.
 ## Plugin runtime
 
 What the plugin system costs once it is built rather than compared. Medians in
-one process on the release profile, from
-`cargo run --release -p ircx-plugin --bin bench`.
+one process on the release profile, from `ircx-tests`:
 
-| what | runs | median |
-|---|---|---|
-| open the library, no plugins installed | 200 | 0.0038 ms |
-| look a command up, nothing installed | 10,000 | 0.0014 ms |
-| install one plugin | 50 | 0.063 ms |
-| first call, cold plugin | 50 | 0.374 ms |
-| call, warm plugin | 5,000 | 0.021 ms |
-| build a QuickJS runtime and load one plugin | 200 | 0.214 ms |
-| look for annotators, none installed | 10,000 | 0.0014 ms |
-| look for annotators, one installed | 10,000 | 0.0018 ms |
-| annotate a batch of 1, warm plugin | 5,000 | 0.026 ms |
-| annotate a batch of 50, warm plugin | 500 | 0.207 ms |
+```
+cargo test --release -p ircx-plugin-tests --test bench -- --ignored --nocapture
+```
 
-Every row is from one run of the command above, on 2026-07-31. Taken together
-rather than accumulated, because a table with rows from different days compares
-nothing.
+| what | runs | median | QuickJS, 2026-07-31 |
+|---|---|---|---|
+| open the library, no plugins installed | 200 | 0.0038 ms | 0.0038 ms |
+| look a command up, nothing installed | 10,000 | 0.0014 ms | 0.0014 ms |
+| install one plugin | 50 | 0.088 ms | 0.063 ms |
+| first call, cold plugin | 20 | 222.5 ms | 0.374 ms |
+| call, warm plugin | 5,000 | 0.0125 ms | 0.021 ms |
+| compile a component: the 190 KiB test probe | 20 | 222.1 ms | — |
+| compile a component: the 75 KiB units example | 20 | 80.3 ms | — |
+| instantiate a compiled plugin | 200 | 0.025 ms | 0.214 ms, to build a runtime and load one |
+| look for annotators, none installed | 10,000 | 0.0014 ms | 0.0014 ms |
+| look for annotators, one installed | 10,000 | 0.0018 ms | 0.0018 ms |
+| annotate a batch of 1, warm plugin | 5,000 | 0.0126 ms | 0.026 ms |
+| annotate a batch of 50, warm plugin | 500 | 0.056 ms | 0.207 ms |
 
-**The first row is the load-bearing one.** It is the whole of what a user with
-no plugins pays at runtime: one listing of a directory that is usually not
-there. No QuickJS runtime is built and no thread is spawned until a plugin's
-command is actually typed, which is the third and fourth rows.
+The median column is one run of the command above, on 2026-12-19, when plugins
+moved from QuickJS to WebAssembly components. The last column is the table this
+replaced, from the QuickJS bench on 2026-07-31, kept for the comparison; it is
+a different day and a different plugin in a different language, so it says
+which way each row moved and roughly how far, not more.
 
-**The seventh is the annotator's version of it**, and it is paid more often: a
-command is typed, while a batch of arrivals happens whenever anyone talks. At
-0.0014 ms it is the same map lookup as the second row, and it is what a
-conversation costs when nothing annotates it — which is every conversation for
-a user with no plugins.
+**The first row is still the load-bearing one.** It is the whole of what a user
+with no plugins pays at runtime: one listing of a directory that is usually not
+there. Nothing is compiled and no thread is spawned until a plugin's command is
+actually typed, or a message arrives in a conversation a plugin annotates.
 
-**The last two rows are why a batch is a batch.** Fifty messages handed over
-one at a time would be fifty crossings at 0.026 ms, about 1.3 ms; handed over
-together they cost 0.207 ms, which is 6 times cheaper. The marginal message is
-0.0037 ms — the boundary dominates, and a netsplit rejoin or a history backfill
-is exactly where that matters.
+**The first call is what moved.** A component is compiled to machine code by
+Cranelift before it can run, which QuickJS never had to do: 222 ms for the
+probe, the first time its command is typed in a session. It is once per
+plugin's code per launch — the runtime keeps the compiled code, and an instance
+thrown away after a crash or a deadline starts again from it in 0.025 ms — and
+it is not on the plugin's deadline. Compile time follows code size: the units
+example, at 75 KiB, takes 80 ms. Precompiling at install, so a launch reads
+machine code from disk instead, would take the row back near the
+instantiation figure; it is not built.
+
+**Everything after the first call got cheaper.** A warm call is 0.0125 ms
+against 0.021, and a batch of fifty annotations 0.056 ms against 0.207. The
+marginal message is now 0.0009 ms; fifty handed over one at a time would be
+about 0.63 ms, eleven times the batch.
 
 **Covers:** in-process work only. **Excludes:** process start, and anything a
-real plugin does with its argument — the fifth row is boundary cost, not the
-cost of a plugin. The annotator rows carry one regex against each message,
-which is the shape `docs/plugins.md` gives as the example, so they are a
-plausible plugin rather than an empty one.
+real plugin does with its argument — the warm call is boundary cost, not the
+cost of a plugin. The annotator rows run the shipped units example, built as it
+ships, against a batch where every fifth message carries a temperature.
 
 What it adds to the binary is under [size](#size). A user with no plugins never
-touches that text; the spike measured the demand-paging cost of unused text at
-around 0.1 ms.
+touches that text.
 
 ## A netsplit through the frontend
 

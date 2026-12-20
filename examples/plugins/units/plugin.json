@@ -3,7 +3,7 @@
   "name": "Units",
   "version": "1.0.0",
   "description": "Reads Fahrenheit in Celsius, beside the message that said it",
-  "entry": "main.js",
+  "entry": "plugin.wasm",
   "annotates": true,
   "permissions": ["annotate-messages", "access-channels"],
   "channels": ["*"]

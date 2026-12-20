@@ -3,12 +3,14 @@
 //! call into a plugin that always comes back.
 //!
 //! Each plugin runs on its own thread and is spoken to over a channel, so the
-//! caller never holds a QuickJS runtime and a plugin that will not come back
-//! cannot take a caller's thread with it. Threads are spawned on a plugin's
+//! caller never holds a WebAssembly instance and a plugin that will not come
+//! back cannot take a caller's thread with it. Threads are spawned on a plugin's
 //! first call, so installing a plugin and never using it costs a directory
 //! entry, and having none costs nothing at all.
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -16,7 +18,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use crate::library::{Installed, Library, LibraryError};
 use crate::manifest::{Grants, Permission};
 use crate::net::Fetcher;
-use crate::sandbox::Sandbox;
+use crate::sandbox::{Compiled, Sandbox};
 use crate::{
     AnnotateReply, AnnotateRequest, CommandReply, CommandRequest, Failure, Limits, NotifyReply,
     NotifyRequest, PluginFailure,
@@ -59,6 +61,10 @@ pub struct PluginRuntime {
     library: Mutex<Library>,
     routes: Mutex<HashMap<String, Route>>,
     workers: Mutex<HashMap<String, Arc<Mutex<Worker>>>>,
+    /// Each plugin's code compiled, keyed by what the code was, so a worker
+    /// that is replaced after a timeout starts from it without compiling
+    /// again, and code installed over it is never mistaken for it.
+    compiled: Mutex<HashMap<String, (u64, Compiled)>>,
     limits: Limits,
     /// How a plugin granted `network-requests` reaches the network. Handed in,
     /// because `ircx-net` owns every outbound socket. `net::refuses` is the one
@@ -76,6 +82,7 @@ impl PluginRuntime {
             library: Mutex::new(library),
             routes: Mutex::new(routes),
             workers: Mutex::new(HashMap::new()),
+            compiled: Mutex::new(HashMap::new()),
             limits,
             fetch,
         })
@@ -110,6 +117,7 @@ impl PluginRuntime {
         let mut library = hold(&self.library);
         library.remove(id)?;
         self.stop(id);
+        hold(&self.compiled).remove(id);
         *hold(&self.routes) = routes_of(&library);
         Ok(())
     }
@@ -123,9 +131,12 @@ impl PluginRuntime {
             .cloned()
     }
 
-    /// Runs one command in the plugin that owns it. Blocking, and bounded: it
+    /// Runs one command in the plugin that owns it. A plugin that needs an
+    /// update still owns its commands, so typing one says why it did not run
+    /// rather than that no such command exists. Blocking, and bounded: it
     /// returns within the call deadline plus the grace the limits allow,
-    /// whatever the plugin does.
+    /// whatever the plugin does — plus, the first time a version of a plugin
+    /// runs, the host compiling it, which is not the plugin's to spend.
     pub fn run(
         &self,
         route: &Route,
@@ -136,7 +147,7 @@ impl PluginRuntime {
 
     /// Sends one job to a plugin's worker and waits, bounded, for the answer.
     ///
-    /// On a timeout, nothing the interpreter can see is still running, so the
+    /// On a timeout, nothing the instance can see is still running, so the
     /// thread is parked somewhere the deadline could not reach — a host
     /// function that did not come back. Quarantine it: the plugin is dropped,
     /// its thread is left to finish on its own, and the next call gets a new
@@ -181,7 +192,7 @@ impl PluginRuntime {
         hold(&self.library)
             .installed()
             .into_iter()
-            .filter(|installed| installed.manifest.annotates)
+            .filter(|installed| installed.manifest.annotates && !installed.needs_update())
             .filter(|installed| {
                 installed.grants.holds(Permission::AnnotateMessages)
                     && installed.grants.reaches(target)
@@ -199,7 +210,7 @@ impl PluginRuntime {
         hold(&self.library)
             .installed()
             .into_iter()
-            .filter(|installed| installed.manifest.notifies)
+            .filter(|installed| installed.manifest.notifies && !installed.needs_update())
             .filter(|installed| {
                 installed.grants.holds(Permission::RaiseNotifications)
                     && installed.grants.reaches(target)
@@ -241,6 +252,14 @@ impl PluginRuntime {
         if let Some(worker) = hold(&self.workers).get(id) {
             return Ok(Arc::clone(worker));
         }
+        // Compiled first, holding no lock but the cache's: it is the slow
+        // part, and nothing else should wait for it.
+        let installed = hold(&self.library)
+            .get(id)
+            .cloned()
+            .ok_or_else(|| Failure::Host("it is not installed".into()))?;
+        let compiled = self.compiled(&installed)?;
+
         let library = hold(&self.library);
         let installed = library
             .get(id)
@@ -249,10 +268,40 @@ impl PluginRuntime {
 
         let mut workers = hold(&self.workers);
         let worker = workers.entry(id.to_owned()).or_insert_with(|| {
-            let worker = Worker::spawn(installed, self.limits, Arc::clone(&self.fetch));
+            let worker = Worker::spawn(installed, compiled, self.limits, Arc::clone(&self.fetch));
             Arc::new(Mutex::new(worker))
         });
         Ok(Arc::clone(worker))
+    }
+
+    /// The plugin's code, compiled. Read from disk each time a worker starts,
+    /// so what is compiled is what is installed now; compiled only when it is
+    /// not what was compiled last.
+    ///
+    /// Code read just before an install and grants read just after it would
+    /// pair the old code with the new install's grants, which are none: the
+    /// next call then starts again from both.
+    fn compiled(&self, installed: &Installed) -> Result<Compiled, Failure> {
+        if installed.needs_update() {
+            return Err(Failure::Host(
+                "it was written for an earlier version of ircx and needs an update".into(),
+            ));
+        }
+        let wasm = std::fs::read(installed.entry())
+            .map_err(|error| Failure::Host(format!("its code could not be read: {error}")))?;
+        let mut hasher = DefaultHasher::new();
+        wasm.hash(&mut hasher);
+        let version = hasher.finish();
+
+        let mut cache = hold(&self.compiled);
+        if let Some((cached, compiled)) = cache.get(installed.id()) {
+            if *cached == version {
+                return Ok(compiled.clone());
+            }
+        }
+        let compiled = Compiled::new(&wasm)?;
+        cache.insert(installed.id().to_owned(), (version, compiled.clone()));
+        Ok(compiled)
     }
 
     /// Drops the plugin's worker. The thread ends when it next looks for work,
@@ -289,8 +338,8 @@ fn hold<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Both shapes go down the same channel, because a plugin is one thread and
-/// one interpreter: a command and a batch of arrivals must not run at once.
+/// Every shape goes down the same channel, because a plugin is one thread and
+/// one instance: a command and a batch of arrivals must not run at once.
 enum Work {
     Command(CommandRequest, Sender<Result<CommandReply, Failure>>),
     Annotate(AnnotateRequest, Sender<Result<AnnotateReply, Failure>>),
@@ -302,7 +351,7 @@ struct Worker {
 }
 
 impl Worker {
-    fn spawn(installed: Installed, limits: Limits, fetch: Fetcher) -> Self {
+    fn spawn(installed: Installed, compiled: Compiled, limits: Limits, fetch: Fetcher) -> Self {
         let (jobs, inbox) = mpsc::channel();
         let name = format!("ircx-plugin-{}", installed.id());
         // A thread that cannot be spawned shows up as a send failure on the
@@ -310,39 +359,54 @@ impl Worker {
         let _ = std::thread::Builder::new()
             .name(name)
             .stack_size(2 * 1024 * 1024)
-            .spawn(move || work(installed, limits, fetch, inbox));
+            .spawn(move || work(installed, compiled, limits, fetch, inbox));
         Self { jobs }
     }
 }
 
-/// The plugin's whole life. The runtime is built here, on this thread, and
+/// The plugin's whole life. The instance is built here, on this thread, and
 /// never leaves it.
-fn work(installed: Installed, limits: Limits, fetch: Fetcher, jobs: Receiver<Work>) {
+fn work(
+    installed: Installed,
+    compiled: Compiled,
+    limits: Limits,
+    fetch: Fetcher,
+    jobs: Receiver<Work>,
+) {
+    // A dead instance is not asked for more work: dropping it, as the arms
+    // below do, is what makes the next call a fresh plugin rather than a
+    // dead one.
     let mut sandbox: Option<Sandbox> = None;
 
     while let Ok(job) = jobs.recv() {
         let loaded = match sandbox.take() {
             Some(ready) => Ok(ready),
-            None => load(&installed, limits, Arc::clone(&fetch)),
+            None => Sandbox::start(
+                &compiled,
+                &installed.grants,
+                limits,
+                Arc::clone(&fetch),
+                installed.data_file(),
+            ),
         };
         let gave_up = match (loaded, job) {
             (Ok(mut ready), Work::Command(request, reply)) => {
                 let outcome = ready.call(&request);
-                if keep(&outcome) {
+                if !ready.is_dead() {
                     sandbox = Some(ready);
                 }
                 reply.send(outcome).is_err()
             }
             (Ok(mut ready), Work::Annotate(request, reply)) => {
                 let outcome = ready.annotate(&request);
-                if keep(&outcome) {
+                if !ready.is_dead() {
                     sandbox = Some(ready);
                 }
                 reply.send(outcome).is_err()
             }
             (Ok(mut ready), Work::Notify(request, reply)) => {
                 let outcome = ready.notify(&request);
-                if keep(&outcome) {
+                if !ready.is_dead() {
                     sandbox = Some(ready);
                 }
                 reply.send(outcome).is_err()
@@ -357,22 +421,4 @@ fn work(installed: Installed, limits: Limits, fetch: Fetcher, jobs: Receiver<Wor
             return;
         }
     }
-}
-
-/// A terminated runtime is not asked for more work. Dropping it is what makes
-/// the next call a fresh plugin rather than a dead one.
-fn keep<T>(outcome: &Result<T, Failure>) -> bool {
-    !matches!(outcome, Err(Failure::Timeout | Failure::OutOfMemory))
-}
-
-fn load(installed: &Installed, limits: Limits, fetch: Fetcher) -> Result<Sandbox, Failure> {
-    let source = std::fs::read_to_string(installed.entry())
-        .map_err(|error| Failure::Host(format!("its code could not be read: {error}")))?;
-    Sandbox::load(
-        &installed.grants,
-        limits,
-        fetch,
-        &source,
-        installed.data_file(),
-    )
 }

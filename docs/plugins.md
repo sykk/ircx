@@ -1,10 +1,17 @@
 # Plugins
 
-A plugin is JavaScript with a manifest. It runs in its own QuickJS runtime on
-its own thread and reaches the client only through the functions its grants
-allow. QuickJS exposes no filesystem or socket of its own, so the host can
-enforce every permission by withholding the corresponding value or function. A
-native subprocess would retain the user's filesystem and network access.
+A plugin is a WebAssembly component with a manifest. It runs in its own
+wasmtime instance on its own thread and reaches the client only through the
+functions its grants allow. A component imports everything it can touch, and
+ircx hands it no filesystem, no socket and no environment, so the host can
+enforce every permission by refusing the corresponding function. A native subprocess would retain the user's filesystem
+and network access.
+
+The interface is `crates/ircx-plugin/wit/plugin.wit`, package
+`ircx:plugin@0.2.0`. Anything that breaks a plugin changes the version, and ircx
+loads only the version it was built with; a component built for another one is
+refused at load and says so. Any language that targets the component model
+works. The examples are Rust, built with `wit-bindgen` for `wasm32-wasip2`.
 
 The extension points built are the **custom slash command**, the **annotator**
 and the **notification rule**. Message renderers, link and attachment providers
@@ -17,7 +24,7 @@ work.
 ```
 greeter/
   plugin.json
-  main.js
+  plugin.wasm
 ```
 
 ```json
@@ -26,18 +33,31 @@ greeter/
   "name": "Greeter",
   "version": "1.0.0",
   "description": "Says hello for you",
-  "entry": "main.js",
+  "entry": "plugin.wasm",
   "commands": [{ "name": "greet", "summary": "Greet the channel" }],
   "permissions": ["add-commands", "send-messages", "access-channels", "render-content"],
   "channels": ["#ircx"]
 }
 ```
 
-```js
-ircx.command("greet", (call) => {
-  ircx.send(call.target, "hello " + (call.args || "everyone"));
-  return "greeted " + (call.args || "everyone");
-});
+```rust
+wit_bindgen::generate!({ path: "wit", world: "plugin" });
+
+struct Greeter;
+
+impl Guest for Greeter {
+    fn run_command(call: CommandRequest) -> Result<Option<String>, String> {
+        let who = if call.args.is_empty() { "everyone" } else { &call.args };
+        ircx::plugin::host::send(&call.target, &format!("hello {who}"))?;
+        Ok(Some(format!("greeted {who}")))
+    }
+    // Every plugin exports all three hooks; the manifest says which ones are
+    // used, and ircx never calls the others.
+    fn annotate(_: Batch) -> Result<Vec<Note>, String> { Ok(Vec::new()) }
+    fn notify(_: Batch) -> Result<Vec<String>, String> { Ok(Vec::new()) }
+}
+
+export!(Greeter);
 ```
 
 The manifest is what the plugin **asks for**. What it **gets** is a separate
@@ -46,7 +66,7 @@ that one is enforced. Nothing can be granted that was not asked for; anything
 asked for can be granted less, and revoking is granting less again.
 
 Commands are declared in the manifest, not discovered by running the plugin, so
-typing `/greet` can find the plugin that owns it without starting a runtime.
+typing `/greet` can find the plugin that owns it without compiling anything.
 Built-in commands always win: a plugin declaring `quit` never sees it.
 
 ## Installing one from the application
@@ -54,7 +74,9 @@ Built-in commands always win: a plugin declaring `quit` never sees it.
 The command palette's **plugins** action opens the library. Installing asks for
 a folder — the one holding a `plugin.json` and the file of code it names — and
 copies those two files, and only those two, into `app_data_dir()/plugins/<id>`.
-A plugin cannot arrive with its own `grants.json`.
+A plugin cannot arrive with its own `grants.json`. The code must begin with the
+component header, so a core module, a script or anything else is refused at
+install rather than at first use, and so is anything over 8 MiB.
 
 Installing grants nothing, so the permissions screen follows immediately with
 what the manifest asked for, each line written by `Permission::summary`. The
@@ -96,26 +118,43 @@ it is handed, so revoking is granting less. It takes effect on the next call: a
 running session holds the runtime rather than a copy of the grants, and the
 plugin's own thread is thrown away whenever they change.
 
+## A plugin from an earlier ircx
+
+Plugins were JavaScript until ircx moved to WebAssembly. One already installed
+is kept exactly as it was — its folder, its grants and its saved data — and
+never runs. The library lists it with *Needs an update*, offers no permissions
+screen for it, and routes nothing to it: typing its command says it needs an
+update, and it annotates and raises nothing. Installing a WebAssembly version
+over it is the update, and starts the grants again like any install; removing
+it is the user's to do.
+
+Nothing deletes it, because the data is the user's and a plugin's author may
+ship a WebAssembly version that reads the same `data.json`. Installing a new
+JavaScript plugin is refused with a sentence saying why.
+
 ## The host surface
 
-Everything a plugin can reach, and nothing else. There is no `fetch`, no
-`require`, no `process`, no filesystem and no socket —
-`permissions.rs::a_plugin_finds_no_network_or_filesystem_global` asserts it.
+Everything a plugin can reach, and nothing else. The WASI imports a component
+built for `wasm32-wasip2` expects are linked, so it loads, but behind them is
+an empty context: no preopened directory, no environment, no arguments, and
+sockets and name lookup switched off —
+`permissions.rs::a_plugin_reaches_no_files_sockets_or_environment` tries each
+from inside a plugin.
 
-| call | needs |
+| export or import | needs |
 |---|---|
-| `ircx.command(name, handler)` | `add-commands`, and the name declared in the manifest |
-| `ircx.send(target, text)` | `send-messages`, and `target` among the granted channels |
-| `call.messages` | `read-messages`, and the conversation among the granted channels |
-| `ircx.annotate(handler)` | `annotate-messages`, and `annotates` in the manifest |
-| `ircx.notify(handler)` | `raise-notifications`, and `notifies` in the manifest |
-| `ircx.store.get/set/remove/keys` | `store-local-data` |
-| `ircx.fetch(url)` | `network-requests`, and the URL's host among the granted hosts |
-| the handler's return value | `render-content` |
+| `run-command` | `add-commands`, and the name declared in the manifest |
+| `host.send(target, text)` | `send-messages`, and `target` among the granted channels |
+| `command-request.messages` | `read-messages`, and the conversation among the granted channels |
+| `annotate` | `annotate-messages`, and `annotates` in the manifest |
+| `notify` | `raise-notifications`, and `notifies` in the manifest |
+| `host.store-get/set/remove/keys` | `store-local-data` |
+| `host.fetch(url)` | `network-requests`, and the URL's host among the granted hosts |
+| `run-command`'s answer | `render-content` |
 
-A handler is given `{ command, args, target, nick, messages }` and answers with
-text, or nothing. **Now**, not later: a promise is refused rather than waited
-for, which is what keeps the deadline meaningful.
+`run-command` is given `{ command, args, target, nick, messages }` and answers
+with text, or none. Every call is synchronous: the host calls in, the plugin
+returns, and the deadline covers all of it.
 
 A plugin's answer is drawn as a client note, named with the plugin's id above
 it. That name is the only thing separating it from `/help`'s output, which is
@@ -124,28 +163,33 @@ client said from what somebody else's code said in their conversation. The
 message carries the id in `ChatMessage.via`, which is archived, so a restart
 does not turn a plugin's answer back into the client's.
 
-A refusal is thrown into the plugin, so it can catch it and do less rather than
-die — the same shape the client uses when a server is missing an IRCv3
-capability. It is an `Error`, so a plugin that degrades can say why it did:
+A refusal comes back as an error from the host function, so the plugin can
+handle it and do less rather than fail — the same shape the client uses when a
+server is missing an IRCv3 capability. It is a sentence, so a plugin that
+degrades can say why it did:
 
-```js
-try {
-  ircx.fetch(url);
-} catch (refused) {
-  return "carried on without it: " + refused.message;
+```rust
+match host::fetch(&url) {
+    Ok(body) => Ok(Some(body)),
+    Err(refused) => Ok(Some(format!("carried on without it: {refused}"))),
 }
 ```
+
+A plugin that passes the refusal up instead, with `?`, has it reported as the
+refusal it was — *not granted*, or *too many messages* — rather than as the
+plugin's own error, because the host remembers what it refused during the
+call.
 
 ## What each permission means, and what enforces it
 
 | permission | in plain terms | enforced by |
 |---|---|---|
 | read messages | Read the recent messages in the conversation it is used in | The host reads the archive only for a plugin that holds it, and the sandbox drops `call.messages` if handed any without it |
-| send messages | Send messages under your nick, which nobody else can tell from your own | `ircx.send` throws; nothing else can reach the socket |
+| send messages | Send messages under your nick, which nobody else can tell from your own | `host.send` refuses; nothing else can reach the socket |
 | add commands | Add slash commands you can type | Routing ignores plugins without it, so the command does not exist |
-| store local data | Keep its own settings and data on this computer | `ircx.store` throws; it is the only writing a plugin can do, and only inside its own folder |
-| access selected channels | Work in the channels you choose, and no others | Scopes both `ircx.send` and `call.messages`; `*` is every conversation and is a choice the user makes explicitly |
-| make external network requests | Fetch data from the websites it names | `ircx.fetch` throws without the grant or off the granted hosts; only `http` and `https` are addresses |
+| store local data | Keep its own settings and data on this computer | `host.store-*` refuses; it is the only writing a plugin can do, and only inside its own folder |
+| access selected channels | Work in the channels you choose, and no others | Scopes both `host.send` and `command-request.messages`; `*` is every conversation and is a choice the user makes explicitly |
+| make external network requests | Fetch data from the websites it names | `host.fetch` refuses without the grant or off the granted hosts; only `http` and `https` are addresses |
 | render message content | Show text in your conversations | A returned answer is refused without it, and sanitised with it |
 | annotate messages | Read every message as it arrives in the channels you choose, and show its own note beside them | `Sandbox::annotate` refuses without it, and `annotators` does not offer the plugin at all |
 | raise notifications | Read every message as it arrives in the channels you choose, and mark ones worth interrupting you for | `Sandbox::notify` refuses without it, and `notifiers` does not offer the plugin at all |
@@ -163,16 +207,23 @@ the same process.
 
 | what it does | what happens |
 |---|---|
-| throws | reported against the plugin's name, runtime kept |
-| loops, in JavaScript or inside the regex engine | interrupted on the deadline, runtime thrown away, loaded fresh next time |
-| allocates without end | stopped at the memory limit, same |
-| returns a promise | refused, because hooks are synchronous |
-| tries to block on `Atomics.wait` | refused by this QuickJS build |
+| returns an error | reported in its own words against the plugin's name, instance kept |
+| panics or traps | reported as a crash, instance thrown away, started fresh next time |
+| loops | interrupted on the deadline, same |
+| allocates without end | stopped at the memory limit (8 MiB of linear memory), same |
 | sends without end | stopped at eight messages a command, and none are sent |
+| is not a component, or is built for another version of this interface | refused at load, and says which |
 | does not come back at all | the host stops waiting after the deadline and the grace, abandons the thread, and carries on |
 
-The last row is the backstop for the one thing the interrupt handler cannot
-see: a host function that does not return. See the standing constraints below.
+The last row is the backstop for the one thing epoch interruption cannot see: a
+host function that does not return. See the standing constraints below.
+
+Compiling a component is the expensive step — about 220 ms for a 190 KiB
+plugin, 80 ms for the 75 KiB units example — so it happens once per plugin's
+code, on the first call, and is kept by the runtime. A crashed or interrupted
+instance is started again from the compiled code in a fraction of a
+millisecond. The first call is not on the plugin's deadline: a deadline is for
+what the plugin does, and compiling is what the host does.
 
 ## Standing constraints
 
@@ -197,10 +248,10 @@ constraints on future work, not things already banked.
   A protocol adapter could request a capability and annotate unhandled parsed
   lines, but could not write to the socket. Neither extension point is part of
   this milestone.
-- **Hooks are synchronous.** A promise nobody settles leaves the job queue empty
-  with no bytecode running, so nothing trips the deadline. Making hooks
-  asynchronous means putting a deadline around the microtask pump.
-- **`ircx.fetch` is the one host function that waits.** Before it existed, "a
+- **Hooks are synchronous.** The world exports plain functions, and wasmtime runs
+  them on the plugin's own thread under an epoch deadline. Async exports would
+  mean a deadline around whatever drives them.
+- **`host.fetch` is the one host function that waits.** Before it existed, "a
   plugin can spin but cannot hang" was a property of the mechanism. It is now a
   property of a timeout: the request is given what is left of the call's
   deadline and no more, so a call still ends when it was supposed to, but the
@@ -213,10 +264,11 @@ constraints on future work, not things already banked.
   `ircx-net` is the only crate that opens an outbound socket. `ircx-plugin` is
   handed the ability as a function and can only spend it after the grant and
   the host list have been checked.
-- **Termination is the interrupt handler.** It fires from the regex engine in
-  this build of quickjs-ng, which is a property of the build rather than of
-  QuickJS. `a_plugin_looping_inside_the_regex_engine_is_also_terminated` exists
-  to catch a version bump regressing it.
+- **Termination is epoch interruption.** A clock thread advances wasmtime's
+  epoch every 5 ms and each call is armed with its deadline in ticks, so any
+  loop in guest code traps when the time is up. It cannot interrupt the host's
+  own code, which is why every host function is bounded on its own: `fetch` by
+  the time left, the store by its size, `send` by its count.
 
 ## The annotator
 
@@ -236,31 +288,42 @@ plugin, and the note surviving a restart.
   "name": "Units",
   "version": "1.0.0",
   "description": "Reads Fahrenheit in Celsius",
-  "entry": "main.js",
+  "entry": "plugin.wasm",
   "annotates": true,
   "permissions": ["annotate-messages", "access-channels"],
   "channels": ["#ircx"]
 }
 ```
 
-```js
-ircx.annotate((message) => {
-  const found = /(-?\d+(?:\.\d+)?)\s?°?F\b/.exec(message.text);
-  if (!found) return;
-  return Math.round((Number(found[1]) - 32) * 5 / 9) + " °C";
-});
+```rust
+impl Guest for Units {
+    fn annotate(batch: Batch) -> Result<Vec<Note>, String> {
+        Ok(batch
+            .messages
+            .into_iter()
+            .filter_map(|message| {
+                let celsius = celsius(&message.text)?;
+                Some(Note { message: message.id, text: format!("{celsius} °C") })
+            })
+            .collect())
+    }
+    // run_command and notify as in the greeter above.
+}
 ```
 
-Installable as it stands: `examples/plugins/units`. That directory is the copy
-`ircx-tests/crates/ircx-plugin-tests/tests/examples.rs` installs and runs, so an example that
+`celsius` finds a number followed by an optional space and degree sign and an F
+that ends a word; it is in the example's source.
+
+Installable once built: `examples/plugins/units`, whose README says how. That
+directory is what `ircx-tests/crates/ircx-plugin-tests/tests/examples.rs` builds,
+installs and runs, so an example that
 stopped working fails the build rather than the person who trusted it. The one
 difference from the manifest above is `"channels": ["*"]`, which makes the
 install dialogue ask which conversations it may watch.
 
 `annotates` is declared for the reason commands are: a conversation where no
-installed plugin annotates costs nothing, because nothing has to start a runtime
-to find that out. `Math` is there because the sandbox is a full context — what
-is missing from it is host functions, not the language.
+installed plugin annotates costs nothing, because nothing has to be compiled or
+started to find that out.
 
 ### It runs on arrival, not on draw
 
@@ -273,9 +336,9 @@ Three properties, and the first is what makes the other two affordable.
 - **It runs once per message.** The answer is stored beside the message, keyed by
   the message and the plugin, so scrolling redraws it instead of recomputing it,
   and a restart still has it — an `annotations` table keyed by the network, the
-  message and the plugin, alongside the one reactions use. The 0.021 ms in
+  message and the plugin, alongside the one reactions use. The 0.0125 ms in
   `docs/measurements.md` is per slash command, something a person types; calling
-  into QuickJS while a timeline scrolls is not an option at any figure.
+  into a plugin while a timeline scrolls is not an option at any figure.
 - **An annotator never sees your own messages.** A line you sent is handed back
   to the caller that submitted it rather than appended, and its echo arrives as
   an update to that copy, so neither path reaches an annotator. This is not a
@@ -285,19 +348,19 @@ Three properties, and the first is what makes the other two affordable.
 - **Messages are handed over in batches.** A netsplit rejoin or a history
   backfill is hundreds of messages, and one call per batch keeps the call count
   near the command path's rather than multiplying it by the channel's traffic.
-  Measured: fifty messages cost 0.207 ms together against about 1.3 ms one at a
-  time, and a conversation nothing annotates costs the 0.0014 ms map lookup and
-  no runtime at all. `docs/measurements.md` has the method.
+  Measured: fifty messages cost 0.056 ms together against about 0.63 ms one at
+  a time, and a conversation nothing annotates costs the 0.0014 ms map lookup
+  and no plugin at all. `docs/measurements.md` has the method.
 
 ### What an annotate handler cannot reach
 
 | host function | inside an annotate handler |
 |---|---|
-| `ircx.send` | throws, whatever the grants say |
-| `ircx.fetch` | throws, whatever the grants say |
-| `ircx.store` | works |
+| `host.send` | refuses, whatever the grants say |
+| `host.fetch` | refuses, whatever the grants say |
+| `host.store-*` | works |
 
-`ircx.send` throws because an annotator that can send **is** the reactive send,
+`host.send` refuses because an annotator that can send **is** the reactive send,
 and the bound that makes a plugin's sends safe is the keystroke: `MAX_SENDS` is
 eight a command because a command is one thing a person asked for. A send caused
 by an arrival has no such unit. Two plugins answering each other's messages pass
@@ -307,12 +370,12 @@ single call. Opening this means a loop-breaker first — a send caused by an
 arrival marked as such, and arrival hooks not firing on a marked message — which
 is provenance rather than a rate, and is not designed here.
 
-`ircx.fetch` throws because a fetch per arriving message is the client reaching a
+`host.fetch` refuses because a fetch per arriving message is the client reaching a
 remote URL on its own, which is the rule attachments already keep: a preview
 loads when the user asks for one. An annotator that wants a fetch is asking for
 the one exclusion this milestone made deliberately.
 
-`ircx.store` works, and is the only way an annotator remembers anything — that
+`host.store-*` works, and is the only way an annotator remembers anything — that
 this link has been posted before, say. It is a write per message rather than per
 command, which is the one cost the permission's own floor does not already
 bound.
@@ -338,7 +401,7 @@ is the wrong shape for a note that sits beside one line.
 
 `annotate-messages` — *Read every message as it arrives in the channels you
 choose, and show its own note beside them*. Scoped by `access-channels`, the way
-`ircx.send` and `call.messages` are.
+`host.send` and `command-request.messages` are.
 
 It is a new permission rather than `read-messages` widened, because
 `read-messages` says "the conversation it is used in" and means it: the archive
@@ -354,15 +417,14 @@ departure from it, and neither is the ninth below.
 
 | what it does | what happens |
 |---|---|
-| throws | no annotation for that batch, logged once against the plugin's name |
-| throws every time | the annotator is dropped for the session after three batches in a row, and the server console says so |
-| overruns the deadline | runtime thrown away, as for a command; drawn messages are untouched |
-| returns a promise | refused, because hooks are synchronous |
+| returns an error or crashes | no annotation for that batch, logged once against the plugin's name |
+| fails every time | the annotator is dropped for the session after three batches in a row, and the server console says so |
+| overruns the deadline | instance thrown away, as for a command; drawn messages are untouched |
 
 The second row is the one a command does not need. A command reports its failure
 to the person who typed it, and there is one of those. An annotator that fails on
 every message would report as often as the channel talks, so only two moments
-are said at all: the first failure, which carries what the plugin threw, and the
+are said at all: the first failure, which carries what the plugin said, and the
 drop.
 
 The drop is the one the user is told about, in the server console rather than
@@ -402,16 +464,26 @@ Installable as it stands: `examples/plugins/deploys`, which
   "name": "Deploys",
   "version": "1.0.0",
   "description": "Raises the build bot when a deploy fails",
-  "entry": "main.js",
+  "entry": "plugin.wasm",
   "notifies": true,
   "permissions": ["raise-notifications", "access-channels"],
   "channels": ["#ops"]
 }
 ```
 
-```js
-ircx.notify((message) => message.nick === "buildbot" && message.text.includes("failed"));
+```rust
+fn notify(batch: Batch) -> Result<Vec<String>, String> {
+    Ok(batch
+        .messages
+        .into_iter()
+        .filter(|message| message.nick == "buildbot" && message.text.contains("failed"))
+        .map(|message| message.id)
+        .collect())
+}
 ```
+
+The example matches a few bot names and a few words for breaking, as whole
+words and ignoring case, which is the only difference.
 
 ### What a raise does
 
@@ -475,38 +547,35 @@ happened: an interruption that does not arrive leaves nothing behind. Muting a
 noisy bot is the use this gives up, and it is the user's setting to make rather
 than a plugin's.
 
-`false` is therefore not "silence this" but "I have nothing to say about it",
-which is what the handler returning nothing at all also means.
+Leaving a message out is therefore not "silence this" but "I have nothing to
+say about it".
 
 ### It answers whether, and only about what it was handed
 
-A handler returns `true` or `false`. Anything else is refused rather than read
-as truthy — a promise is an object, and a rule that returned one would raise
-every message it was ever handed.
-
 The answer is a list of ids, and the host drops any the batch did not contain —
-the same check `annotate` does, and for the same reason. The bootstrap builds
-that list out of the ids it was given, but the bootstrap is a global on the
-plugin's own object and the plugin's top level runs after it, so the check that
-matters is the one on the host side. Without it, a plugin granted one channel
-could raise a message in a channel it was never allowed to read.
+the same check `annotate` does, and for the same reason. Without it, a plugin
+granted one channel could raise a message in a channel it was never allowed to
+read. An id named twice is raised once.
 
-A rule that throws is struck and dropped exactly as an annotator is, and the
+A rule that fails is struck and dropped exactly as an annotator is, and the
 console says so in the same words. The two counts are separate: a rule that
-throws must not cost the same plugin its annotator, or a working note is lost to
+fails must not cost the same plugin its annotator, or a working note is lost to
 a broken decision.
 
 ### What a rule cannot reach
 
-The same three as an annotator, for the same reasons: `ircx.send` is closed
-because the bound that makes a plugin's sends safe is the keystroke, `ircx.fetch`
+The same three as an annotator, for the same reasons: `host.send` is closed
+because the bound that makes a plugin's sends safe is the keystroke, `host.fetch`
 is closed because a fetch per arriving message is the client reaching a remote
-URL on its own, and `ircx.store` works — it is the only way a rule can be about
+URL on its own, and `host.store-*` works — it is the only way a rule can be about
 more than the message in front of it, such as the third failure this hour.
 
 ## What is not built
 
 - **Three plugin extension points.** Message renderers, link and attachment
   providers, and protocol adapters are outside this milestone.
+- **Transforming your own outgoing text.** Decided, not built: a plugin will be
+  able to change what *you* are about to send, behind a permission of its own,
+  and never what anybody else said or a raw line to the server.
 - **A second plugin's marginal cost.** Every figure in `docs/measurements.md` is
   one plugin.

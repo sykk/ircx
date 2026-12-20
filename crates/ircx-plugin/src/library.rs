@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! <root>/<id>/plugin.json   what the author declared
-//! <root>/<id>/<entry>.js    the code
+//! <root>/<id>/<entry>.wasm  the code: a WebAssembly component
 //! <root>/<id>/grants.json   what the user allowed, written only from here
 //! <root>/<id>/data.json     the plugin's own storage, if it was granted any
 //! ```
@@ -19,9 +19,14 @@ use crate::manifest::{Grants, Manifest, ManifestError};
 const MANIFEST_FILE: &str = "plugin.json";
 const GRANTS_FILE: &str = "grants.json";
 const DATA_FILE: &str = "data.json";
-/// A plugin is a script, not a program. Anything larger is a mistake or an
-/// attempt to make loading expensive.
-const MAX_SOURCE_BYTES: u64 = 1 << 20;
+/// A plugin is a small program: a Rust one with its standard library is a few
+/// hundred kilobytes. Anything this large is a mistake or an attempt to make
+/// loading expensive, because the whole of it is compiled when it loads.
+const MAX_SOURCE_BYTES: u64 = 8 << 20;
+/// The first eight bytes of a WebAssembly component: the magic number, then
+/// the component layer's version. A core module has a different version, and
+/// would install and then fail at every call.
+const COMPONENT_HEADER: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00];
 
 #[derive(Debug, Clone)]
 pub struct Installed {
@@ -35,6 +40,12 @@ pub struct Installed {
 impl Installed {
     pub fn id(&self) -> &str {
         &self.manifest.id
+    }
+
+    /// A JavaScript plugin from before the move to WebAssembly. It is listed,
+    /// its grants and data are kept, and it never runs.
+    pub fn needs_update(&self) -> bool {
+        self.manifest.needs_update()
     }
 
     pub(crate) fn entry(&self) -> PathBuf {
@@ -105,6 +116,11 @@ impl Library {
                 _ => LibraryError::Unreadable(error),
             })?;
         let manifest = Manifest::parse(&manifest_bytes).map_err(LibraryError::Rejected)?;
+        // Only an installed one may still be JavaScript: that is a plugin the
+        // user already had. A new one has to be something this ircx can run.
+        if manifest.needs_update() {
+            return Err(LibraryError::Outdated(manifest.id));
+        }
 
         let entry = source.join(&manifest.entry);
         let size = fs::metadata(&entry)
@@ -119,8 +135,8 @@ impl Library {
             return Err(LibraryError::TooLarge(manifest.id, size));
         }
         let code = fs::read(&entry).map_err(LibraryError::Unreadable)?;
-        if std::str::from_utf8(&code).is_err() {
-            return Err(LibraryError::NotText(manifest.id));
+        if !code.starts_with(&COMPONENT_HEADER) {
+            return Err(LibraryError::NotAComponent(manifest.id));
         }
 
         let directory = self.root.join(&manifest.id);
@@ -233,8 +249,10 @@ pub enum LibraryError {
     Refused(String, #[source] ManifestError),
     #[error("the plugin \"{0}\" is {1} bytes of code, which is more than a plugin may be")]
     TooLarge(String, u64),
-    #[error("the plugin \"{0}\" is not text")]
-    NotText(String),
+    #[error("the plugin \"{0}\" is not a WebAssembly component, so this ircx cannot run it")]
+    NotAComponent(String),
+    #[error("the plugin \"{0}\" is written in JavaScript, which this ircx no longer runs: install a version built for WebAssembly")]
+    Outdated(String),
     #[error("the plugin \"{0}\" is installed under another name")]
     Misplaced(String),
     #[error("no plugin named \"{0}\" is installed")]

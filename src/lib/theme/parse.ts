@@ -1,4 +1,5 @@
-import type { Appearance, ThemeManifest } from "./types";
+import { parseThemeTimeline } from "./presentation";
+import type { Appearance, ThemeKind, ThemeManifest } from "./types";
 
 const COMMENT = /\/\*[\s\S]*?\*\//g;
 const DECLARATION = /--([a-zA-Z0-9_-]+)\s*:\s*([^;{}]+)[;}]/g;
@@ -131,6 +132,20 @@ export function parseManifest(json: string): {
     );
   }
 
+  let kind: ThemeKind = "modern";
+  if (fields.kind !== undefined) {
+    if (fields.kind === "modern" || fields.kind === "classic") {
+      kind = fields.kind;
+    } else {
+      problems.push(
+        `theme.json has "kind": ${JSON.stringify(fields.kind)}. It must be "modern" or "classic", or left out for "modern".`,
+      );
+    }
+  }
+
+  const timeline = parseThemeTimeline(fields.timeline);
+  problems.push(...timeline.problems);
+
   if (problems.length > 0) return { manifest: null, problems };
 
   return {
@@ -139,6 +154,8 @@ export function parseManifest(json: string): {
       author: author!,
       version: version!,
       appearance: appearance as Appearance,
+      kind,
+      timeline: timeline.timeline,
     },
     problems: [],
   };

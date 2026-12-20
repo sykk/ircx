@@ -8,7 +8,9 @@ import {
   type Catalogue,
   type DensityId,
   type Overrides,
+  type Presentation,
   type PresentationChoices,
+  type Theme,
   type Typography,
   resolvePresentation,
 } from "@/lib/theme";
@@ -266,6 +268,19 @@ const initialState: AppState = {
   typography: DEFAULT_TYPOGRAPHY,
   overrides: {},
 };
+
+/** The presentation the timeline draws: the reader's choices over the active
+ * theme's timeline. Every setter that changes one of the three inputs calls
+ * this, so the derived value cannot fall behind any of them. A theme that is
+ * not in the catalogue contributes nothing, which is what `applyTheme` paints
+ * in its place: the fallback, with no timeline of its own. */
+function presentationFor(
+  themes: readonly Theme[],
+  themeId: string,
+  choices: PresentationChoices,
+): Presentation {
+  return resolvePresentation(choices, themes.find((theme) => theme.id === themeId)?.manifest.timeline);
+}
 
 export const useAppStore = create<AppState & AppActions>((set, get) => ({
   ...initialState,
@@ -861,11 +876,23 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
   setRosterWidth: (px) =>
     set({ rosterWidth: px === null ? null : Math.round(Math.min(400, Math.max(128, px))) }),
 
-  setThemeCatalogue: ({ themes, broken }) => set({ themes, brokenThemes: broken }),
-  setThemeId: (id) => set({ themeId: id }),
+  setThemeCatalogue: ({ themes, broken }) =>
+    set((state) => ({
+      themes,
+      brokenThemes: broken,
+      presentation: presentationFor(themes, state.themeId, state.presentationChoices),
+    })),
+  setThemeId: (id) =>
+    set((state) => ({
+      themeId: id,
+      presentation: presentationFor(state.themes, id, state.presentationChoices),
+    })),
   setDensity: (id) => set({ density: id }),
   setPresentationChoices: (choices) =>
-    set({ presentationChoices: choices, presentation: resolvePresentation(choices) }),
+    set((state) => ({
+      presentationChoices: choices,
+      presentation: presentationFor(state.themes, state.themeId, choices),
+    })),
   setTypography: (next) => set({ typography: next }),
   setOverrides: (next) => set({ overrides: next }),
 }));

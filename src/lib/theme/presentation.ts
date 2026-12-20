@@ -171,15 +171,24 @@ export function readingMeasure(measure: TimelineMeasure): string {
  */
 export type PresentationChoices = Partial<Presentation>;
 
-const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
-const oneOf =
-  <T extends string>(options: readonly { id: T }[]) =>
-  (value: unknown): value is T =>
-    options.some((option) => option.id === value);
+interface FieldRule<T> {
+  check: (value: unknown) => value is T;
+  /** What the field may hold, in words for somebody holding a theme.json. */
+  says: string;
+}
+
+const isBoolean: FieldRule<boolean> = {
+  check: (value: unknown): value is boolean => typeof value === "boolean",
+  says: "true or false",
+};
+const oneOf = <T extends string>(options: readonly { id: T }[]): FieldRule<T> => ({
+  check: (value: unknown): value is T => options.some((option) => option.id === value),
+  says: `one of ${options.map((option) => `"${option.id}"`).join(", ")}`,
+});
 
 /** What each field may hold. Typed over every key, so a field added to
  * `Presentation` without a rule here does not compile. */
-const FIELD_RULES: { [K in keyof Presentation]: (value: unknown) => value is Presentation[K] } = {
+const FIELD_RULES: { [K in keyof Presentation]: FieldRule<Presentation[K]> } = {
   spine: isBoolean,
   clock: oneOf(CLOCK_FORMATS),
   clockSide: oneOf(CLOCK_SIDES),
@@ -198,6 +207,59 @@ const FIELD_RULES: { [K in keyof Presentation]: (value: unknown) => value is Pre
 const FIELDS = Object.keys(FIELD_RULES) as (keyof Presentation)[];
 
 /**
+ * The fields no theme may set, because they are the reader's alone
+ * (docs/design/themes.md). The message size is an accessibility setting;
+ * nick colours and mIRC formatting decide whether information other people
+ * sent is drawn at all, not how it looks.
+ */
+export const READER_ONLY_FIELDS = ["messageSize", "nickColors", "ircFormatting"] as const;
+
+type ReaderOnlyField = (typeof READER_ONLY_FIELDS)[number];
+
+/** What a theme's `timeline` may say: a default for any field but the
+ * reader's own, beneath whatever the reader chose. */
+export type ThemeTimeline = Partial<Omit<Presentation, ReaderOnlyField>>;
+
+/**
+ * A theme's `timeline`, read field by field, with a problem for each field that
+ * is wrong. Unlike `sanitiseChoices`, which quietly drops what it cannot use,
+ * this names every refusal: the reader of a refusal here is the person holding
+ * the theme.json that is wrong.
+ */
+export function parseThemeTimeline(raw: unknown): {
+  timeline: ThemeTimeline;
+  problems: string[];
+} {
+  if (raw === undefined) return { timeline: {}, problems: [] };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return {
+      timeline: {},
+      problems: ['theme.json has a "timeline" that is not an object. Leave it out, or give it fields like { "spine": false }.'],
+    };
+  }
+
+  const timeline: Record<string, unknown> = {};
+  const problems: string[] = [];
+  for (const [field, value] of Object.entries(raw as Record<string, unknown>)) {
+    if ((READER_ONLY_FIELDS as readonly string[]).includes(field)) {
+      problems.push(`theme.json sets "timeline.${field}", which is the reader's to choose. Leave it out.`);
+      continue;
+    }
+    if (!Object.hasOwn(FIELD_RULES, field)) {
+      problems.push(`theme.json has "timeline.${field}", which is not a timeline setting.`);
+      continue;
+    }
+    const rule = FIELD_RULES[field as keyof Presentation];
+    if (!rule.check(value)) {
+      problems.push(`theme.json has "timeline.${field}": ${JSON.stringify(value)}. It must be ${rule.says}.`);
+      continue;
+    }
+    timeline[field] = value;
+  }
+  return { timeline: timeline as ThemeTimeline, problems };
+}
+
+/**
  * The choices worth keeping, from anything at all.
  *
  * localStorage is a text file the user can edit, so what comes back is
@@ -211,7 +273,7 @@ export function sanitiseChoices(raw: unknown): PresentationChoices {
   const held = raw as Record<string, unknown>;
   const kept: Record<string, unknown> = {};
   for (const field of FIELDS) {
-    if (Object.hasOwn(held, field) && FIELD_RULES[field](held[field])) kept[field] = held[field];
+    if (Object.hasOwn(held, field) && FIELD_RULES[field].check(held[field])) kept[field] = held[field];
   }
   return kept as PresentationChoices;
 }
@@ -240,9 +302,13 @@ export function choicesFromWhole(whole: Presentation): PresentationChoices {
   return kept as PresentationChoices;
 }
 
-/** What the timeline draws: the reader's choices over the defaults. */
-export function resolvePresentation(choices: PresentationChoices): Presentation {
-  return { ...DEFAULT_PRESENTATION, ...choices };
+/** What the timeline draws: the reader's choices over the theme's defaults,
+ * over the app's. */
+export function resolvePresentation(
+  choices: PresentationChoices,
+  theme: ThemeTimeline = {},
+): Presentation {
+  return { ...DEFAULT_PRESENTATION, ...theme, ...choices };
 }
 
 /** The reader's choices as the last session left them, converting the old

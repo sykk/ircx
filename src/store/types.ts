@@ -4,6 +4,7 @@ import type {
   Overrides,
   Presentation,
   PresentationChoices,
+  TypographyChoices,
   Theme,
   Typography,
 } from "@/lib/theme";
@@ -369,6 +370,9 @@ export interface AppState {
   /** The two faces and the window scale. The faces are painted as tokens after
    * the theme, so a theme cannot take back a font the reader chose. */
   typography: Typography;
+  /** The fields of `typography` the reader set, and only those; the theme in
+   * force supplies faces beneath them. */
+  typographyChoices: TypographyChoices;
   /** What the person changed about each theme, keyed by theme id. Held for
    * every theme rather than only the one in force, so switching away and back
    * returns to the palette they left. */

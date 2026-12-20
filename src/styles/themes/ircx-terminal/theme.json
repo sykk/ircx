@@ -2,5 +2,15 @@
   "name": "Terminal",
   "author": "ircx",
   "version": "1.0.0",
-  "appearance": "dark"
+  "appearance": "dark",
+  "timeline": {
+    "spine": false,
+    "clockSide": "left",
+    "nickBrackets": true,
+    "align": "rail"
+  },
+  "faces": {
+    "prose": "mono",
+    "mono": "liberation"
+  }
 }

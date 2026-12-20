@@ -1,6 +1,10 @@
 /** Mirrors the theme's own key: a preference the backend has no reason to know
- * about lives next to the other window state. */
-const STORAGE_KEY = "ircx.typography";
+ * about lives next to the other window state. Holds the reader's choices only,
+ * under a new key for the reason presentation.ts gives for its own. */
+const STORAGE_KEY = "ircx.typography.choices";
+
+/** Where the whole `Typography` was kept before the choices were. */
+const LEGACY_STORAGE_KEY = "ircx.typography";
 
 export interface Face {
   id: string;
@@ -21,7 +25,7 @@ export interface Face {
  * nothing arbitrary reaches `setProperty`.
  *
  * `mono` is the terminal look — prose set in the same face as the identifiers —
- * which is what the classic preset wants. It resolves to whichever mono face is
+ * which is what the classic and terminal themes name. It resolves to whichever mono face is
  * in force rather than naming one, so the two settings cannot disagree.
  */
 export const PROSE_FACES: readonly Face[] = [
@@ -79,37 +83,108 @@ export function fontTokens(typography: Typography): Record<string, string> {
   return { "--font-ui": prose, "--font-mono": mono };
 }
 
-/** Field by field, from anything at all — localStorage is a text file the user
- * can edit. An unrecognised face falls back on its own rather than taking the
- * other two down with it. */
-export function sanitiseTypography(raw: unknown): Typography {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return DEFAULT_TYPOGRAPHY;
+/**
+ * The fields the reader has set, and only those: the same shape and the same
+ * reason as `PresentationChoices`. A theme may name faces beneath them
+ * (docs/design/themes.md); a face the reader chose still wins.
+ */
+export type TypographyChoices = Partial<Typography>;
+
+/** What a theme's `faces` may say. Never the window scale, which is an
+ * accessibility setting somebody chose for their eyes. */
+export type ThemeFaces = Partial<Pick<Typography, "prose" | "mono">>;
+
+const knownProse = (value: unknown): value is string =>
+  PROSE_FACES.some((face) => face.id === value);
+const knownMono = (value: unknown): value is string => MONO_FACES.some((face) => face.id === value);
+const knownZoom = (value: unknown): value is number => ZOOM_LEVELS.includes(value as number);
+
+/** The choices worth keeping, from anything at all — localStorage is a text
+ * file the user can edit. An unrecognised value is dropped on its own rather
+ * than taking the other two down with it, and falls through to the default
+ * instead of being recorded as a choice. */
+export function sanitiseTypographyChoices(raw: unknown): TypographyChoices {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
   const held = raw as Record<string, unknown>;
-  return {
-    prose: PROSE_FACES.some((face) => face.id === held.prose)
-      ? (held.prose as string)
-      : DEFAULT_TYPOGRAPHY.prose,
-    mono: MONO_FACES.some((face) => face.id === held.mono)
-      ? (held.mono as string)
-      : DEFAULT_TYPOGRAPHY.mono,
-    zoom: ZOOM_LEVELS.includes(held.zoom as number)
-      ? (held.zoom as number)
-      : DEFAULT_TYPOGRAPHY.zoom,
-  };
+  const kept: TypographyChoices = {};
+  if (knownProse(held.prose)) kept.prose = held.prose;
+  if (knownMono(held.mono)) kept.mono = held.mono;
+  if (knownZoom(held.zoom)) kept.zoom = held.zoom;
+  return kept;
 }
 
-export function storedTypography(): Typography {
+/** A whole setting from anything at all: the valid fields, and the default for
+ * every other. */
+export function sanitiseTypography(raw: unknown): Typography {
+  return { ...DEFAULT_TYPOGRAPHY, ...sanitiseTypographyChoices(raw) };
+}
+
+/** Choices recovered from a whole `Typography` written before the choices
+ * were kept apart: the fields that differ from the default. See
+ * `choicesFromWhole` in presentation.ts for what this can and cannot recover. */
+export function typographyChoicesFromWhole(whole: Typography): TypographyChoices {
+  const kept: TypographyChoices = {};
+  if (whole.prose !== DEFAULT_TYPOGRAPHY.prose) kept.prose = whole.prose;
+  if (whole.mono !== DEFAULT_TYPOGRAPHY.mono) kept.mono = whole.mono;
+  if (whole.zoom !== DEFAULT_TYPOGRAPHY.zoom) kept.zoom = whole.zoom;
+  return kept;
+}
+
+/** The faces and scale in force: the reader's choices over the theme's faces,
+ * over the app's. */
+export function resolveTypography(choices: TypographyChoices, faces: ThemeFaces = {}): Typography {
+  return { ...DEFAULT_TYPOGRAPHY, ...faces, ...choices };
+}
+
+/** A theme's `faces`, with a problem named for each field that is wrong. */
+export function parseThemeFaces(raw: unknown): { faces: ThemeFaces; problems: string[] } {
+  if (raw === undefined) return { faces: {}, problems: [] };
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return {
+      faces: {},
+      problems: ['theme.json has a "faces" that is not an object. Leave it out, or give it { "prose": "georgia" }.'],
+    };
+  }
+  const faces: ThemeFaces = {};
+  const problems: string[] = [];
+  const offered = (list: readonly Face[]) => list.map((face) => `"${face.id}"`).join(", ");
+  for (const [field, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (field === "prose") {
+      if (knownProse(value)) faces.prose = value;
+      else problems.push(`theme.json has "faces.prose": ${JSON.stringify(value)}. It must be one of ${offered(PROSE_FACES)}.`);
+    } else if (field === "mono") {
+      if (knownMono(value)) faces.mono = value;
+      else problems.push(`theme.json has "faces.mono": ${JSON.stringify(value)}. It must be one of ${offered(MONO_FACES)}.`);
+    } else if (field === "zoom") {
+      problems.push('theme.json sets "faces.zoom". The window scale is the reader\'s to choose. Leave it out.');
+    } else {
+      problems.push(`theme.json has "faces.${field}", which is not a face. Only "prose" and "mono" are.`);
+    }
+  }
+  return { faces, problems };
+}
+
+/** The reader's choices as the last session left them, converting the old
+ * whole record the first time it is met. */
+export function storedTypographyChoices(): TypographyChoices {
   try {
     const held = localStorage.getItem(STORAGE_KEY);
-    return held === null ? DEFAULT_TYPOGRAPHY : sanitiseTypography(JSON.parse(held));
+    if (held !== null) return sanitiseTypographyChoices(JSON.parse(held));
+
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy === null) return {};
+    const choices = typographyChoicesFromWhole(sanitiseTypography(JSON.parse(legacy)));
+    storeTypographyChoices(choices);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    return choices;
   } catch {
-    return DEFAULT_TYPOGRAPHY;
+    return {};
   }
 }
 
-export function storeTypography(next: Typography): void {
+export function storeTypographyChoices(choices: TypographyChoices): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(choices));
   } catch {
     /* A window that cannot remember the face still renders in it. */
   }

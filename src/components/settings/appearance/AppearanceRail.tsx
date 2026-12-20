@@ -14,11 +14,11 @@ import {
   DENSITIES,
   MESSAGE_SIZES,
   MONO_FACES,
-  PRESETS,
   PROSE_FACES,
   TIMELINE_ALIGNS,
   TIMELINE_MEASURES,
   ZOOM_LEVELS,
+  themeableChoices,
   type ClockFormat,
   type ClockSide,
   type ClockEmphasis,
@@ -35,15 +35,17 @@ import {
   selectDensity,
   selectOverrides,
   selectPresentation,
-  selectPreset,
+  adoptThemeLook,
   selectSidebarCompact,
   selectTypography,
 } from "@/lib/theme/session";
+import { useAppStore } from "@/store";
 import { ACCENTS, accentTokens, type Accent } from "./accents";
 
 /**
- * The controls beside the preview, split by what they change. A preset remains
- * an action rather than a selected mode after it moves into the Style tab.
+ * The controls beside the preview, split by what they change. A theme carries
+ * its own layout and faces now, so the Style tab says whether the reader's own
+ * settings are covering them, and offers the way back.
  */
 export function AppearanceRail({
   theme,
@@ -82,7 +84,7 @@ export function AppearanceRail({
         {tab === "style" && (
           <>
             {themesPanel}
-            <PresetList />
+            <ThemeLook theme={theme} />
             <AccentRow
               theme={theme}
               themeId={themeId}
@@ -269,28 +271,38 @@ function RailTab({
   );
 }
 
-function PresetList() {
+/**
+ * Whether the theme's look is the one on screen. The count is of the reader's
+ * settings a theme could have supplied — a choice that happens to match the
+ * theme still counts, being a choice that will outlast it.
+ */
+function ThemeLook({ theme }: { theme: Theme | null }) {
+  const layout = useAppStore((s) => Object.keys(themeableChoices(s.presentationChoices)).length);
+  const faces = useAppStore(
+    (s) => Number(s.typographyChoices.prose !== undefined) + Number(s.typographyChoices.mono !== undefined),
+  );
+  const name = theme?.manifest.name ?? "this theme";
+  const covering = layout + faces;
+
   return (
-    <Group title="Start from">
-      <ul className="flex flex-col gap-1">
-        {PRESETS.map((preset) => (
-          <li key={preset.id}>
-            <button
-              type="button"
-              aria-label={`Start from ${preset.name}`}
-              onClick={() => selectPreset(preset)}
-              className="flex w-full flex-col items-start gap-0.5 rounded-[var(--radius-sm)] px-2 py-1.5 text-left hover:bg-[var(--surface-hover)]"
-            >
-              <span className="text-[13px] text-[var(--text-primary)]">{preset.name}</span>
-              <span className="text-[11px] text-[var(--text-muted)]">{preset.detail}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <Note>
-        A preset sets the theme, the timeline and the faces together. Each stays yours to change
-        afterwards.
-      </Note>
+    <Group title="Theme look">
+      {covering === 0 ? (
+        <Note>The timeline layout and faces follow {name}.</Note>
+      ) : (
+        <>
+          <button
+            type="button"
+            onClick={adoptThemeLook}
+            className="self-start rounded-[var(--radius-sm)] border border-[var(--border-default)] px-2 py-1.5 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
+          >
+            Use {name}'s layout and faces
+          </button>
+          <Note>
+            {covering === 1 ? "One of your settings covers" : `${covering} of your settings cover`} the
+            theme's own. Text size, nick colours, mIRC formatting and scale stay yours either way.
+          </Note>
+        </>
+      )}
     </Group>
   );
 }
@@ -420,8 +432,7 @@ function StepButton({
 
 /** One of a few named choices, each with a line saying who it is for. A
  * radiogroup because that is what it is: the options are exclusive and the
- * chosen one is a state the window is in — which is exactly what is not true
- * of the presets at the foot of the rail. */
+ * chosen one is a state the window is in. */
 function ChoiceList<T extends string>({
   label,
   value,

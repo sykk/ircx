@@ -2,5 +2,16 @@
   "name": "Classic IRC",
   "author": "ircx",
   "version": "1.0.0",
-  "appearance": "dark"
+  "appearance": "dark",
+  "timeline": {
+    "spine": false,
+    "clock": "24h-seconds",
+    "clockSide": "left",
+    "nickBrackets": true,
+    "align": "rail"
+  },
+  "faces": {
+    "prose": "mono",
+    "mono": "courier"
+  }
 }

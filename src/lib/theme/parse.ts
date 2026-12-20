@@ -1,4 +1,5 @@
 import { parseThemeTimeline } from "./presentation";
+import { parseThemeFaces } from "./typography";
 import type { Appearance, ThemeKind, ThemeManifest } from "./types";
 
 const COMMENT = /\/\*[\s\S]*?\*\//g;
@@ -146,6 +147,9 @@ export function parseManifest(json: string): {
   const timeline = parseThemeTimeline(fields.timeline);
   problems.push(...timeline.problems);
 
+  const faces = parseThemeFaces(fields.faces);
+  problems.push(...faces.problems);
+
   if (problems.length > 0) return { manifest: null, problems };
 
   return {
@@ -156,6 +160,7 @@ export function parseManifest(json: string): {
       appearance: appearance as Appearance,
       kind,
       timeline: timeline.timeline,
+      faces: faces.faces,
     },
     problems: [],
   };

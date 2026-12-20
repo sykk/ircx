@@ -216,6 +216,24 @@ export const READER_ONLY_FIELDS = ["messageSize", "nickColors", "ircFormatting"]
 
 type ReaderOnlyField = (typeof READER_ONLY_FIELDS)[number];
 
+/** The reader's choices a theme could have supplied instead: everything but
+ * the reader-only fields. What "use the theme's look" clears. */
+export function themeableChoices(choices: PresentationChoices): ThemeTimeline {
+  const kept: Record<string, unknown> = { ...choices };
+  for (const field of READER_ONLY_FIELDS) delete kept[field];
+  return kept as ThemeTimeline;
+}
+
+/** The reader's choices no theme can supply, which "use the theme's look"
+ * keeps. */
+export function readerOnlyChoices(choices: PresentationChoices): PresentationChoices {
+  const kept: Record<string, unknown> = {};
+  for (const field of READER_ONLY_FIELDS) {
+    if (Object.hasOwn(choices, field)) kept[field] = choices[field];
+  }
+  return kept as PresentationChoices;
+}
+
 /** What a theme's `timeline` may say: a default for any field but the
  * reader's own, beneath whatever the reader chose. */
 export type ThemeTimeline = Partial<Omit<Presentation, ReaderOnlyField>>;

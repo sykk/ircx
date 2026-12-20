@@ -33,7 +33,9 @@ pub mod sandbox;
 pub mod settings;
 
 pub use library::{Installed, Library, LibraryError, Offered};
-pub use manifest::{ActionSpec, CommandSpec, Grants, Manifest, ManifestError, Permission};
+pub use manifest::{
+    ActionIcon, ActionSpec, CommandSpec, Grants, Manifest, ManifestError, Permission,
+};
 pub use net::{FetchRequest, Fetched, Fetcher};
 pub use runtime::{Annotator, Notifier, PluginAction, PluginRuntime, Route};
 pub use sandbox::{Compiled, Sandbox};

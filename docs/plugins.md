@@ -285,8 +285,16 @@ draws them; the plugin draws nothing:
 ```json
 "permissions": ["add-actions", "read-picked-files", "network-requests"],
 "hosts": ["uploads.example.com"],
-"actions": [{ "id": "upload", "label": "Upload", "picks-files": true }]
+"actions": [{ "id": "upload", "label": "Upload", "picks-files": true, "icon": "upload" }]
 ```
+
+**An icon is named, never supplied.** `icon` is optional, and is one of
+`paperclip`, `upload`, `image`, `link`, `code`, `smile` and `clock`. ircx draws
+each one in its own stroke, and any other name is refused at install. With
+one, the button is the glyph and its label becomes the tooltip; without one,
+the button is the label. A plugin cannot hand over an image of its own: one
+could draw a padlock or ircx's own controls beside the composer, and an SVG is
+a document rather than a picture. A new glyph is a change to ircx.
 
 At most eight actions. An action that picks files needs `read-picked-files`,
 and asking for it without one is refused at install, as a secret field without

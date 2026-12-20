@@ -43,6 +43,7 @@ export type { WatchedPerson } from "./generated/WatchedPerson";
 export type { PluginPermission } from "./generated/PluginPermission";
 export type { PluginPermissionInfo } from "./generated/PluginPermissionInfo";
 export type { PluginSetting } from "./generated/PluginSetting";
+export type { PluginActionIcon } from "./generated/PluginActionIcon";
 export type { PluginSettingKind } from "./generated/PluginSettingKind";
 export type { PluginSettingOption } from "./generated/PluginSettingOption";
 export type { Query } from "./generated/Query";

@@ -22,10 +22,13 @@ It includes:
   desktop notifications
 - a local SQLite archive with full-text search, drafts, retention, export,
   deletion, mute, and ignore controls
-- themes, uploads (to S3-compatible storage or a form host, by a plugin that ships
-  with ircx), and permissioned WebAssembly plugins for commands,
-  annotations, and notification rules
-- DCC file transfers, sending and receiving, with resume and passive offers
+- themes, and permissioned WebAssembly plugins: commands, annotations,
+  notification rules, composer buttons, and settings the host draws, with
+  secrets kept in the OS keyring
+- uploads to S3-compatible storage, a PUT or POST endpoint, or a form host,
+  by Uploads, a plugin that ships with ircx and can be removed like any other
+- DCC file transfers, sending and receiving, with resume and passive offers;
+  a build without the default `dcc` feature leaves them out
 
 This milestone does not include:
 
@@ -113,14 +116,22 @@ credentials are configured.
 
 ```
 crates/ircx-proto    IRC line parsing
-crates/ircx-net      TLS transport and reconnect
-crates/ircx-core     capabilities, SASL, session state
-crates/ircx-plugin   plugin manifests and the WebAssembly sandbox
-crates/ircx-store    SQLite archive and credentials
+crates/ircx-net      TLS transport, reconnect, DCC, and plugin HTTP requests
+crates/ircx-core     capabilities, SASL, session state, command dispatch
+crates/ircx-plugin   plugin manifests, grants, settings, and the WebAssembly host
+crates/ircx-store    SQLite archive, search, drafts, and credentials
 crates/ircx-ipc      types shared with the frontend
-src-tauri/           Tauri commands and app wiring
+src-tauri/           Tauri commands and app wiring; builds and embeds Uploads
 src/                 React UI
+plugins/uploads/     Uploads, the plugin ircx ships with
+examples/            example plugins and themes
+docs/                plugin model, design notes, measurements, manual checks
+scripts/             running and driving the app, fetching the tests
 ```
+
+Integration and UI tests live in [sykk/ircx-tests](https://github.com/sykk/ircx-tests);
+`scripts/checkout-tests.sh` clones it beside this checkout and links the two.
+Inline `#[cfg(test)]` modules stay here.
 
 Architecture notes and contribution rules: [AGENTS.md](AGENTS.md).
 Product direction and scope: [ircclient.md](ircclient.md).

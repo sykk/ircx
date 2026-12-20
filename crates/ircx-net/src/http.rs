@@ -17,6 +17,8 @@ use tokio_rustls::TlsConnector;
 
 use crate::tls;
 
+pub mod request;
+
 /// The status line and headers are read before anything about the reply has
 /// been agreed to, so this is the one buffer a server grows unilaterally.
 const MAX_HEAD_BYTES: usize = 16 * 1024;
@@ -122,6 +124,9 @@ pub enum HttpError {
 
     #[error("{url} is larger than the {} MiB ircx will hold in memory for a preview", .max / (1024 * 1024))]
     TooLarge { url: String, max: usize },
+
+    #[error("the request to {url} was not sent: {why}")]
+    Refused { url: String, why: String },
 }
 
 /// How a file reaches the provider the user configured.
@@ -733,7 +738,6 @@ impl Target {
 /// not a defence against an attacker so much as against a paste: a token with a
 /// stray newline in it would otherwise write a second request into the first,
 /// and the failure would look like the provider rejecting a good token.
-#[cfg(feature = "uploads")]
 fn single_line(value: &str) -> String {
     value.replace(['\r', '\n'], "")
 }

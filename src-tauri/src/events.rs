@@ -72,6 +72,7 @@ enum Lane {
     Members(NetworkId, TargetName),
     Network(NetworkId),
     Transfer(NetworkId, String),
+    PluginRequest(NetworkId, String),
 }
 
 #[derive(Default)]
@@ -153,6 +154,11 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
         IrcxEvent::TransferUpdated { transfer } => Some(Lane::Transfer(
             transfer.network.clone(),
             transfer.id.clone(),
+        )),
+        // The same, for a plugin's upload: each update is the whole of it.
+        IrcxEvent::PluginRequestUpdated { network, request } => Some(Lane::PluginRequest(
+            network.clone(),
+            request.id.clone(),
         )),
         IrcxEvent::NetworkUpdated { network } => Some(Lane::Network(network.id.clone())),
         IrcxEvent::NetworkRemoved { network }

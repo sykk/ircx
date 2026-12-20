@@ -15,6 +15,7 @@ import {
   SERVER_TARGET,
   type BuildFeatures,
   type ChatMessage,
+  type ComposerAction,
   type InstalledPlugin,
   type IrcxEvent,
   type Member,
@@ -182,6 +183,7 @@ export interface AppActions {
    * read back to keep the list right. */
   upsertPlugin: (plugin: InstalledPlugin) => void;
   dropPlugin: (plugin: string) => void;
+  setPluginActions: (actions: ComposerAction[]) => void;
   toggleNetworkCollapsed: (network: string) => void;
   setSidebarWidth: (px: number) => void;
   setSidebarCompact: (compact: boolean) => void;
@@ -247,6 +249,8 @@ const initialState: AppState = {
   hushedNicks: [],
   plugins: [],
   pluginsUnavailable: null,
+  pluginActions: [],
+  pluginRequests: {},
   collapsedNetworks: {},
   sidebarWidth: 240,
   sidebarCompact: false,
@@ -810,6 +814,7 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
     }),
   dropPlugin: (plugin) =>
     set((s) => ({ plugins: s.plugins.filter((held) => held.id !== plugin) })),
+  setPluginActions: (pluginActions) => set({ pluginActions }),
 
   toggleNetworkCollapsed: (network) =>
     set((s) => ({
@@ -1483,6 +1488,21 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       return {
         transfers: { ...s.transfers, [event.transfer.id]: event.transfer },
       };
+
+    case "pluginRequestUpdated": {
+      const key = `${event.network}\u0000${event.request.id}`;
+      if (event.request.done) {
+        if (!(key in s.pluginRequests)) return {};
+        const { [key]: _finished, ...rest } = s.pluginRequests;
+        return { pluginRequests: rest };
+      }
+      return {
+        pluginRequests: {
+          ...s.pluginRequests,
+          [key]: { ...event.request, network: event.network },
+        },
+      };
+    }
 
     case "readMarkerUpdated": {
       const key = targetKey(event.network, event.target);

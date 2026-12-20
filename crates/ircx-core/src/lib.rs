@@ -40,8 +40,8 @@ pub use casemap::CaseMapping;
 pub use client::version_reply;
 pub use isupport::ISupport;
 pub use plugins::{
-    chosen_grants, describe_permissions, describe_plugin, network_for_plugins, run_plugin, spoken,
-    PluginCall,
+    chosen_grants, describe_action, describe_permissions, describe_plugin, network_for_plugins,
+    press_action, run_plugin, spoken, PluginCall,
 };
 pub use session::{
     Action, PageBack, Restored, SaslCredentials, SessionConfig, SessionState, SERVER_TARGET,
@@ -55,6 +55,6 @@ pub use transfers::{TransferEndpoint, TransferJob};
 /// The plugin system, re-exported so the application installs and grants
 /// through the same types the session enforces against.
 pub use ircx_plugin::{
-    CommandSpec, Grants, Installed, LibraryError, Limits as PluginLimits, Manifest, Permission,
-    PluginFailure, PluginRuntime, SecretStore, Secrets,
+    ActionSpec, CommandSpec, Grants, Installed, LibraryError, Limits as PluginLimits, Manifest,
+    Permission, PluginFailure, PluginRuntime, SecretStore, Secrets,
 };

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use ircx_core::SessionCommand;
 use ircx_ipc::{
     AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, ChatMessage,
-    CommandOutcome, FileToUpload, HistoryRequest, IgnoredPerson, InstalledPlugin, Member,
-    MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
+    CommandOutcome, ComposerAction, FileToUpload, HistoryRequest, IgnoredPerson, InstalledPlugin,
+    Member, MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
     PluginPermissionInfo, Query, SaslConfig, SaslMechanism, SearchHit, SearchRequest, TargetName,
     ThemeSource, Transfer, TransferSettings, TraySettings, UploadProvider, UploadedFile,
     WatchedPerson,

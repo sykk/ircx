@@ -31,6 +31,7 @@ use crate::session::{Action, PageBack, Restored, SessionConfig, SessionState};
 use crate::transfers::{TransferEndpoint, TransferJob};
 
 mod context;
+mod requests;
 mod strikes;
 #[cfg(feature = "dcc")]
 mod transfer;
@@ -171,6 +172,25 @@ pub enum SessionCommand {
     /// replaced, so the strikes against it no longer describe anything.
     PluginChanged {
         plugin: String,
+    },
+    /// The user pressed one of a plugin's buttons in `target`. `files` are
+    /// what they picked or dropped for it, which the plugin is handed by
+    /// handle, never by path.
+    PressAction {
+        target: TargetName,
+        plugin: String,
+        action: String,
+        files: Vec<PathBuf>,
+        reply: oneshot::Sender<CommandOutcome>,
+    },
+    /// A request a plugin started has finished, from the task that sent it.
+    PluginRequestDone {
+        id: u64,
+        result: Result<ircx_plugin::PluginResponse, String>,
+    },
+    /// The user pressed Cancel on a plugin's request.
+    CancelPluginRequest {
+        id: u64,
     },
     /// The reader changed the words that raise a conversation beside their
     /// nick. Carried rather than re-read, because every session would otherwise
@@ -437,6 +457,7 @@ async fn run(
         page_backs: Mutex::default(),
         #[cfg(feature = "dcc")]
         transfers: Mutex::default(),
+        requests: Mutex::default(),
     };
 
     drive(
@@ -456,6 +477,9 @@ async fn run(
     for (_, running) in context.running_transfers().drain() {
         running.task.abort();
     }
+    // For the same reason: a plugin's upload belongs to the conversation it
+    // was pressed in, which has just closed.
+    context.abandon_requests();
     // Every way out — a restore that could not be delivered, a connect that
     // was refused, the inbox closing — ends with the session's writes on
     // disk, not only the orderly stop.
@@ -859,6 +883,23 @@ async fn apply(
             strike_cleared(&context.strikes, Hook::Notify, &plugin);
             Vec::new()
         }
+        SessionCommand::PressAction {
+            target,
+            plugin,
+            action,
+            files,
+            reply,
+        } => {
+            let (outcome, actions) = context
+                .press_action(session, &target, &plugin, &action, files)
+                .await;
+            let _ = reply.send(outcome);
+            actions
+        }
+        SessionCommand::PluginRequestDone { id, result } => {
+            context.request_finished(session, id, result).await
+        }
+        SessionCommand::CancelPluginRequest { id } => context.cancel_request(session, id).await,
         SessionCommand::IdleChanged { idle } => session.on_idle(idle),
         SessionCommand::HighlightWordsChanged { words } => {
             session.set_highlight_words(words);
@@ -909,6 +950,8 @@ struct Context {
     /// socket and a `JoinHandle`, and `SessionState` holds neither.
     #[cfg(feature = "dcc")]
     transfers: Mutex<HashMap<String, RunningTransfer>>,
+    /// Plugin requests with a task behind them, by id. See `requests`.
+    requests: Mutex<HashMap<u64, requests::RunningRequest>>,
 }
 
 #[cfg(feature = "dcc")]
@@ -1142,6 +1185,7 @@ mod tests {
             page_backs: Mutex::default(),
             #[cfg(feature = "dcc")]
             transfers: Mutex::default(),
+            requests: Mutex::default(),
         }
     }
 

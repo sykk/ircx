@@ -11,8 +11,8 @@ use ircx_core::{
 #[cfg(feature = "dcc")]
 use ircx_ipc::Transfer;
 use ircx_ipc::{
-    AppSnapshot, ConnectionStatus, InstalledPlugin, IrcxEvent, Network, NetworkConfig, NetworkId,
-    PluginGrants, SaslStatus, Severity, TargetName,
+    AppSnapshot, ComposerAction, ConnectionStatus, InstalledPlugin, IrcxEvent, Network,
+    NetworkConfig, NetworkId, PluginGrants, SaslStatus, Severity, TargetName,
 };
 use ircx_store::{OpenTarget, Store, StoreError};
 use tokio::sync::{mpsc, oneshot};
@@ -340,6 +340,7 @@ mod tests {
             }],
             requests: Grants::command_only(),
             settings: Vec::new(),
+            actions: Vec::new(),
         };
         let directory = root.join(format!("{id}-source"));
         std::fs::create_dir_all(&directory).expect("write a plugin");

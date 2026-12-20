@@ -37,6 +37,17 @@ impl App {
             .collect())
     }
 
+    /// The buttons the composer draws, from every plugin granted
+    /// `add-actions`. Drawing them starts no plugin.
+    pub fn plugin_actions(&self) -> Result<Vec<ComposerAction>, String> {
+        Ok(self
+            .plugin_runtime()?
+            .actions()
+            .iter()
+            .map(ircx_core::describe_action)
+            .collect())
+    }
+
     /// Copies a plugin folder into the library. It arrives granted nothing;
     /// what the user allows is a separate decision and a separate call.
     pub async fn install_plugin(&self, source: &Path) -> Result<InstalledPlugin, String> {

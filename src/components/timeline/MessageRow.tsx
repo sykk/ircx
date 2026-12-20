@@ -5,6 +5,7 @@ import { nickColor } from "@/lib/nickColor";
 import { serverMsgid, useAppStore } from "@/store";
 import { isHighlight, type HighlightRule } from "@/store/selectors";
 import { AttachmentLine } from "./AttachmentLine";
+import { ClassicLinks, ClassicPreviews } from "./ClassicLinks";
 import { Clock } from "./Clock";
 import { bodyText } from "./groups";
 import { IrcText, Markdown } from "./Markdown";
@@ -44,7 +45,7 @@ interface MessageRowProps {
   /** A classic theme's line, given the body to put where its format says
    * `{text}`. Replaces the sender prefix and the nick an action or notice
    * writes for itself: the format states both. */
-  classicLine?: (body: ReactNode) => ReactNode;
+  classicLine?: (body: ReactNode, below: ReactNode) => ReactNode;
 }
 
 export function MessageRow({
@@ -142,9 +143,12 @@ export function MessageRow({
             style={{ lineHeight: "var(--timeline-body-leading)" }}
           >
             {classicLine ? (
-              classicLine(
-                <Body message={message} highlight={loud ? highlight : null} nickColors={nickColors} bare />,
-              )
+              <ClassicLinks attachments={message.attachments}>
+                {classicLine(
+                  <Body message={message} highlight={loud ? highlight : null} nickColors={nickColors} bare />,
+                  message.attachments.length > 0 ? <ClassicPreviews /> : undefined,
+                )}
+              </ClassicLinks>
             ) : (
               <>
                 <SenderPrefix message={message} forced={prefixSender} nickColors={nickColors} />
@@ -153,9 +157,12 @@ export function MessageRow({
             )}
           </div>
 
-          {message.attachments.map((attachment) => (
-            <AttachmentLine key={attachment.url} attachment={attachment} />
-          ))}
+          {/* A classic line carries its links in its text and its previews
+              under it, so it has no cards. */}
+          {!classicLine &&
+            message.attachments.map((attachment) => (
+              <AttachmentLine key={attachment.url} attachment={attachment} />
+            ))}
 
           <Reactions
             reactions={message.reactions ?? []}

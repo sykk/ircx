@@ -22,7 +22,7 @@ It includes:
   desktop notifications
 - a local SQLite archive with full-text search, drafts, retention, export,
   deletion, mute, and ignore controls
-- themes, S3-compatible uploads, and permissioned QuickJS plugins for commands,
+- themes, S3-compatible uploads, and permissioned WebAssembly plugins for commands,
   annotations, and notification rules
 - DCC file transfers, sending and receiving, with resume and passive offers
 
@@ -107,7 +107,7 @@ credentials are configured.
 crates/ircx-proto    IRC line parsing
 crates/ircx-net      TLS transport and reconnect
 crates/ircx-core     capabilities, SASL, session state
-crates/ircx-plugin   plugin manifests and the QuickJS sandbox
+crates/ircx-plugin   plugin manifests and the WebAssembly sandbox
 crates/ircx-store    SQLite archive and credentials
 crates/ircx-ipc      types shared with the frontend
 src-tauri/           Tauri commands and app wiring

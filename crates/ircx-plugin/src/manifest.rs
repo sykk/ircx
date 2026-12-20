@@ -184,7 +184,9 @@ pub struct Manifest {
     pub version: String,
     #[serde(default)]
     pub description: String,
-    /// The JavaScript file, relative to the plugin's own directory.
+    /// The WebAssembly component, relative to the plugin's own directory. A
+    /// `.js` entry is a plugin from before the move to WebAssembly: it still
+    /// reads, so it can be listed and removed, and never runs.
     pub entry: String,
     #[serde(default)]
     pub commands: Vec<CommandSpec>,
@@ -210,6 +212,12 @@ impl Manifest {
         let manifest: Self = serde_json::from_slice(source).map_err(ManifestError::Malformed)?;
         manifest.check()?;
         Ok(manifest)
+    }
+
+    /// Whether this is a JavaScript plugin from an earlier ircx. It is kept,
+    /// with its grants and data, until the user removes or replaces it.
+    pub fn needs_update(&self) -> bool {
+        self.entry.ends_with(".js")
     }
 
     fn check(&self) -> Result<(), ManifestError> {
@@ -306,7 +314,7 @@ fn check_name(what: &'static str, value: &str) -> Result<(), ManifestError> {
 /// The entry has to name a file inside the plugin's own directory. A path with
 /// a separator or a `..` in it is an attempt to read something else.
 fn check_entry(entry: &str) -> Result<(), ManifestError> {
-    let shaped = entry.ends_with(".js")
+    let shaped = (entry.ends_with(".wasm") || entry.ends_with(".js"))
         && entry.len() <= MAX_NAME
         && !entry.contains(['/', '\\'])
         && entry != ".."
@@ -338,7 +346,7 @@ mod tests {
     fn asking(hosts: &str) -> Result<Manifest, ManifestError> {
         Manifest::parse(
             format!(
-                r#"{{"id":"probe","name":"Probe","version":"1.0.0","entry":"main.js",
+                r#"{{"id":"probe","name":"Probe","version":"1.0.0","entry":"main.wasm",
                     "description":"a probe","permissions":["network-requests"],
                     "hosts":{hosts}}}"#
             )
@@ -377,7 +385,7 @@ mod tests {
     #[test]
     fn a_wildcard_channel_is_still_how_you_say_anywhere() {
         let manifest = Manifest::parse(
-            br#"{"id":"probe","name":"Probe","version":"1.0.0","entry":"main.js",
+            br#"{"id":"probe","name":"Probe","version":"1.0.0","entry":"main.wasm",
                 "description":"a probe","permissions":["access-channels"],
                 "channels":["*"]}"#,
         )

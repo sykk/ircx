@@ -16,4 +16,10 @@ requests: PluginGrants,
  * What the user allowed, which may be less. Empty until they say
  * otherwise: installing a plugin grants it nothing.
  */
-grants: PluginGrants, };
+grants: PluginGrants, 
+/**
+ * A JavaScript plugin from an earlier ircx. It is kept, with its grants
+ * and data, and never runs until it is replaced by one built for
+ * WebAssembly.
+ */
+needsUpdate: boolean, };

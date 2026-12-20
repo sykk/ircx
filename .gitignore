@@ -17,3 +17,6 @@ __pycache__/
 # Claude Code writes this as you approve things, and it is personal to the
 # machine rather than to the project.
 .claude/settings.local.json
+
+# An example plugin's built component: built from its source, never committed.
+examples/plugins/*/plugin.wasm

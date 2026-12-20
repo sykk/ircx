@@ -42,7 +42,7 @@ Dependencies point one direction. A layer may use the one below it, never above.
 src/                 React UI
 src-tauri/           Tauri commands, event pump, app wiring
 crates/ircx-core     caps, SASL, session state, command dispatch
-crates/ircx-plugin   plugin manifest, permission grants, QuickJS sandbox
+crates/ircx-plugin   plugin manifest, permission grants, WebAssembly sandbox
 crates/ircx-store    SQLite archive, FTS5, drafts, config, keyring
 crates/ircx-net      TLS transport, line framing, reconnect, the preview fetch
 crates/ircx-proto    line parsing and serialisation

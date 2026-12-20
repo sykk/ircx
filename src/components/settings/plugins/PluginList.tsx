@@ -45,7 +45,7 @@ export function PluginList({
       ) : plugins.length === 0 ? (
         <p className="text-[12px] text-[var(--text-muted)]">
           Nothing installed. A plugin is a folder holding a plugin.json and the
-          script it names.
+          WebAssembly file it names.
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-[var(--border-subtle)]">
@@ -71,15 +71,23 @@ export function PluginList({
                   </p>
                 ))}
 
-                <p
-                  className={
-                    plugin.grants.permissions.length === 0
-                      ? "text-[11px] text-[var(--warning)]"
-                      : "text-[11px] text-[var(--text-muted)]"
-                  }
-                >
-                  {grantLine(plugin)}
-                </p>
+                {plugin.needsUpdate ? (
+                  <p className="text-[11px] text-[var(--warning)]">
+                    Needs an update. It was written for an earlier ircx and
+                    won&apos;t run until you install a version built for this
+                    one. Its permissions and data are kept until then.
+                  </p>
+                ) : (
+                  <p
+                    className={
+                      plugin.grants.permissions.length === 0
+                        ? "text-[11px] text-[var(--warning)]"
+                        : "text-[11px] text-[var(--text-muted)]"
+                    }
+                  >
+                    {grantLine(plugin)}
+                  </p>
+                )}
               </div>
 
               <div className="flex shrink-0 items-center gap-2">
@@ -107,13 +115,16 @@ export function PluginList({
                   </>
                 ) : (
                   <>
-                    <SecondaryButton
-                      label={`Permissions for ${plugin.name}`}
-                      disabled={busy}
-                      onClick={() => onPermissions(plugin.id)}
-                    >
-                      Permissions
-                    </SecondaryButton>
+                    {/* Nothing to allow for a plugin that cannot run. */}
+                    {!plugin.needsUpdate && (
+                      <SecondaryButton
+                        label={`Permissions for ${plugin.name}`}
+                        disabled={busy}
+                        onClick={() => onPermissions(plugin.id)}
+                      >
+                        Permissions
+                      </SecondaryButton>
+                    )}
                     <SecondaryButton
                       label={`Remove ${plugin.name}`}
                       disabled={busy}

@@ -1,6 +1,6 @@
 //! Slash commands that belong to a plugin.
 //!
-//! The session never holds a plugin runtime and never calls into JavaScript.
+//! The session never holds a plugin runtime and never calls into a plugin.
 //! It hands a request over, gets a reply back, and applies it — everything the
 //! plugin is allowed to do to the session is in [`SessionState::apply_plugin`],
 //! which is a short function on purpose.
@@ -243,6 +243,7 @@ pub fn describe_plugin(installed: &Installed) -> InstalledPlugin {
             .collect(),
         requests: listed(&manifest.requests),
         grants: listed(&installed.grants),
+        needs_update: installed.needs_update(),
     }
 }
 

@@ -6,9 +6,9 @@
 //! spends it inside the permission checks rather than owning a client of its
 //! own.
 //!
-//! This is where the spike's "a QuickJS plugin can spin but cannot hang" stops
-//! being a property of the mechanism: the interrupt handler cannot see a thread
-//! waiting on a socket. What holds instead is a budget — the request is given
+//! This is where "a plugin can spin but cannot hang" stops being a property of
+//! the mechanism: the epoch deadline interrupts compiled code, and cannot see
+//! a thread waiting on a socket inside a host function. What holds instead is a budget — the request is given
 //! what is left of the call's deadline and no more — so a call still ends when
 //! the limits said it would, as long as whoever supplies the fetcher honours
 //! the budget. `docs/plugins.md` says what that costs.

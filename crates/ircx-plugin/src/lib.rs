@@ -1,19 +1,23 @@
 //! Sandboxed plugins.
 //!
-//! A plugin is JavaScript with a manifest. It runs in its own QuickJS runtime,
-//! on its own thread, and reaches the client only through the host functions
-//! its grants allow — there is no filesystem, no socket and no clock beyond
-//! what `sandbox.rs` installs. A native subprocess would keep the user's own
-//! filesystem and network access, so withholding a host function would not
-//! enforce those grants.
+//! A plugin is a WebAssembly component with a manifest, built against
+//! `wit/plugin.wit`. It runs in its own instance, on its own thread, and
+//! reaches the client only through the host functions its grants allow —
+//! there is no filesystem, no socket and no environment, because the WASI it
+//! is given is empty. A native subprocess would keep the user's own filesystem
+//! and network access, so withholding a host function would not enforce those
+//! grants.
+//!
+//! A JavaScript plugin from an earlier ircx is kept and listed, and never runs:
+//! [`Installed::needs_update`].
 //!
 //! Custom slash commands, annotators, and notification rules are built. Message
 //! renderers, link and attachment providers, and protocol adapters are outside
 //! this milestone.
 //!
-//! What a broken plugin costs the host is asserted in `tests/failure_modes.rs`
-//! rather than described: it panics, loops, allocates and backtracks, and the
-//! host keeps running each time.
+//! What a broken plugin costs the host is asserted in ircx-tests'
+//! `failure_modes.rs` rather than described: it panics, loops, allocates and
+//! floods, and the host keeps running each time.
 
 use std::fmt;
 use std::time::Duration;
@@ -31,7 +35,7 @@ pub use library::{Installed, Library, LibraryError};
 pub use manifest::{CommandSpec, Grants, Manifest, ManifestError, Permission};
 pub use net::{FetchRequest, Fetched, Fetcher};
 pub use runtime::{Annotator, Notifier, PluginRuntime, Route};
-pub use sandbox::Sandbox;
+pub use sandbox::{Compiled, Sandbox};
 
 /// What the host allows a plugin to cost. Not the plugin's to declare: a
 /// manifest that set its own deadline would be setting how long a misbehaving
@@ -40,7 +44,7 @@ pub use sandbox::Sandbox;
 pub struct Limits {
     /// Wall clock for one call, including anything a host function waits for.
     pub call: Duration,
-    /// Bytes the QuickJS runtime may hold.
+    /// Bytes of linear memory a plugin may grow to.
     pub memory: usize,
     /// How much longer than `call` the host waits before deciding a plugin is
     /// not coming back at all.

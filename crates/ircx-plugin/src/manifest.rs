@@ -15,8 +15,10 @@ use crate::settings::{self, SettingSpec};
 /// Longest a plugin id, command name or channel may be. Ids and commands
 /// become a directory name and a `/word`, so both stay short.
 const MAX_NAME: usize = 48;
+/// More buttons than the composer has room to offer for one plugin.
+const MAX_ACTIONS: usize = 8;
 
-/// The ten grants documented in `docs/plugins.md`. One variant each.
+/// The twelve grants documented in `docs/plugins.md`. One variant each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
@@ -30,10 +32,12 @@ pub enum Permission {
     AnnotateMessages,
     RaiseNotifications,
     UseSecrets,
+    AddActions,
+    ReadPickedFiles,
 }
 
 impl Permission {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::ReadMessages,
         Self::SendMessages,
         Self::AddCommands,
@@ -44,6 +48,8 @@ impl Permission {
         Self::AnnotateMessages,
         Self::RaiseNotifications,
         Self::UseSecrets,
+        Self::AddActions,
+        Self::ReadPickedFiles,
     ];
 
     /// The name in a manifest.
@@ -59,6 +65,8 @@ impl Permission {
             Self::AnnotateMessages => "annotate-messages",
             Self::RaiseNotifications => "raise-notifications",
             Self::UseSecrets => "use-secrets",
+            Self::AddActions => "add-actions",
+            Self::ReadPickedFiles => "read-picked-files",
         }
     }
 
@@ -83,6 +91,10 @@ impl Permission {
             }
             Self::UseSecrets => {
                 "Read the passwords and keys you enter in its settings, which ircx keeps in your keyring"
+            }
+            Self::AddActions => "Add buttons beside where you type",
+            Self::ReadPickedFiles => {
+                "Read the files you pick or drop for it, and no others, and send them where it may fetch from"
             }
         }
     }
@@ -175,6 +187,21 @@ impl Grants {
     }
 }
 
+/// A button the plugin adds beside the composer. Declared, like a command, so
+/// the composer can draw it without starting the plugin, and drawn by the host:
+/// the plugin names it and says whether it wants files, and nothing else.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub struct ActionSpec {
+    /// What `on-action` is told was pressed. Shaped like a command name.
+    pub id: String,
+    pub label: String,
+    /// Whether pressing it first asks the user for files, which the plugin is
+    /// then handed. Needs `read-picked-files`.
+    #[serde(default)]
+    pub picks_files: bool,
+}
+
 /// A slash command the plugin adds. Declared here rather than discovered at
 /// load, so typing `/thing` can find the plugin that owns it without starting
 /// a runtime first.
@@ -210,6 +237,9 @@ pub struct Manifest {
     /// reads with `config-get`.
     #[serde(default)]
     pub settings: Vec<SettingSpec>,
+    /// Buttons the composer draws for it.
+    #[serde(default)]
+    pub actions: Vec<ActionSpec>,
     /// What the plugin asks for. What it gets is the `Grants` beside it in the
     /// library, which the user wrote.
     #[serde(flatten)]
@@ -279,6 +309,39 @@ impl Manifest {
             ));
         }
         settings::check(&self.settings)?;
+        if self.actions.len() > MAX_ACTIONS {
+            return Err(ManifestError::Undeclared("declares more than 8 actions"));
+        }
+        let mut action_ids = BTreeSet::new();
+        for action in &self.actions {
+            check_name("action", &action.id)?;
+            if action.label.trim().is_empty() || action.label.chars().count() > MAX_NAME {
+                return Err(ManifestError::Undeclared(
+                    "declares an action without a short label",
+                ));
+            }
+            if !action_ids.insert(action.id.as_str()) {
+                return Err(ManifestError::Undeclared("declares an action twice"));
+            }
+        }
+        if !self.actions.is_empty() && !self.requests.holds(Permission::AddActions) {
+            return Err(ManifestError::Undeclared(
+                "declares actions without asking for add-actions",
+            ));
+        }
+        // As with secrets: the permission and the thing it opens come
+        // together, or the install dialogue offers something that does nothing.
+        let picks = self.actions.iter().any(|action| action.picks_files);
+        if picks && !self.requests.holds(Permission::ReadPickedFiles) {
+            return Err(ManifestError::Undeclared(
+                "has an action that picks files without asking for read-picked-files",
+            ));
+        }
+        if !picks && self.requests.holds(Permission::ReadPickedFiles) {
+            return Err(ManifestError::Undeclared(
+                "asks for read-picked-files without an action that picks files",
+            ));
+        }
         // A secret field is only worth filling in if the plugin may read it,
         // and the permission is only worth granting if there is a secret to
         // read. Either without the other is a manifest mistake, said at
@@ -421,5 +484,67 @@ mod tests {
         )
         .expect("a wildcard channel is allowed");
         assert!(manifest.requests.reaches("#anywhere"));
+    }
+
+    fn with_actions(permissions: &str, actions: &str) -> Result<Manifest, ManifestError> {
+        Manifest::parse(
+            format!(
+                r#"{{"id":"probe","name":"Probe","version":"1.0.0","entry":"main.wasm",
+                    "description":"a probe","permissions":{permissions},
+                    "actions":{actions}}}"#
+            )
+            .as_bytes(),
+        )
+    }
+
+    #[test]
+    fn an_action_needs_add_actions() {
+        let refused = with_actions("[]", r#"[{"id":"upload","label":"Upload"}]"#)
+            .expect_err("an action without the permission");
+        assert!(refused.to_string().contains("add-actions"), "{refused}");
+        let manifest = with_actions(
+            r#"["add-actions"]"#,
+            r#"[{"id":"upload","label":"Upload"}]"#,
+        )
+        .expect("an action with the permission");
+        assert_eq!(manifest.actions.len(), 1);
+        assert!(!manifest.actions[0].picks_files, "picking files is opt-in");
+    }
+
+    /// Both ways, as a secret field and `use-secrets` are: a permission that
+    /// opens nothing is a line in the install dialogue that means nothing.
+    #[test]
+    fn picking_files_and_reading_them_come_together() {
+        let picks = r#"[{"id":"upload","label":"Upload","picks-files":true}]"#;
+        let refused = with_actions(r#"["add-actions"]"#, picks).expect_err("picks without reading");
+        assert!(
+            refused.to_string().contains("read-picked-files"),
+            "{refused}"
+        );
+        assert!(with_actions(r#"["add-actions","read-picked-files"]"#, picks).is_ok());
+
+        let plain = r#"[{"id":"ping","label":"Ping"}]"#;
+        let refused = with_actions(r#"["add-actions","read-picked-files"]"#, plain)
+            .expect_err("reading with nothing to read");
+        assert!(
+            refused.to_string().contains("without an action"),
+            "{refused}"
+        );
+    }
+
+    #[test]
+    fn actions_are_named_once_and_labelled() {
+        let granted = r#"["add-actions"]"#;
+        assert!(with_actions(
+            granted,
+            r#"[{"id":"a","label":"A"},{"id":"a","label":"B"}]"#
+        )
+        .is_err());
+        assert!(with_actions(granted, r#"[{"id":"a","label":"  "}]"#).is_err());
+        assert!(with_actions(granted, r#"[{"id":"Not a name","label":"A"}]"#).is_err());
+        let nine: Vec<String> = (0..9)
+            .map(|n| format!(r#"{{"id":"a{n}","label":"A"}}"#))
+            .collect();
+        assert!(with_actions(granted, &format!("[{}]", nine.join(","))).is_err());
     }
 }

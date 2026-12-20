@@ -33,9 +33,9 @@ pub mod sandbox;
 pub mod settings;
 
 pub use library::{Installed, Library, LibraryError};
-pub use manifest::{CommandSpec, Grants, Manifest, ManifestError, Permission};
+pub use manifest::{ActionSpec, CommandSpec, Grants, Manifest, ManifestError, Permission};
 pub use net::{FetchRequest, Fetched, Fetcher};
-pub use runtime::{Annotator, Notifier, PluginRuntime, Route};
+pub use runtime::{Annotator, Notifier, PluginAction, PluginRuntime, Route};
 pub use sandbox::{Compiled, Sandbox};
 pub use settings::{
     memory_secrets, no_secrets, SecretStore, Secrets, SelectOption, SettingError, SettingKind,
@@ -166,6 +166,51 @@ pub struct CommandReply {
     /// text safe to display.
     pub content: Option<String>,
     pub sends: Vec<Outgoing>,
+    /// Requests the plugin started, already checked against its grants, for
+    /// the host to run after the call returns. Each one ends in a call to
+    /// [`PluginRuntime::request_done`] with its id.
+    pub requests: Vec<PluginRequest>,
+}
+
+/// An action the user pressed, on its way to the plugin that declared it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionRequest {
+    pub action: String,
+    pub target: String,
+    pub nick: String,
+    /// What the user picked or dropped, for an action that picks files. Paths
+    /// stay on this side: the plugin is handed names, sizes and handles.
+    pub files: Vec<std::path::PathBuf>,
+}
+
+/// A request a plugin started, checked against its grants and with any file
+/// handle turned back into the path the user picked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginRequest {
+    /// Unique for the life of the process, so a finished request cannot be
+    /// mistaken for another plugin's.
+    pub id: u64,
+    /// What the progress line says it is doing, sanitised.
+    pub label: String,
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: PluginBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PluginBody {
+    Empty,
+    Bytes(Vec<u8>),
+    File(std::path::PathBuf),
+}
+
+/// What the server answered to a plugin's request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginResponse {
+    pub status: u16,
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
 }
 
 /// Why a call produced no answer. Every one of these leaves the host running
@@ -225,6 +270,8 @@ fn denied(permission: Permission) -> &'static str {
             "read messages as they arrive and decide which are worth interrupting you for"
         }
         Permission::UseSecrets => "read a password or key from its settings",
+        Permission::AddActions => "add a button beside where you type",
+        Permission::ReadPickedFiles => "read a file you picked for it",
     }
 }
 

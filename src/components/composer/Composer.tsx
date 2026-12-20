@@ -28,6 +28,7 @@ import {
 } from "./commands";
 import { cycleCompletion, startCompletion, type Completion } from "./completion";
 import { useRecall } from "./recall";
+import { PluginActionButtons, PluginRequests } from "./PluginActions";
 
 const MAX_HEIGHT_PX = 180;
 const DRAFT_DEBOUNCE_MS = 400;
@@ -502,6 +503,8 @@ function ComposerFor({
         {queueSaid}
       </div>
 
+      <PluginRequests network={network} target={target} />
+
       {hasIrcFormatting(value) && <FormattingPreview text={value} />}
 
       {colourOpen && <ColourPicker onPick={pickColour} onClose={() => setColourOpen(false)} />}
@@ -522,6 +525,7 @@ function ComposerFor({
           className="selectable flex-1 resize-none bg-transparent text-[13px] leading-[1.5] outline-none"
           style={{ color: "var(--text-primary)" }}
         />
+        <PluginActionButtons network={network} target={target} onError={setError} />
         {uploads && (
           <button
             type="button"

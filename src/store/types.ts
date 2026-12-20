@@ -11,9 +11,11 @@ import type {
   Channel,
   ChannelListing,
   ChatMessage,
+  ComposerAction,
   InstalledPlugin,
   Member,
   Network,
+  PluginRequestProgress,
   Query,
   Transfer,
 } from "@/types";
@@ -206,6 +208,9 @@ export interface AppState {
    * conversation being closed, and the panel that lists them lists all of them
    * at once. The row finds its own through `message`. */
   transfers: Record<string, Transfer>;
+  /** Plugin requests still running, by network and id. A finished one is
+   * dropped: what the plugin made of the answer arrives as a message. */
+  pluginRequests: Record<string, PluginRequestProgress & { network: string }>;
 
   // View.
   views: Record<ViewId, ChatView>;
@@ -326,6 +331,9 @@ export interface AppState {
   /** Why the plugin library could not be read, or null when it was. An empty
    * list means no plugins; this means the question could not be answered. */
   pluginsUnavailable: string | null;
+  /** The buttons plugins add beside the composer. Read at startup and again
+   * whenever the plugins page changes what is installed or granted. */
+  pluginActions: ComposerAction[];
   collapsedNetworks: Record<string, boolean>;
   sidebarWidth: number;
   /** Fits more network and conversation rows without changing their type. */

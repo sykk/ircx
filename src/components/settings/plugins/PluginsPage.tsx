@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { SecondaryButton } from "@/components/onboarding/fields";
 import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage";
 import { chooseFolder, ipc, reasonOr } from "@/lib/ipc";
+import { refreshPluginActions } from "@/lib/pluginActions";
 import { useAppStore } from "@/store";
 import { selectConversationNames } from "@/store/selectors";
 import type { PluginGrants, PluginPermissionInfo } from "@/types";
@@ -98,6 +99,7 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
     try {
       const installed = await ipc.installPlugin(source);
       useAppStore.getState().upsertPlugin(installed);
+      void refreshPluginActions();
       // Installing grants nothing, so the permissions are what the user is
       // asked about the moment a plugin lands.
       setEditing(installed.id);
@@ -113,6 +115,7 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
     try {
       await ipc.removePlugin(id);
       useAppStore.getState().dropPlugin(id);
+      void refreshPluginActions();
     } catch (reason) {
       setError(reasonOr(reason, "The plugin could not be removed."));
     }
@@ -124,6 +127,7 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
     setBusy(true);
     try {
       useAppStore.getState().upsertPlugin(await ipc.setPluginGrants(id, grants));
+      void refreshPluginActions();
       setEditing(null);
     } catch (reason) {
       setError(reasonOr(reason, "The permissions could not be saved."));

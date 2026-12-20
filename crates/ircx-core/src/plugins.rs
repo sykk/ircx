@@ -17,13 +17,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ircx_ipc::{
-    ChatMessage, CommandOutcome, InstalledPlugin, MessageKind, PluginCommand, PluginGrants,
-    PluginPermission, PluginPermissionInfo, PluginSetting, PluginSettingKind, PluginSettingOption,
+    ChatMessage, CommandOutcome, ComposerAction, InstalledPlugin, MessageKind, PluginCommand,
+    PluginGrants, PluginPermission, PluginPermissionInfo, PluginSetting, PluginSettingKind,
+    PluginSettingOption,
 };
+use ircx_net::http::request::{Request, RequestBody, RequestPolicy};
 use ircx_net::http::{fetch, FetchPolicy};
 use ircx_plugin::{
-    ArrivedMessage, CommandReply, CommandRequest, ContextMessage, Failure, Fetched, Fetcher,
-    Grants, Installed, Permission, PluginFailure, PluginRuntime, Route, SettingKind, SettingSpec,
+    ActionRequest, ArrivedMessage, CommandReply, CommandRequest, ContextMessage, Failure, Fetched,
+    Fetcher, Grants, Installed, Permission, PluginAction, PluginBody, PluginFailure, PluginRequest,
+    PluginResponse, PluginRuntime, Route, SettingKind, SettingSpec,
 };
 
 use crate::dispatch;
@@ -168,6 +171,19 @@ impl SessionState {
         call: &PluginCall,
         answer: Result<CommandReply, PluginFailure>,
     ) -> (CommandOutcome, Vec<Action>) {
+        self.apply_plugin_reply(&call.request.target, &call.route.plugin, answer)
+    }
+
+    /// The same, for an answer that did not come from a typed command: an
+    /// action the user pressed, or a request finishing. `target` is where the
+    /// action was pressed, which is where its answer belongs. Any requests in
+    /// the reply have already been taken out and started by the caller.
+    pub fn apply_plugin_reply(
+        &mut self,
+        target: &str,
+        plugin: &str,
+        answer: Result<CommandReply, PluginFailure>,
+    ) -> (CommandOutcome, Vec<Action>) {
         let outcome = match answer {
             Ok(reply) => {
                 for out in reply.sends {
@@ -176,13 +192,29 @@ impl SessionState {
                     }
                 }
                 if let Some(content) = reply.content {
-                    self.note_block_via(&call.request.target, &content, Some(&call.route.plugin));
+                    self.note_block_via(target, &content, Some(plugin));
                 }
                 CommandOutcome::Handled
             }
             Err(failure) => CommandOutcome::Rejected(failure.to_string()),
         };
         (outcome, self.drain())
+    }
+
+    /// An action as the plugin receives it, or `None` before registration: a
+    /// button that sends needs a server, as a command does.
+    pub fn plugin_action(
+        &self,
+        target: &str,
+        action: &str,
+        files: Vec<std::path::PathBuf>,
+    ) -> Option<ActionRequest> {
+        self.registered.then(|| ActionRequest {
+            action: action.to_owned(),
+            target: target.to_owned(),
+            nick: self.nick.clone(),
+            files,
+        })
     }
 }
 
@@ -209,6 +241,56 @@ pub fn network_for_plugins(handle: tokio::runtime::Handle) -> Fetcher {
             .map_err(|_| format!("{} answered with something that is not text", request.url))?;
         Ok(Fetched { body })
     })
+}
+
+/// How long a plugin's request may go without a byte moving either way before
+/// it is given up on. Not a deadline: an upload of a large file on a slow line
+/// is still going, and only a far end that has stopped answering is not.
+pub const REQUEST_IDLE: Duration = Duration::from_secs(60);
+
+/// A plugin's request as `ircx-net` sends it. The sandbox has already checked
+/// the host against the grants and the headers against the framing; `ircx-net`
+/// checks the headers again, because it is the crate that writes them.
+pub fn request_for(request: &PluginRequest) -> (Request, RequestPolicy) {
+    (
+        Request {
+            method: request.method.clone(),
+            url: request.url.clone(),
+            headers: request.headers.clone(),
+            body: match &request.body {
+                PluginBody::Empty => RequestBody::Empty,
+                PluginBody::Bytes(bytes) => RequestBody::Bytes(bytes.clone()),
+                PluginBody::File(path) => RequestBody::File(path.clone()),
+            },
+        },
+        RequestPolicy {
+            idle: REQUEST_IDLE,
+            ..RequestPolicy::default()
+        },
+    )
+}
+
+/// What a plugin is told its request came to.
+pub fn response_of(
+    sent: Result<ircx_net::http::request::Response, ircx_net::http::HttpError>,
+) -> Result<PluginResponse, String> {
+    sent.map(|response| PluginResponse {
+        status: response.status,
+        headers: response.headers,
+        body: response.body,
+    })
+    .map_err(|error| error.to_string())
+}
+
+/// A button as the composer draws it.
+pub fn describe_action(action: &PluginAction) -> ComposerAction {
+    ComposerAction {
+        plugin: action.plugin.clone(),
+        plugin_name: action.plugin_name.clone(),
+        id: action.action.id.clone(),
+        label: action.action.label.clone(),
+        picks_files: action.action.picks_files,
+    }
 }
 
 /// Every permission a plugin may ask for, with the words the install dialogue
@@ -330,6 +412,8 @@ fn sent(permission: Permission) -> PluginPermission {
         Permission::AnnotateMessages => PluginPermission::AnnotateMessages,
         Permission::RaiseNotifications => PluginPermission::RaiseNotifications,
         Permission::UseSecrets => PluginPermission::UseSecrets,
+        Permission::AddActions => PluginPermission::AddActions,
+        Permission::ReadPickedFiles => PluginPermission::ReadPickedFiles,
     }
 }
 
@@ -345,7 +429,43 @@ fn enforced(permission: PluginPermission) -> Permission {
         PluginPermission::AnnotateMessages => Permission::AnnotateMessages,
         PluginPermission::RaiseNotifications => Permission::RaiseNotifications,
         PluginPermission::UseSecrets => Permission::UseSecrets,
+        PluginPermission::AddActions => Permission::AddActions,
+        PluginPermission::ReadPickedFiles => Permission::ReadPickedFiles,
     }
+}
+
+/// Runs a pressed action on the blocking pool, as [`run_plugin`] does a
+/// command.
+pub async fn press_action(
+    runtime: Arc<PluginRuntime>,
+    plugin: String,
+    request: ActionRequest,
+) -> Result<CommandReply, PluginFailure> {
+    let named = plugin.clone();
+    let ran = tokio::task::spawn_blocking(move || runtime.press(&plugin, request)).await;
+    ran.unwrap_or_else(|_| {
+        Err(PluginFailure {
+            plugin: named,
+            failure: Failure::Host("the task running it did not finish".into()),
+        })
+    })
+}
+
+/// Tells the plugin its request finished, on the blocking pool.
+pub async fn request_done(
+    runtime: Arc<PluginRuntime>,
+    plugin: String,
+    id: u64,
+    result: Result<PluginResponse, String>,
+) -> Result<CommandReply, PluginFailure> {
+    let named = plugin.clone();
+    let ran = tokio::task::spawn_blocking(move || runtime.request_done(&plugin, id, result)).await;
+    ran.unwrap_or_else(|_| {
+        Err(PluginFailure {
+            plugin: named,
+            failure: Failure::Host("the task running it did not finish".into()),
+        })
+    })
 }
 
 /// Runs the call on a thread of the blocking pool, so a plugin spending its

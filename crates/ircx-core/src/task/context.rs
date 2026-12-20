@@ -98,10 +98,42 @@ impl Context {
             return (CommandOutcome::Handled, Vec::new());
         };
         let answer = plugins::run_plugin(runtime, &call).await;
+        let answer = self.start_requests(&call.route.plugin, &call.request.target, answer);
         if let Err(failure) = &answer {
             warn!(plugin = %failure.plugin, %failure, "a plugin command failed");
         }
         session.apply_plugin(&call, answer)
+    }
+
+    /// Runs a pressed action and applies what it produced, as a command is.
+    pub(super) async fn press_action(
+        &self,
+        session: &mut SessionState,
+        target: &str,
+        plugin: &str,
+        action: &str,
+        files: Vec<PathBuf>,
+    ) -> (CommandOutcome, Vec<Action>) {
+        let Some(runtime) = self.plugins.clone() else {
+            return (
+                CommandOutcome::Rejected("plugins are not running in this window".into()),
+                Vec::new(),
+            );
+        };
+        let Some(request) = session.plugin_action(target, action, files) else {
+            return (
+                CommandOutcome::Rejected(
+                    "this network is not connected yet, so the button has nothing to act on".into(),
+                ),
+                Vec::new(),
+            );
+        };
+        let answer = plugins::press_action(runtime, plugin.to_owned(), request).await;
+        let answer = self.start_requests(plugin, target, answer);
+        if let Err(failure) = &answer {
+            warn!(plugin = %failure.plugin, %failure, "a plugin action failed");
+        }
+        session.apply_plugin_reply(target, plugin, answer)
     }
 
     pub(super) async fn deliver(

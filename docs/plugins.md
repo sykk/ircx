@@ -8,7 +8,7 @@ enforce every permission by refusing the corresponding function. A native subpro
 and network access.
 
 The interface is `crates/ircx-plugin/wit/plugin.wit`, package
-`ircx:plugin@0.2.1`. Anything that breaks a plugin changes the minor version;
+`ircx:plugin@0.2.2`. Anything that breaks a plugin changes the minor version;
 adding a host function changes only the patch. ircx loads a plugin built for any
 0.2.x up to its own, because an older one imports a subset of what the host
 offers — `settings.rs::a_plugin_built_for_an_earlier_patch_version_still_runs`
@@ -16,8 +16,8 @@ holds it to that with a plugin built from a copy of 0.2.0. A component built
 for another minor version is refused at load and says so. Any language that targets the component model
 works. The examples are Rust, built with `wit-bindgen` for `wasm32-wasip2`.
 
-The extension points built are the **custom slash command**, the **annotator**
-and the **notification rule**. Message renderers, link and attachment providers
+The extension points built are the **custom slash command**, the **annotator**,
+the **notification rule** and the **composer action**. Message renderers, link and attachment providers
 and protocol capability adapters are the same shape — the host hands a value
 over, the plugin returns one, the host applies a deadline — and are follow-up
 work.
@@ -155,6 +155,10 @@ from inside a plugin.
 | `host.fetch(url)` | `network-requests`, and the URL's host among the granted hosts |
 | `host.config-get(key)`, an ordinary setting | nothing: the plugin declared it, and the user filled it in for it |
 | `host.config-get(key)`, a secret setting | `use-secrets` |
+| `on-action` | `add-actions`, and the action declared in the manifest |
+| `host.file-read(handle, offset, length)` | `read-picked-files`, and a handle this instance was given |
+| `host.start-request(request)` | `network-requests` and the URL's host among the granted hosts; `read-picked-files` as well for a file body |
+| `on-http-done` | nothing more: it answers a request the plugin was allowed to start |
 | `run-command`'s answer | `render-content` |
 
 `run-command` is given `{ command, args, target, nick, messages }` and answers
@@ -251,10 +255,57 @@ removes its secrets from the keyring with it.
 | annotate messages | Read every message as it arrives in the channels you choose, and show its own note beside them | `Sandbox::annotate` refuses without it, and `annotators` does not offer the plugin at all |
 | raise notifications | Read every message as it arrives in the channels you choose, and mark ones worth interrupting you for | `Sandbox::notify` refuses without it, and `notifiers` does not offer the plugin at all |
 | use secrets | Read the passwords and keys you enter in its settings, which ircx keeps in your keyring | `host.config-get` refuses a secret without it; the secret is in the keyring and nowhere the plugin can reach |
+| add buttons | Add buttons beside where you type | `PluginRuntime::actions` draws none without it, and `press` refuses an action it does not hold or the manifest does not declare |
+| read picked files | Read the files you pick or drop for it, and no others, and send them where it may fetch from | `host.file-read` and a file body refuse without it; a handle names only a file the user picked for this instance, and the path never reaches the plugin |
 
 Sanitising the answer is the host's job under **every** isolation mechanism:
 control characters go, and the output is cut to 40 lines and 8 KiB. Nothing
 about a sandbox makes a returned string safe to put on screen.
+
+## Composer actions and long requests
+
+A plugin may add buttons beside the composer. It declares them, and the host
+draws them; the plugin draws nothing:
+
+```json
+"permissions": ["add-actions", "read-picked-files", "network-requests"],
+"hosts": ["uploads.example.com"],
+"actions": [{ "id": "upload", "label": "Upload", "picks-files": true }]
+```
+
+At most eight actions. An action that picks files needs `read-picked-files`,
+and asking for it without one is refused at install, as a secret field without
+`use-secrets` is. The tooltip names the plugin, because two plugins may both
+offer "Upload" and the reader should know whose code a press runs.
+
+**Pressing one** opens the file picker first if it picks files — cancelling it
+presses nothing — then calls `on-action` with the conversation, the user's
+nick, and each file's name, size and handle. The plugin never learns where a
+file is. It reads one through `file-read`, at most 1 MiB at a time, or names
+its handle as a request body. Handles last for the instance, so the next part
+of a multipart upload can be sent from `on-http-done`; a fresh instance holds
+none.
+
+**A request outlives the call.** `start-request` is checked in the sandbox —
+grant, host, method, and none of `Host`, `Content-Length` or the other framing
+headers — and returns an id at once. The host sends it after the call
+returns, on a task of its own, streaming a file body from disk, and draws a
+progress line with Cancel in the conversation the action was pressed in. When
+it ends, `on-http-done` is called with the answer whatever its status (a 403
+is the plugin's to explain), or with why there is none: cancelled, refused,
+unreachable. That call may send, show text, and start the next request. A
+request gives up only when the far end has said nothing for 60 seconds: an
+upload of a large file is not held to a deadline it cannot meet.
+
+What it cannot do: follow a redirect, reach the user's own network (a granted
+host that resolves to a local address is refused), start more than four
+requests in one call, build a body over 16 MiB in its own memory, or start a
+request from an annotator or a notification rule. Every one of those is a
+refusal the plugin sees.
+
+A plugin built for an earlier 0.2.x has no `on-action`. Its buttons are drawn
+if its manifest declares them, and pressing one says it has no actions; the
+host does not take the manifest's word for what the code exports.
 
 ## What a broken plugin costs
 
@@ -636,10 +687,9 @@ more than the message in front of it, such as the third failure this hour.
 
 - **Three plugin extension points.** Message renderers, link and attachment
   providers, and protocol adapters are outside this milestone.
-- **Composer actions, picked files and long requests.** The rest of what a
-  feature plugin needs — a button beside the composer, files the user picks for
-  it, and an upload that outlives a call's deadline with progress the host draws
-  — is the next step.
+- **Dropping files on a plugin's action.** A drop still goes to the built-in
+  upload. Routing it to an action that picks files arrives with uploads
+  becoming a plugin.
 - **Transforming your own outgoing text.** Decided, not built: a plugin will be
   able to change what *you* are about to send, behind a permission of its own,
   and never what anybody else said or a raw line to the server.

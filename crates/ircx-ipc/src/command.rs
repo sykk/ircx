@@ -38,6 +38,10 @@
 //! install_plugin(source: String)              -> InstalledPlugin
 //! set_plugin_grants(plugin, grants)           -> InstalledPlugin
 //! remove_plugin(plugin: String)               -> ()
+//! set_plugin_setting(plugin, key, value)      -> ()
+//! plugin_actions()                            -> Vec<ComposerAction>
+//! press_plugin_action(network, target, plugin, action, files) -> ()
+//! cancel_plugin_request(network, id)          -> ()
 //! archive_summary(network, target)            -> ArchiveSummary
 //! set_retention(network, target, days)        -> ()
 //! highlight_words()                           -> Vec<String>
@@ -377,6 +381,8 @@ pub enum PluginPermission {
     AnnotateMessages,
     RaiseNotifications,
     UseSecrets,
+    AddActions,
+    ReadPickedFiles,
 }
 
 /// A permission and the plain terms the install dialogue shows for it. Sent
@@ -437,6 +443,22 @@ pub struct InstalledPlugin {
     /// The fields its manifest declares, in its order, with what the user
     /// entered. Empty for a plugin with nothing to set.
     pub settings: Vec<PluginSetting>,
+}
+
+/// A button a plugin adds beside the composer. The composer draws it; the
+/// plugin only names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ComposerAction {
+    pub plugin: String,
+    /// The plugin's own name, for the tooltip: two plugins may both offer
+    /// "Upload", and the reader should know whose code they are about to run.
+    pub plugin_name: String,
+    pub id: String,
+    pub label: String,
+    /// Whether pressing it asks for files first.
+    pub picks_files: bool,
 }
 
 /// The kinds of field a plugin may declare. The page draws each one; the

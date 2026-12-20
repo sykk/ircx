@@ -457,3 +457,23 @@ pub struct TraySettings {
     /// preference — and never written back.
     pub available: bool,
 }
+
+/// One plugin request, drawn by the host with a Cancel. The plugin says what it
+/// is doing in `label` and nothing else about how it looks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginRequestProgress {
+    /// The host's id for it, as a string: a `u64` is past what a number in
+    /// the window holds exactly, and this one is compared, not counted.
+    pub id: String,
+    pub plugin: String,
+    /// The conversation the action that started it was pressed in.
+    pub target: TargetName,
+    pub label: String,
+    /// Bytes of the body sent, and its length. Both zero for a request with
+    /// no body, which is drawn as busy rather than as a bar.
+    pub sent: u64,
+    pub total: u64,
+    pub done: bool,
+}

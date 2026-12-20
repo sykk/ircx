@@ -5,6 +5,7 @@ import type { ChatMessage } from "./ChatMessage";
 import type { ConnectionStatus } from "./ConnectionStatus";
 import type { Member } from "./Member";
 import type { Network } from "./Network";
+import type { PluginRequestProgress } from "./PluginRequestProgress";
 import type { Query } from "./Query";
 import type { SaslStatus } from "./SaslStatus";
 import type { Severity } from "./Severity";
@@ -57,4 +58,4 @@ message: string,
  * Which rule raised it, so a reader can tell why a conversation went
  * loud without a word of it naming them.
  */
-plugin: string, } | { "type": "transferUpdated", transfer: Transfer, } | { "type": "lagChanged", network: string, lagMs: number, } | { "type": "rawLine", network: string, outgoing: boolean, line: string, } | { "type": "notice", network: string | null, severity: Severity, text: string, detail: string | null, };
+plugin: string, } | { "type": "pluginRequestUpdated", network: string, request: PluginRequestProgress, } | { "type": "transferUpdated", transfer: Transfer, } | { "type": "lagChanged", network: string, lagMs: number, } | { "type": "rawLine", network: string, outgoing: boolean, line: string, } | { "type": "notice", network: string | null, severity: Severity, text: string, detail: string | null, };

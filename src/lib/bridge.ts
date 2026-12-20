@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { insideTauri, ipc, onIrcxEvent } from "@/lib/ipc";
 import { notifyForEvents } from "@/lib/notifications";
+import { refreshPluginActions } from "@/lib/pluginActions";
 import { useAppStore } from "@/store";
 import { targetKey } from "@/store/keys";
 import type { BuildFeatures, IrcxEvent } from "@/types";
@@ -181,6 +182,9 @@ async function loadSnapshot(): Promise<void> {
   ]);
   const { applyEvent } = useAppStore.getState();
   useAppStore.getState().setFeatures(features);
+  // Beside the snapshot rather than in it, for the reason the transfers are:
+  // a plugin library that cannot be read must not empty the window.
+  void refreshPluginActions();
 
   for (const network of snapshot.networks) applyEvent({ type: "networkUpdated", network });
   for (const channel of snapshot.channels) applyEvent({ type: "channelUpdated", channel });

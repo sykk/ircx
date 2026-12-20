@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{
-    Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network, Query, SaslStatus,
-    Transfer,
+    Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network, PluginRequestProgress,
+    Query, SaslStatus, Transfer,
 };
 use crate::{NetworkId, TargetName};
 
@@ -193,6 +193,14 @@ pub enum IrcxEvent {
         /// Which rule raised it, so a reader can tell why a conversation went
         /// loud without a word of it naming them.
         plugin: String,
+    },
+    /// A request a plugin started, as far as it has got. Sent whole, as a
+    /// transfer is, and once more with `done` when it has finished, failed or
+    /// been cancelled, which is the last of it the window hears: what the
+    /// plugin made of the answer arrives as an ordinary message.
+    PluginRequestUpdated {
+        network: NetworkId,
+        request: PluginRequestProgress,
     },
     /// A file transfer that started, moved, or stopped. Sent whole rather than
     /// as a delta: a progress event carries the state as well, so a batch that

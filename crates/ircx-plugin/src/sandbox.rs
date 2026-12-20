@@ -15,6 +15,7 @@
 //! The instance is built on the thread that will use it and never moves.
 
 use std::collections::{BTreeSet, HashMap};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -28,8 +29,9 @@ use crate::manifest::{Grants, Permission};
 use crate::net::{FetchRequest, Fetcher};
 use crate::settings::{SecretStore, Settings};
 use crate::{
-    AnnotateReply, AnnotateRequest, ArrivedMessage, CommandReply, CommandRequest, Failure, Limits,
-    Note, NotifyReply, NotifyRequest, Outgoing,
+    ActionRequest, AnnotateReply, AnnotateRequest, ArrivedMessage, CommandReply, CommandRequest,
+    Failure, Limits, Note, NotifyReply, NotifyRequest, Outgoing, PluginBody, PluginRequest,
+    PluginResponse,
 };
 
 mod bindings {
@@ -37,6 +39,7 @@ mod bindings {
 }
 use bindings::ircx::plugin::{host, types as wit};
 use bindings::{Plugin, PluginPre};
+use wasmtime::component::Instance;
 
 /// What a command may put into the conversation. A plugin that returns more
 /// than this is truncated rather than terminated: the output is the part the
@@ -56,6 +59,37 @@ const TICK: Duration = Duration::from_millis(5);
 /// indirect calls; this is room for that and a margin, not for a plugin that
 /// grows tables to use memory the memory limit would refuse.
 const MAX_TABLE_ELEMENTS: usize = 20_000;
+/// Requests one call may start. An upload is one, a multipart upload's next
+/// part is another from `on-http-done`; a plugin starting dozens per press is
+/// the flood `MAX_SENDS` exists for, aimed at a host instead of a channel.
+const MAX_REQUESTS: usize = 4;
+/// Files one instance may be holding handles to.
+const MAX_PICKED: usize = 64;
+/// The most `file-read` returns at once, so a plugin reading a large file
+/// cannot make the host allocate all of it in one call.
+const MAX_FILE_READ: u32 = 1 << 20;
+/// A body the plugin builds in its own memory. A picked file is streamed from
+/// disk and is not held to this.
+const MAX_REQUEST_BYTES: usize = 16 << 20;
+const MAX_LABEL_CHARS: usize = 80;
+const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
+/// The framing is the host's. Checked again where the request is sent; here so
+/// the plugin hears it while it is still running.
+const RESERVED_HEADERS: [&str; 7] = [
+    "host",
+    "content-length",
+    "transfer-encoding",
+    "connection",
+    "upgrade",
+    "te",
+    "trailer",
+];
+
+/// What `on-action` and `on-http-done` return: text to show, or why not.
+type Answer = Result<Option<String>, String>;
+
+/// Request ids, unique for the life of the process.
+static NEXT_REQUEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// The engine and linker every plugin shares. Built on the first load rather
 /// than at startup, so a user with no plugins never compiles anything, and
@@ -165,6 +199,12 @@ struct HostState {
     /// Secrets already read from the keyring by this instance, so a plugin
     /// that asks on every call waits for the keyring once.
     secrets_read: HashMap<String, Option<String>>,
+    /// Files the user picked for this plugin's actions, by handle. Held for
+    /// the instance's life, so `on-http-done` can send the next part of a
+    /// file an action was handed; a fresh instance holds none.
+    picked: Vec<PathBuf>,
+    /// Requests started during the current call.
+    requests: Vec<PluginRequest>,
     /// When the current call started, and what it was given.
     started: Instant,
     budget: Duration,
@@ -322,6 +362,106 @@ impl host::Host for HostState {
         self.secrets_read.insert(key, read.clone());
         Ok(read)
     }
+
+    fn file_read(&mut self, handle: u32, offset: u64, length: u32) -> Result<Vec<u8>, String> {
+        if let Some(closed) = self.closed_on_arrival("reading a file") {
+            return Err(closed);
+        }
+        if !self.grants.holds(Permission::ReadPickedFiles) {
+            return Err(self.deny(Permission::ReadPickedFiles));
+        }
+        let path = self.picked(handle)?;
+        let mut file = std::fs::File::open(&path)
+            .map_err(|error| format!("ircx: the file could not be opened: {error}"))?;
+        file.seek(SeekFrom::Start(offset))
+            .map_err(|error| format!("ircx: the file could not be read: {error}"))?;
+        let mut bytes = Vec::new();
+        file.take(u64::from(length.min(MAX_FILE_READ)))
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("ircx: the file could not be read: {error}"))?;
+        Ok(bytes)
+    }
+
+    fn start_request(&mut self, request: wit::HttpRequest) -> Result<u64, String> {
+        if let Some(closed) = self.closed_on_arrival("starting a request") {
+            return Err(closed);
+        }
+        if !self.grants.holds(Permission::NetworkRequests) {
+            return Err(self.deny(Permission::NetworkRequests));
+        }
+        let host_name = crate::net::host_of(&request.url).ok_or("ircx: that is not a URL")?;
+        if !self.grants.reaches_host(&host_name) {
+            return Err(self.deny(Permission::NetworkRequests));
+        }
+        if !METHODS.contains(&request.method.as_str()) {
+            return Err(format!(
+                "ircx: {} is not a method ircx sends",
+                request.method
+            ));
+        }
+        for (name, _) in &request.headers {
+            let token = !name.is_empty()
+                && name
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b));
+            if !token {
+                return Err(format!("ircx: {name:?} is not a header name"));
+            }
+            if RESERVED_HEADERS.contains(&name.to_ascii_lowercase().as_str()) {
+                return Err(format!("ircx: {name} is set by ircx itself"));
+            }
+        }
+        let body = match request.body {
+            wit::HttpBody::None => PluginBody::Empty,
+            wit::HttpBody::Bytes(bytes) => {
+                if bytes.len() > MAX_REQUEST_BYTES {
+                    return Err("ircx: that body is larger than a plugin may build in memory: send a picked file instead".into());
+                }
+                PluginBody::Bytes(bytes)
+            }
+            // Sending a file is reading it, as far as the user is concerned:
+            // its contents leave the machine.
+            wit::HttpBody::File(handle) => {
+                if !self.grants.holds(Permission::ReadPickedFiles) {
+                    return Err(self.deny(Permission::ReadPickedFiles));
+                }
+                PluginBody::File(self.picked(handle)?)
+            }
+        };
+        if self.requests.len() >= MAX_REQUESTS {
+            self.refusal = Some(Refusal::Flooded);
+            return Err("ircx: one call may not start this many requests".into());
+        }
+        let id = NEXT_REQUEST.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let label: String = request
+            .label
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(MAX_LABEL_CHARS)
+            .collect();
+        self.requests.push(PluginRequest {
+            id,
+            label: if label.trim().is_empty() {
+                format!("Sending to {host_name}")
+            } else {
+                label
+            },
+            method: request.method,
+            url: request.url,
+            headers: request.headers,
+            body,
+        });
+        Ok(id)
+    }
+}
+
+impl HostState {
+    fn picked(&self, handle: u32) -> Result<PathBuf, String> {
+        self.picked
+            .get(handle as usize)
+            .cloned()
+            .ok_or_else(|| "ircx: that is not a file you were given".to_string())
+    }
 }
 
 /// Reads one secret, waiting at most `budget` for it.
@@ -403,6 +543,10 @@ impl Compiled {
 pub struct Sandbox {
     store: Store<HostState>,
     plugin: Plugin,
+    /// For the exports only `plugin-with-actions` has, which the generated
+    /// bindings do not know about: looked up by name when they are needed, so
+    /// a plugin without actions still loads.
+    instance: Instance,
     limits: Limits,
     /// An instance that trapped is in a state the component model promises
     /// nothing about, so the sandbox refuses further calls rather than
@@ -442,6 +586,8 @@ impl Sandbox {
             fetch,
             settings: Settings::none(),
             secrets_read: HashMap::new(),
+            picked: Vec::new(),
+            requests: Vec::new(),
             started: Instant::now(),
             budget: limits.call,
             limiter: Limiter {
@@ -465,7 +611,12 @@ impl Sandbox {
         // A component can run code as it is instantiated, so that is on the
         // clock too.
         arm(&mut store, limits.call);
-        let plugin = compiled.pre.instantiate(&mut store).map_err(|error| {
+        let started = compiled
+            .pre
+            .instance_pre()
+            .instantiate(&mut store)
+            .and_then(|instance| Ok((instance, Plugin::new(&mut store, &instance)?)));
+        let (instance, plugin) = started.map_err(|error| {
             if store.data().limiter.refused {
                 Failure::OutOfMemory
             } else if is_interrupt(&error) {
@@ -478,6 +629,7 @@ impl Sandbox {
         Ok(Self {
             store,
             plugin,
+            instance,
             limits,
             poisoned: None,
         })
@@ -532,10 +684,109 @@ impl Sandbox {
         };
 
         let outcome = self.plugin.call_run_command(&mut self.store, &request);
-        let sends = std::mem::take(&mut self.store.data_mut().outbox);
+        self.reply(outcome)
+    }
+
+    /// A button the user pressed. Shaped like a command: it may send, show
+    /// text, and start requests, because a press is one thing a person asked
+    /// for. The files it picked become handles the plugin can read and send,
+    /// and nothing more: it is never told where they are.
+    pub fn action(&mut self, request: &ActionRequest) -> Result<CommandReply, Failure> {
+        if let Some(dead) = &self.poisoned {
+            return Err(dead.clone());
+        }
+        let Some(export) = self.optional::<(wit::ActionRequest,)>("on-action") else {
+            return Err(Failure::Host("it has no actions to press".into()));
+        };
+        let state = self.store.data_mut();
+        if state.picked.len() + request.files.len() > MAX_PICKED {
+            return Err(Failure::Host("it has been given too many files".into()));
+        }
+        let mut files = Vec::with_capacity(request.files.len());
+        for path in &request.files {
+            let size = std::fs::metadata(path)
+                .map(|meta| meta.len())
+                .map_err(|error| Failure::Host(format!("a file could not be read: {error}")))?;
+            let handle = state.picked.len() as u32;
+            state.picked.push(path.clone());
+            files.push(wit::PickedFile {
+                handle,
+                name: path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                size,
+            });
+        }
+        let request = wit::ActionRequest {
+            action: request.action.clone(),
+            target: request.target.clone(),
+            nick: request.nick.clone(),
+            files,
+        };
+        self.begin(None);
+        let outcome = export
+            .call(&mut self.store, (request,))
+            .map(|(answer,)| answer);
+        self.reply(outcome)
+    }
+
+    /// A request this plugin started has finished, been cancelled, or failed.
+    pub fn request_done(
+        &mut self,
+        id: u64,
+        result: Result<PluginResponse, String>,
+    ) -> Result<CommandReply, Failure> {
+        if let Some(dead) = &self.poisoned {
+            return Err(dead.clone());
+        }
+        let Some(export) =
+            self.optional::<(u64, Result<wit::HttpResponse, String>)>("on-http-done")
+        else {
+            return Err(Failure::Host("it cannot be told a request finished".into()));
+        };
+        let result = result.map(|response| wit::HttpResponse {
+            status: response.status,
+            headers: response.headers,
+            body: response.body,
+        });
+        self.begin(None);
+        let outcome = export
+            .call(&mut self.store, (id, result))
+            .map(|(answer,)| answer);
+        self.reply(outcome)
+    }
+
+    /// An export of `plugin-with-actions`, if the plugin has it.
+    fn optional<Params>(
+        &mut self,
+        name: &str,
+    ) -> Option<wasmtime::component::TypedFunc<Params, (Answer,)>>
+    where
+        Params: wasmtime::component::ComponentNamedList + wasmtime::component::Lower,
+    {
+        self.instance
+            .get_typed_func::<Params, (Answer,)>(&mut self.store, name)
+            .ok()
+    }
+
+    /// What a command, an action or a finished request came to: the text, the
+    /// messages it sent, and the requests it started. On a failure none of
+    /// them happen.
+    fn reply(
+        &mut self,
+        outcome: wasmtime::Result<Result<Option<String>, String>>,
+    ) -> Result<CommandReply, Failure> {
+        let state = self.store.data_mut();
+        let sends = std::mem::take(&mut state.outbox);
+        let requests = std::mem::take(&mut state.requests);
         let text = self.finish(outcome)?;
         let content = self.content(text.unwrap_or_default())?;
-        Ok(CommandReply { content, sends })
+        Ok(CommandReply {
+            content,
+            sends,
+            requests,
+        })
     }
 
     /// One batch through the plugin's annotate hook.
@@ -613,6 +864,7 @@ impl Sandbox {
         let state = self.store.data_mut();
         state.on_arrival = on_arrival;
         state.outbox.clear();
+        state.requests.clear();
         state.refusal = None;
         state.limiter.refused = false;
         state.started = Instant::now();

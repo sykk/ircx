@@ -11,6 +11,7 @@ import type {
   Attachment,
   ChatMessage,
   CommandOutcome,
+  ComposerAction,
   FileToUpload,
   HistoryRequest,
   IgnoredPerson,
@@ -266,6 +267,20 @@ export const ipc = {
    * plugin that comes back says it is set. */
   setPluginSetting: (plugin: string, key: string, value: string | null) =>
     invoke<InstalledPlugin>("set_plugin_setting", { plugin, key, value }),
+  /** The buttons plugins add beside the composer. Starts no plugin. */
+  pluginActions: () => invoke<ComposerAction[]>("plugin_actions"),
+  /** `files` only for an action that picks them: the paths the picker or a
+   * drop gave. The plugin is handed them by handle, never by path. */
+  pressPluginAction: (
+    network: string,
+    target: string,
+    plugin: string,
+    action: string,
+    files: string[],
+  ) =>
+    invoke<CommandOutcome>("press_plugin_action", { network, target, plugin, action, files }),
+  cancelPluginRequest: (network: string, id: string) =>
+    invoke<void>("cancel_plugin_request", { network, id }),
 
   /** Says `message` to a screen reader, through the window rather than the
    * page: a live region in this webview reaches the accessibility tree

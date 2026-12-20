@@ -5,7 +5,7 @@
 //
 // Versioned: anything that breaks a plugin changes the version, and ircx loads
 // only the version it was built with.
-package ircx:plugin@0.2.1;
+package ircx:plugin@0.2.2;
 
 interface types {
   /// A message already in the conversation, handed to a command whose plugin
@@ -54,11 +54,64 @@ interface types {
     message: string,
     text: string,
   }
+
+  /// A file the user picked or dropped for an action. The plugin never sees
+  /// where it is: it reads it through `file-read`, or names it as the body of
+  /// a request, by `handle`. Since 0.2.2.
+  record picked-file {
+    handle: u32,
+    /// The file's own name, without its folder.
+    name: string,
+    size: u64,
+  }
+
+  /// One of the actions in plugin.json was pressed. Since 0.2.2.
+  record action-request {
+    /// The action's id.
+    action: string,
+    /// The conversation it was pressed in.
+    target: string,
+    /// The user's own nick on that network.
+    nick: string,
+    /// What the user picked, for an action that picks files.
+    files: list<picked-file>,
+  }
+
+  /// What a request sends after its headers. Since 0.2.2.
+  variant http-body {
+    none,
+    bytes(list<u8>),
+    /// A picked file, read from disk as it is sent.
+    file(u32),
+  }
+
+  /// A request that runs after the call that started it has returned, with
+  /// progress drawn by ircx and a Cancel the user can press. Since 0.2.2.
+  record http-request {
+    /// GET, HEAD, POST, PUT, PATCH or DELETE.
+    method: string,
+    url: string,
+    /// Host, Content-Length and the other framing headers are ircx's.
+    headers: list<tuple<string, string>>,
+    body: http-body,
+    /// What the progress line says it is doing: "Uploading holiday.jpg".
+    label: string,
+  }
+
+  /// What the server answered, whatever the status. Since 0.2.2.
+  record http-response {
+    status: u16,
+    /// Names lowercased.
+    headers: list<tuple<string, string>>,
+    body: list<u8>,
+  }
 }
 
 /// What ircx does for a plugin. A call the plugin's grants do not allow
 /// returns an error saying so, which the plugin may handle and carry on.
 interface host {
+  use types.{http-request};
+
   /// Sends a message as you ("send-messages", in a granted channel). Only
   /// while answering a command, and at most eight per command.
   send: func(target: string, text: string) -> result<_, string>;
@@ -77,6 +130,17 @@ interface host {
   /// its default when they entered nothing. A secret needs "use-secrets" and
   /// is none until the user enters one. Since 0.2.1.
   config-get: func(key: string) -> result<option<string>, string>;
+
+  /// Reads part of a file the user picked for this plugin
+  /// ("read-picked-files"). At most 1 MiB at a time; fewer bytes at the end
+  /// of the file. Since 0.2.2.
+  file-read: func(handle: u32, offset: u64, length: u32) -> result<list<u8>, string>;
+
+  /// Starts a request to a granted host ("network-requests") and returns its
+  /// id at once. `on-http-done` is called with that id when it finishes, is
+  /// cancelled, or fails. Not while annotating or deciding whether to
+  /// interrupt you. Since 0.2.2.
+  start-request: func(request: http-request) -> result<u64, string>;
 }
 
 world plugin {
@@ -95,4 +159,22 @@ world plugin {
   /// The ids of the messages worth interrupting you for
   /// ("raise-notifications"). A rule can raise a message and cannot quiet one.
   export notify: func(batch: batch) -> result<list<string>, string>;
+}
+
+/// A plugin with buttons beside the composer ("add-actions"). Everything in
+/// `plugin`, and two exports more. A plugin without actions targets `plugin`
+/// and is never asked for these. Since 0.2.2.
+world plugin-with-actions {
+  include plugin;
+  use types.{action-request, http-response};
+
+  /// One of the actions in plugin.json was pressed. Returns text to show in
+  /// the conversation ("render-content"), or none. It may send, as a command
+  /// may, and start requests.
+  export on-action: func(request: action-request) -> result<option<string>, string>;
+
+  /// A request this plugin started has finished. `outcome` is the server's
+  /// answer, or why there is none: cancelled, refused, unreachable. It may
+  /// send, show text, and start another request.
+  export on-http-done: func(id: u64, outcome: result<http-response, string>) -> result<option<string>, string>;
 }

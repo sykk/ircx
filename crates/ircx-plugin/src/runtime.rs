@@ -16,13 +16,13 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use crate::library::{Installed, Library, LibraryError};
-use crate::manifest::{Grants, Permission};
+use crate::manifest::{ActionSpec, Grants, Permission};
 use crate::net::Fetcher;
 use crate::sandbox::{Compiled, Sandbox};
 use crate::settings::{no_secrets, SecretStore, SettingError, Settings};
 use crate::{
-    AnnotateReply, AnnotateRequest, CommandReply, CommandRequest, Failure, Limits, NotifyReply,
-    NotifyRequest, PluginFailure,
+    ActionRequest, AnnotateReply, AnnotateRequest, CommandReply, CommandRequest, Failure, Limits,
+    NotifyReply, NotifyRequest, PluginFailure, PluginResponse,
 };
 
 /// Which plugin owns a slash command, and what it was granted at the moment
@@ -48,6 +48,16 @@ impl Route {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Annotator {
     pub plugin: String,
+}
+
+/// A button the composer draws, and which plugin it belongs to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PluginAction {
+    pub plugin: String,
+    /// The plugin's own name, for the button's tooltip: two plugins may both
+    /// offer "Upload".
+    pub plugin_name: String,
+    pub action: ActionSpec,
 }
 
 /// A plugin that decides what is worth interrupting the user for in a
@@ -257,6 +267,89 @@ impl PluginRuntime {
         }
     }
 
+    /// The buttons the composer draws, from every plugin granted
+    /// `add-actions`, in install order. Read from the library, so drawing them
+    /// starts nothing.
+    pub fn actions(&self) -> Vec<PluginAction> {
+        hold(&self.library)
+            .installed()
+            .into_iter()
+            .filter(|installed| {
+                !installed.needs_update() && installed.grants.holds(Permission::AddActions)
+            })
+            .flat_map(|installed| {
+                installed
+                    .manifest
+                    .actions
+                    .iter()
+                    .map(|action| PluginAction {
+                        plugin: installed.id().to_owned(),
+                        plugin_name: installed.manifest.name.clone(),
+                        action: action.clone(),
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect()
+    }
+
+    /// Runs one pressed action in the plugin that declared it. Blocking and
+    /// bounded, as [`PluginRuntime::run`] is.
+    ///
+    /// The press is checked against the library rather than trusted from the
+    /// caller: an action the plugin does not declare, or one pressed after the
+    /// grant was withdrawn, does not reach it, and nor do files for an action
+    /// that does not pick them.
+    pub fn press(
+        &self,
+        plugin: &str,
+        request: ActionRequest,
+    ) -> Result<CommandReply, PluginFailure> {
+        let named = |failure| PluginFailure {
+            plugin: plugin.to_owned(),
+            failure,
+        };
+        let declared = {
+            let library = hold(&self.library);
+            let installed = library
+                .get(plugin)
+                .ok_or_else(|| named(Failure::Host("it is not installed".into())))?;
+            if !installed.grants.holds(Permission::AddActions) {
+                return Err(named(Failure::Denied(Permission::AddActions)));
+            }
+            installed
+                .manifest
+                .actions
+                .iter()
+                .find(|action| action.id == request.action)
+                .cloned()
+                .ok_or_else(|| {
+                    named(Failure::Host(format!(
+                        "it has no action {}",
+                        request.action
+                    )))
+                })?
+        };
+        if !request.files.is_empty() && !declared.picks_files {
+            return Err(named(Failure::Host(format!(
+                "{} does not take files",
+                declared.label
+            ))));
+        }
+        self.ask(plugin, |reply| Work::Action(request, reply))
+    }
+
+    /// Tells a plugin one of its requests finished. Blocking and bounded. A
+    /// plugin removed or stopped in the meantime is told nothing, and a fresh
+    /// instance no longer holds the files the old one was handed.
+    pub fn request_done(
+        &self,
+        plugin: &str,
+        id: u64,
+        result: Result<PluginResponse, String>,
+    ) -> Result<CommandReply, PluginFailure> {
+        self.ask(plugin, |reply| Work::RequestDone(id, result, reply))
+    }
+
     /// The plugins that annotate `target`, so the caller can skip a
     /// conversation nothing watches without starting a runtime to find out.
     /// A plugin that declared `annotates` and was not granted it is not one.
@@ -422,6 +515,12 @@ enum Work {
     Command(CommandRequest, Sender<Result<CommandReply, Failure>>),
     Annotate(AnnotateRequest, Sender<Result<AnnotateReply, Failure>>),
     Notify(NotifyRequest, Sender<Result<NotifyReply, Failure>>),
+    Action(ActionRequest, Sender<Result<CommandReply, Failure>>),
+    RequestDone(
+        u64,
+        Result<PluginResponse, String>,
+        Sender<Result<CommandReply, Failure>>,
+    ),
 }
 
 struct Worker {
@@ -504,7 +603,23 @@ fn work(
                 }
                 reply.send(outcome).is_err()
             }
+            (Ok(mut ready), Work::Action(request, reply)) => {
+                let outcome = ready.action(&request);
+                if !ready.is_dead() {
+                    sandbox = Some(ready);
+                }
+                reply.send(outcome).is_err()
+            }
+            (Ok(mut ready), Work::RequestDone(id, result, reply)) => {
+                let outcome = ready.request_done(id, result);
+                if !ready.is_dead() {
+                    sandbox = Some(ready);
+                }
+                reply.send(outcome).is_err()
+            }
             (Err(failure), Work::Command(_, reply)) => reply.send(Err(failure)).is_err(),
+            (Err(failure), Work::Action(_, reply)) => reply.send(Err(failure)).is_err(),
+            (Err(failure), Work::RequestDone(_, _, reply)) => reply.send(Err(failure)).is_err(),
             (Err(failure), Work::Annotate(_, reply)) => reply.send(Err(failure)).is_err(),
             (Err(failure), Work::Notify(_, reply)) => reply.send(Err(failure)).is_err(),
         };

@@ -34,7 +34,7 @@ This milestone does not include:
 
 ## Build
 
-Requires Rust 1.94.0, Node 24, and the
+Requires Rust 1.99.0, Node 24, and the
 [Tauri system dependencies](https://tauri.app/start/prerequisites/) for your
 platform.
 

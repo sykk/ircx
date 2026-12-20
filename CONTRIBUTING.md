@@ -5,7 +5,7 @@ frontend. Keep changes focused so they can be reviewed and tested independently.
 
 ## Set up the project
 
-You need Rust 1.94.0, Node.js 24 or newer, and the Tauri system
+You need Rust 1.99.0, Node.js 24 or newer, and the Tauri system
 dependencies for your platform. Follow the platform-specific [build
 instructions](README.md#build), then install the locked frontend dependencies:
 

@@ -190,7 +190,6 @@ export const SEED = `
 
   const drafts = {};
   const grants = { permissions: [], channels: [], hosts: [] };
-  let provider = null;
 
   const handlers = {
     get_snapshot: () => snapshot,
@@ -288,10 +287,6 @@ export const SEED = `
     ],
     set_plugin_grants: ({ grants: allowed }) => ({ ...handlers.list_plugins()[0], grants: allowed }),
     remove_plugin: () => null,
-
-    get_upload_provider: () => provider,
-    save_upload_provider: ({ provider: saved }) => ((provider = saved), null),
-    remove_upload_provider: () => ((provider = null), null),
 
     submit_input: ({ target, input }) => {
       if (input.startsWith("/")) {

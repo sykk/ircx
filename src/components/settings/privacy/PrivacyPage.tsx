@@ -3,7 +3,6 @@ import { Group, PrimaryButton, SecondaryButton, SelectField } from "@/components
 import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage";
 import { formatBytes } from "@/lib/bytes";
 import { chooseFile, chooseSavePath, ipc, reasonOr } from "@/lib/ipc";
-import { useAppStore } from "@/store";
 import type { SettingsScope } from "@/components/settings/scope";
 import type { ArchiveScope, ArchiveSummary } from "@/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
@@ -57,7 +56,6 @@ export function PrivacyPage({
   here: SettingsScope | null;
   onDone: () => void;
 }) {
-  const uploads = useAppStore((s) => s.features.uploads);
   const [summary, setSummary] = useState<ArchiveSummary | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [importPlan, setImportPlan] = useState<ProfileImportPlan | null>(null);
@@ -388,7 +386,7 @@ export function PrivacyPage({
                     {importPlan.profile.notifications.highlightWords.length === 1 ? "" : "s"},{" "}
                     {importPlan.mutes.length} mute{importPlan.mutes.length === 1 ? "" : "s"}
                   </dd>
-                  {uploads && (
+                  {importPlan.uploadsInstalled && (
                     <>
                       <dt className="text-[var(--text-muted)]">Uploads</dt>
                       <dd>

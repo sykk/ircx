@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use crate::library::{Installed, Library, LibraryError};
+use crate::library::{Installed, Library, LibraryError, Offered};
 use crate::manifest::{ActionSpec, Grants, Permission};
 use crate::net::Fetcher;
 use crate::sandbox::{Compiled, Sandbox};
@@ -162,6 +162,19 @@ impl PluginRuntime {
         self.stop(installed.id());
         *hold(&self.routes) = routes_of(&library);
         Ok(installed)
+    }
+
+    /// Offers a plugin ircx carries inside itself. See
+    /// [`Library::offer_bundled`].
+    pub fn offer_bundled(&self, manifest: &[u8], code: &[u8]) -> Result<Offered, LibraryError> {
+        let mut library = hold(&self.library);
+        let offered = library.offer_bundled(manifest, code)?;
+        if let Offered::Installed(installed) | Offered::Updated(installed) = &offered {
+            self.stop(installed.id());
+            hold(&self.compiled).remove(installed.id());
+        }
+        *hold(&self.routes) = routes_of(&library);
+        Ok(offered)
     }
 
     /// Grants exactly what it is given, so revoking is granting less. The

@@ -1,17 +1,14 @@
 mod announce;
+mod bundled;
 mod commands;
 mod events;
 mod message_notification;
 mod preview;
-#[cfg(feature = "uploads")]
-mod sigv4;
 mod state;
 mod themes;
 #[cfg(feature = "dcc")]
 mod transfers;
 mod tray;
-#[cfg(feature = "uploads")]
-mod upload;
 
 use std::sync::Arc;
 
@@ -192,11 +189,6 @@ pub fn run() {
             commands::list_network_configs,
             commands::save_network,
             commands::register_account,
-            commands::get_upload_provider,
-            commands::save_upload_provider,
-            commands::remove_upload_provider,
-            commands::describe_uploads,
-            commands::upload_file,
             commands::remove_network,
             commands::connect_network,
             commands::disconnect_network,
@@ -426,6 +418,7 @@ fn open_plugins(app: &tauri::AppHandle, store: &Arc<Store>) -> Option<Arc<Plugin
         .inspect_err(|error| warn!(%error, "starting without plugins"))
         .ok()
         .map(|runtime| runtime.with_secrets(state::plugin_secrets(Arc::clone(store))))
+        .inspect(|runtime| bundled::offer(runtime, store))
         .map(Arc::new)
 }
 

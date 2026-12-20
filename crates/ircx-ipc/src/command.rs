@@ -243,128 +243,6 @@ pub struct DraftTarget {
     pub target: TargetName,
 }
 
-/// A file the user has offered to upload, as the confirmation needs it.
-///
-/// `too_large` is decided here rather than by comparing sizes in the window: the
-/// cap is enforced in one place, and a second copy of the number would be a
-/// second thing to keep in step with it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct FileToUpload {
-    pub path: String,
-    pub name: String,
-    /// For display only, and saturating: a `u64` crosses the boundary as a
-    /// `bigint` the window never receives, because Tauri sends a JSON number.
-    /// The decision below is made from the true size, so a file large enough
-    /// to saturate this is refused on the real one and its number is never
-    /// shown.
-    pub bytes: u32,
-    pub too_large: bool,
-    /// Why it cannot be read, when it cannot. A file that vanished between the
-    /// drop and the confirmation is the ordinary case.
-    pub unreadable: Option<String>,
-}
-
-/// Where an attachment is uploaded before its link is sent.
-///
-/// `None` from `get_upload_provider` is "no provider", which the spec names as
-/// a configuration rather than a failure: the user sends links they made
-/// elsewhere.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct UploadProvider {
-    /// Where the file goes. `{name}` is replaced with a generated object name,
-    /// which is what storage addressed by path needs; an endpoint without it is
-    /// used as it stands, which is what a host that names the object itself
-    /// wants.
-    pub endpoint: String,
-    pub method: UploadMethod,
-    /// The header the token is sent in, `Authorization` for most. `None` when
-    /// the provider needs no credential — a self-hosted box behind a VPN.
-    pub auth_header: Option<String>,
-    /// Write-only, as the SASL password is: `Some` when the user sets it,
-    /// always `None` when read back. An empty value clears the saved secret
-    /// when this provider needs none. Carries the secret access key when `s3`
-    /// is set — it is the provider's one secret either way.
-    pub token: Option<String>,
-    /// Whether one is saved, which is the only thing about `token` that can be
-    /// read back. Answered on the way out and ignored on the way in, so the
-    /// sheet can say "saved" when something is rather than guessing it from
-    /// the provider existing.
-    #[serde(default)]
-    #[ts(as = "Option<bool>", optional)]
-    pub token_saved: bool,
-    /// Set for S3-compatible storage, which signs the request rather than
-    /// carrying a token in a header. `None` is a provider that takes a plain
-    /// `PUT` or `POST`, which is self-hosted storage and most temporary hosts.
-    pub s3: Option<S3Credentials>,
-    /// Set for a host that takes the file as a form upload rather than as the
-    /// request body. It settles the shape of the request the way `s3` does, so
-    /// a provider carrying one is a `POST` whatever `method` says.
-    pub form: Option<FormUpload>,
-}
-
-/// A file sent as `multipart/form-data`, which is what the hosts that ask for
-/// no account take.
-///
-/// The alternative — the file as the whole request body — is what storage and
-/// self-hosted boxes take, and between them they cover what is worth
-/// configuring. A host wanting the bytes inside a JSON document would be a
-/// third shape and is not one of them.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct FormUpload {
-    /// The field the file goes in: `fileToUpload` for catbox and litterbox,
-    /// `file` for the 0x0.st family.
-    pub file_field: String,
-    /// Everything else the host wants told, in the order it was given. catbox
-    /// needs `reqtype=fileupload`, and litterbox takes a `time` beside it.
-    pub fields: Vec<(String, String)>,
-}
-
-/// What an upload produced: the address, and whether anybody else can open it.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct UploadedFile {
-    pub link: String,
-    /// Why the address will not open for the people it is about to be sent to,
-    /// or `None` when it will.
-    ///
-    /// A stored object is not a readable one. An S3 bucket is private until
-    /// somebody makes it otherwise, so an upload can succeed and hand back an
-    /// address that opens for nobody — found by walking it against MinIO. This
-    /// is the difference between the sender learning that now and learning it
-    /// from whoever they sent it to.
-    pub unreadable: Option<String>,
-}
-
-/// What signing an S3 request needs beyond the endpoint and the secret.
-///
-/// The secret access key is not here. It goes to the keyring with the other
-/// credential, for the reason the token does: a value that only travels one way
-/// cannot be leaked by a screen that shows what is stored.
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct S3Credentials {
-    /// Part of the signature, so a provider that ignores regions still needs
-    /// one that matches what it expects. `us-east-1` is the usual answer.
-    pub region: String,
-    pub access_key_id: String,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "UPPERCASE")]
-pub enum UploadMethod {
-    Put,
-    Post,
-}
-
 /// The permissions a plugin can ask for. Spelled as the manifest spells
 /// them, so a name here and a name in a `plugin.json` are the same string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -509,6 +387,9 @@ pub struct PluginSetting {
     /// Whether the field holds something the user entered. For a secret, the
     /// only thing the window learns about it.
     pub is_set: bool,
+    /// A `text` field holding an address the plugin may send requests to.
+    /// The page says so beside it, because entering one is a grant.
+    pub reaches: bool,
 }
 
 /// One theme directory, read but not understood: the backend does not parse
@@ -582,6 +463,4 @@ pub enum ArchiveScope {
 pub struct BuildFeatures {
     /// DCC file transfers.
     pub dcc: bool,
-    /// Sending a file to the upload provider the user configured.
-    pub uploads: bool,
 }

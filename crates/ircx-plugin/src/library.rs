@@ -24,6 +24,10 @@ const DATA_FILE: &str = "data.json";
 /// What the user entered in the plugin's settings, secrets aside. Written by
 /// the host only: the plugin's own writing goes to `data.json`.
 const SETTINGS_FILE: &str = "settings.json";
+/// Beside the plugins' folders rather than in one: which plugins ircx put
+/// there itself, and the manifest it put there. See
+/// [`Library::offer_bundled`].
+const BUNDLED_FILE: &str = "bundled.json";
 /// A plugin is a small program: a Rust one with its standard library is a few
 /// hundred kilobytes. Anything this large is a mistake or an attempt to make
 /// loading expensive, because the whole of it is compiled when it loads.
@@ -67,6 +71,21 @@ impl Installed {
     pub(crate) fn data_file(&self) -> PathBuf {
         self.directory.join(DATA_FILE)
     }
+}
+
+/// What [`Library::offer_bundled`] did.
+#[derive(Debug)]
+pub enum Offered {
+    /// Installed for the first time, granted nothing.
+    Installed(Installed),
+    /// Replaced the version ircx installed earlier, keeping its grants.
+    Updated(Installed),
+    /// Already the version offered.
+    Current,
+    /// The user removed it, and it stays removed.
+    Declined,
+    /// A plugin of the user's holds the id, or they replaced ircx's.
+    Theirs,
 }
 
 /// The set of installed plugins. Opening one is a directory listing, which is
@@ -128,12 +147,6 @@ impl Library {
                 _ => LibraryError::Unreadable(error),
             })?;
         let manifest = Manifest::parse(&manifest_bytes).map_err(LibraryError::Rejected)?;
-        // Only an installed one may still be JavaScript: that is a plugin the
-        // user already had. A new one has to be something this ircx can run.
-        if manifest.needs_update() {
-            return Err(LibraryError::Outdated(manifest.id));
-        }
-
         let entry = source.join(&manifest.entry);
         let size = fs::metadata(&entry)
             .map_err(|error| match error.kind() {
@@ -147,15 +160,35 @@ impl Library {
             return Err(LibraryError::TooLarge(manifest.id, size));
         }
         let code = fs::read(&entry).map_err(LibraryError::Unreadable)?;
+        self.install_bytes(&manifest_bytes, &code)
+    }
+
+    /// Installs a plugin from its manifest and code in hand: what `install`
+    /// read from a folder, or a plugin ircx carries inside itself.
+    pub fn install_bytes(
+        &mut self,
+        manifest_bytes: &[u8],
+        code: &[u8],
+    ) -> Result<Installed, LibraryError> {
+        let manifest = Manifest::parse(manifest_bytes).map_err(LibraryError::Rejected)?;
+        // Only an installed one may still be JavaScript: that is a plugin the
+        // user already had. A new one has to be something this ircx can run.
+        if manifest.needs_update() {
+            return Err(LibraryError::Outdated(manifest.id));
+        }
+        let size = code.len() as u64;
+        if size > MAX_SOURCE_BYTES {
+            return Err(LibraryError::TooLarge(manifest.id, size));
+        }
         if !code.starts_with(&COMPONENT_HEADER) {
             return Err(LibraryError::NotAComponent(manifest.id));
         }
 
         let directory = self.root.join(&manifest.id);
         fs::create_dir_all(&directory).map_err(LibraryError::Unreadable)?;
-        fs::write(directory.join(MANIFEST_FILE), &manifest_bytes)
+        fs::write(directory.join(MANIFEST_FILE), manifest_bytes)
             .map_err(LibraryError::Unreadable)?;
-        fs::write(directory.join(&manifest.entry), &code).map_err(LibraryError::Unreadable)?;
+        fs::write(directory.join(&manifest.entry), code).map_err(LibraryError::Unreadable)?;
 
         // Installing over a plugin that is already here grants nothing either,
         // because the code is not the code the user answered for. An id is a
@@ -181,6 +214,52 @@ impl Library {
         self.plugins
             .insert(installed.id().to_owned(), installed.clone());
         Ok(installed)
+    }
+
+    /// Offers a plugin ircx carries inside itself, such as Uploads.
+    ///
+    /// It is installed the first time, and updated in place while it is
+    /// still the one ircx installed. One the user removed stays removed, and
+    /// one of their own under the same id is theirs: neither is touched.
+    /// `bundled.json` at the library's root keeps the manifest ircx installed,
+    /// byte for byte, and a plugin whose `plugin.json` is not that one is not
+    /// ircx's, whatever its id and version say.
+    ///
+    /// A first install grants nothing, as any install does. An update keeps
+    /// what the user granted the version before, narrowed to what the new
+    /// one asks for: it is the same plugin from the same source, the app the
+    /// user already runs, and asking again on every ircx update would teach
+    /// them to click yes.
+    pub fn offer_bundled(
+        &mut self,
+        manifest_bytes: &[u8],
+        code: &[u8],
+    ) -> Result<Offered, LibraryError> {
+        let manifest = Manifest::parse(manifest_bytes).map_err(LibraryError::Rejected)?;
+        let offered_text = String::from_utf8_lossy(manifest_bytes).into_owned();
+        let mut bundled = read_bundled(&self.root);
+        let present = self.plugins.get(&manifest.id).cloned();
+        let on_disk = present
+            .as_ref()
+            .and_then(|present| fs::read(present.directory.join(MANIFEST_FILE)).ok())
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+        let offered = match (bundled.get(&manifest.id), present, on_disk) {
+            (Some(_), None, _) => return Ok(Offered::Declined),
+            (None, Some(_), _) => return Ok(Offered::Theirs),
+            (Some(ours), Some(_), on_disk) if on_disk.as_ref() != Some(ours) => {
+                return Ok(Offered::Theirs)
+            }
+            (Some(ours), Some(_), _) if *ours == offered_text => return Ok(Offered::Current),
+            (Some(_), Some(present), _) => {
+                let kept = present.grants.narrowed_to(&manifest.requests);
+                self.install_bytes(manifest_bytes, code)?;
+                Offered::Updated(self.set_grants(&manifest.id, kept)?)
+            }
+            (None, None, _) => Offered::Installed(self.install_bytes(manifest_bytes, code)?),
+        };
+        bundled.insert(manifest.id.clone(), offered_text);
+        write_bundled(&self.root, &bundled)?;
+        Ok(offered)
     }
 
     /// Grants are explicit and revocable: this writes exactly what it is given,
@@ -336,6 +415,21 @@ fn write_settings(
     };
     let json = serde_json::to_vec_pretty(&file).map_err(LibraryError::Unwritable)?;
     fs::write(directory.join(SETTINGS_FILE), json).map_err(LibraryError::Unreadable)
+}
+
+/// Which plugins ircx installed itself, by id, with the manifest it
+/// installed for each.
+fn read_bundled(root: &Path) -> BTreeMap<String, String> {
+    fs::read(root.join(BUNDLED_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+fn write_bundled(root: &Path, bundled: &BTreeMap<String, String>) -> Result<(), LibraryError> {
+    fs::create_dir_all(root).map_err(LibraryError::Unreadable)?;
+    let json = serde_json::to_vec_pretty(bundled).map_err(LibraryError::Unwritable)?;
+    fs::write(root.join(BUNDLED_FILE), json).map_err(LibraryError::Unreadable)
 }
 
 fn write_grants(directory: &Path, grants: &Grants) -> Result<(), LibraryError> {

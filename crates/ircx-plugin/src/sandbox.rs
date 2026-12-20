@@ -30,8 +30,8 @@ use crate::net::{FetchRequest, Fetcher};
 use crate::settings::{SecretStore, Settings};
 use crate::{
     ActionRequest, AnnotateReply, AnnotateRequest, ArrivedMessage, CommandReply, CommandRequest,
-    Failure, Limits, Note, NotifyReply, NotifyRequest, Outgoing, PluginBody, PluginRequest,
-    PluginResponse,
+    Failure, Limits, Note, NotifyReply, NotifyRequest, Outgoing, PluginBody, PluginPart,
+    PluginRequest, PluginResponse,
 };
 
 mod bindings {
@@ -71,6 +71,8 @@ const MAX_FILE_READ: u32 = 1 << 20;
 /// A body the plugin builds in its own memory. A picked file is streamed from
 /// disk and is not held to this.
 const MAX_REQUEST_BYTES: usize = 16 << 20;
+/// Pieces in one body. A form upload needs three.
+const MAX_PARTS: usize = 64;
 const MAX_LABEL_CHARS: usize = 80;
 const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
 /// The framing is the host's. Checked again where the request is sent; here so
@@ -223,6 +225,13 @@ impl WasiView for HostState {
 }
 
 impl HostState {
+    /// A host the grant names, or one the user entered in a `reach` setting.
+    /// Either way `network-requests` itself has to be granted.
+    fn reaches_host(&self, host: &str) -> bool {
+        self.grants.reaches_host(host)
+            || (self.grants.holds(Permission::NetworkRequests) && self.settings.reaches_host(host))
+    }
+
     fn deny(&mut self, permission: Permission) -> String {
         self.refusal = Some(Refusal::Denied(permission));
         // Returned rather than trapped, so a plugin can handle it and degrade
@@ -281,7 +290,7 @@ impl host::Host for HostState {
             return Err(self.deny(Permission::NetworkRequests));
         }
         let host_name = crate::net::host_of(&url).ok_or("ircx: that is not a URL")?;
-        if !self.grants.reaches_host(&host_name) {
+        if !self.reaches_host(&host_name) {
             return Err(self.deny(Permission::NetworkRequests));
         }
         // The remaining budget, so a request cannot carry the call past the
@@ -383,6 +392,26 @@ impl host::Host for HostState {
     }
 
     fn start_request(&mut self, request: wit::HttpRequest) -> Result<u64, String> {
+        self.queue_request(request, None)
+    }
+
+    fn start_request_parts(
+        &mut self,
+        request: wit::HttpRequest,
+        parts: Vec<wit::BodyPart>,
+    ) -> Result<u64, String> {
+        self.queue_request(request, Some(parts))
+    }
+}
+
+impl HostState {
+    /// Checks a request the plugin asked for and queues it to start once the
+    /// call returns. `parts` is the body for `start-request-parts`.
+    fn queue_request(
+        &mut self,
+        request: wit::HttpRequest,
+        parts: Option<Vec<wit::BodyPart>>,
+    ) -> Result<u64, String> {
         if let Some(closed) = self.closed_on_arrival("starting a request") {
             return Err(closed);
         }
@@ -390,9 +419,10 @@ impl host::Host for HostState {
             return Err(self.deny(Permission::NetworkRequests));
         }
         let host_name = crate::net::host_of(&request.url).ok_or("ircx: that is not a URL")?;
-        if !self.grants.reaches_host(&host_name) {
+        if !self.reaches_host(&host_name) {
             return Err(self.deny(Permission::NetworkRequests));
         }
+        let user_named_host = self.settings.reaches_host(&host_name);
         if !METHODS.contains(&request.method.as_str()) {
             return Err(format!(
                 "ircx: {} is not a method ircx sends",
@@ -411,9 +441,13 @@ impl host::Host for HostState {
                 return Err(format!("ircx: {name} is set by ircx itself"));
             }
         }
-        let body = match request.body {
-            wit::HttpBody::None => PluginBody::Empty,
-            wit::HttpBody::Bytes(bytes) => {
+        let body = match (request.body, parts) {
+            (wit::HttpBody::None, Some(parts)) => self.parts(parts)?,
+            (_, Some(_)) => {
+                return Err("ircx: a request sent in parts has its body in the parts".into());
+            }
+            (wit::HttpBody::None, None) => PluginBody::Empty,
+            (wit::HttpBody::Bytes(bytes), None) => {
                 if bytes.len() > MAX_REQUEST_BYTES {
                     return Err("ircx: that body is larger than a plugin may build in memory: send a picked file instead".into());
                 }
@@ -421,7 +455,7 @@ impl host::Host for HostState {
             }
             // Sending a file is reading it, as far as the user is concerned:
             // its contents leave the machine.
-            wit::HttpBody::File(handle) => {
+            (wit::HttpBody::File(handle), None) => {
                 if !self.grants.holds(Permission::ReadPickedFiles) {
                     return Err(self.deny(Permission::ReadPickedFiles));
                 }
@@ -450,12 +484,40 @@ impl host::Host for HostState {
             url: request.url,
             headers: request.headers,
             body,
+            user_named_host,
         });
         Ok(id)
     }
-}
 
-impl HostState {
+    /// A body in pieces, held to the same limits as one in a piece: the
+    /// bytes together no more than a plugin may build in memory, and a file
+    /// only with `read-picked-files`.
+    fn parts(&mut self, parts: Vec<wit::BodyPart>) -> Result<PluginBody, String> {
+        if parts.len() > MAX_PARTS {
+            return Err(format!("ircx: a body may have at most {MAX_PARTS} parts"));
+        }
+        let mut built = Vec::with_capacity(parts.len());
+        let mut bytes_held = 0usize;
+        for part in parts {
+            built.push(match part {
+                wit::BodyPart::Bytes(bytes) => {
+                    bytes_held += bytes.len();
+                    if bytes_held > MAX_REQUEST_BYTES {
+                        return Err("ircx: that body is larger than a plugin may build in memory: send a picked file instead".into());
+                    }
+                    PluginPart::Bytes(bytes)
+                }
+                wit::BodyPart::File(handle) => {
+                    if !self.grants.holds(Permission::ReadPickedFiles) {
+                        return Err(self.deny(Permission::ReadPickedFiles));
+                    }
+                    PluginPart::File(self.picked(handle)?)
+                }
+            });
+        }
+        Ok(PluginBody::Parts(built))
+    }
+
     fn picked(&self, handle: u32) -> Result<PathBuf, String> {
         self.picked
             .get(handle as usize)

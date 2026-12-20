@@ -6,11 +6,10 @@ use std::path::PathBuf;
 use ircx_core::SessionCommand;
 use ircx_ipc::{
     AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, ChatMessage,
-    CommandOutcome, ComposerAction, FileToUpload, HistoryRequest, IgnoredPerson, InstalledPlugin,
-    Member, MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
+    CommandOutcome, ComposerAction, HistoryRequest, IgnoredPerson, InstalledPlugin, Member,
+    MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
     PluginPermissionInfo, Query, SaslConfig, SaslMechanism, SearchHit, SearchRequest, TargetName,
-    ThemeSource, Transfer, TransferSettings, TraySettings, UploadProvider, UploadedFile,
-    WatchedPerson,
+    ThemeSource, Transfer, TransferSettings, TraySettings, WatchedPerson,
 };
 use ircx_store::{in_words, Store, StoreError};
 use tauri::State;
@@ -28,11 +27,6 @@ mod transfers;
 #[cfg(not(feature = "dcc"))]
 #[path = "commands/without_dcc.rs"]
 mod transfers;
-#[cfg(feature = "uploads")]
-mod uploads;
-#[cfg(not(feature = "uploads"))]
-#[path = "commands/without_uploads.rs"]
-mod uploads;
 
 pub use self::export::*;
 pub use self::history::*;
@@ -41,7 +35,6 @@ pub use self::networks::*;
 pub use self::plugins::*;
 pub use self::settings::*;
 pub use self::transfers::*;
-pub use self::uploads::*;
 
 #[tauri::command]
 pub async fn get_snapshot(app: State<'_, App>) -> Result<AppSnapshot, String> {
@@ -54,7 +47,6 @@ pub async fn get_snapshot(app: State<'_, App>) -> Result<AppSnapshot, String> {
 pub async fn build_features() -> Result<BuildFeatures, String> {
     Ok(BuildFeatures {
         dcc: cfg!(feature = "dcc"),
-        uploads: cfg!(feature = "uploads"),
     })
 }
 

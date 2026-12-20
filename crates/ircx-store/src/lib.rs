@@ -13,14 +13,15 @@ mod search;
 mod settings;
 
 pub use error::{in_words, StoreError};
+pub use settings::{LegacyForm, LegacyUploadProvider};
 
 use std::io::Write;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ircx_ipc::{
-    ChatMessage, HistoryRequest, NetworkConfig, NetworkId, S3Credentials, SaslConfig, SearchHit,
-    SearchRequest, TargetName, TransferSettings, UploadProvider,
+    ChatMessage, HistoryRequest, NetworkConfig, NetworkId, SaslConfig, SearchHit, SearchRequest,
+    TargetName, TransferSettings,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;

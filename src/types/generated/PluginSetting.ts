@@ -32,4 +32,9 @@ value: string | null,
  * Whether the field holds something the user entered. For a secret, the
  * only thing the window learns about it.
  */
-isSet: boolean, };
+isSet: boolean, 
+/**
+ * A `text` field holding an address the plugin may send requests to.
+ * The page says so beside it, because entering one is a grant.
+ */
+reaches: boolean, };

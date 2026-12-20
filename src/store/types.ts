@@ -299,14 +299,9 @@ export interface AppState {
    * on Networks and says which one in the same write.
    */
   setup: { network: string | null; link?: IrcLinkSetup } | null;
-  /** Paths the composer's attach button picked, waiting for the confirmation a
-   * drop gets. Here because the dialog that asks the question is mounted with
-   * the app rather than inside the pane whose button was pressed; `DropToUpload`
-   * clears this as it takes them. */
-  uploadRequest: string[] | null;
   /** Which optional parts this build has. Everything until the backend says
    * otherwise, because a full build is the usual one and a window that flashed
-   * its transfer and upload controls in would be worse than one that hid them
+   * its transfer controls in would be worse than one that hid them
    * a moment late in a build that leaves them out. */
   features: BuildFeatures;
   /** The network whose channel list is on screen, or null. Held rather than a

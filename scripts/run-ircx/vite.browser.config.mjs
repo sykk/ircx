@@ -2,7 +2,7 @@
 //
 // The app normally runs inside a Tauri webview, where `window.__TAURI_INTERNALS__`
 // exists. Several call sites reach for it without checking — `onFileDrop` in
-// src/lib/ipc.ts calls `getCurrentWindow()` the moment <DropToUpload> mounts —
+// src/lib/ipc.ts calls `getCurrentWindow()` the moment <DropFiles> mounts —
 // and the resulting synchronous throw unmounts the whole React tree, leaving a
 // window that is the right colour and completely empty.
 //

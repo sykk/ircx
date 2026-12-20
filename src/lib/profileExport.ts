@@ -7,9 +7,12 @@ import { storedOverrides } from "@/lib/theme/overrides";
 import { storedPresentation } from "@/lib/theme/presentation";
 import { storedSidebarCompact } from "@/lib/theme/sidebar";
 import { storedTypography } from "@/lib/theme/typography";
-import type { NetworkConfig, UploadProvider } from "@/types";
+import type { InstalledPlugin, NetworkConfig } from "@/types";
 
 export const PROFILE_VERSION = 1;
+
+/** The plugin ircx ships for uploads, whose settings a profile carries. */
+export const UPLOADS_PLUGIN = "uploads";
 
 function portableNetwork(config: NetworkConfig) {
   return {
@@ -35,14 +38,25 @@ function portableNetwork(config: NetworkConfig) {
   };
 }
 
-function portableUpload(provider: UploadProvider | null) {
-  if (provider === null) return null;
+/** The Uploads plugin's settings, in the shape profiles have always carried
+ * them: where files go and how, never the token, the secret key or the form's
+ * other fields, which can hold an API key. `null` when nothing was set. */
+function portableUpload(uploads: InstalledPlugin | undefined) {
+  if (uploads === undefined) return null;
+  const setting = (key: string) => {
+    const found = uploads.settings.find((field) => field.key === key);
+    if (found === undefined || found.kind === "secret") return null;
+    return found.value ?? found.default;
+  };
+  if (!uploads.settings.some((field) => field.isSet && field.kind !== "secret")) return null;
+  const shape = setting("shape");
+  const header = setting("header");
   return {
-    endpoint: publicEndpoint(provider.endpoint),
-    method: provider.method,
-    authHeader: provider.authHeader,
-    s3Region: provider.s3?.region ?? null,
-    formField: provider.form?.fileField ?? null,
+    endpoint: publicEndpoint(setting("endpoint") ?? ""),
+    method: shape === "put" || shape === "s3" ? "PUT" : "POST",
+    authHeader: shape === "s3" || header === null || header === "" ? null : header,
+    s3Region: shape === "s3" ? setting("region") : null,
+    formField: shape === "form" ? setting("file-field") : null,
   };
 }
 
@@ -60,10 +74,9 @@ function publicEndpoint(endpoint: string): string {
 }
 
 export async function buildPortableProfile() {
-  const [networks, uploadProvider, themes, plugins, highlightWords, mutedConversations] =
+  const [networks, themes, plugins, highlightWords, mutedConversations] =
     await Promise.all([
       ipc.listNetworkConfigs(),
-      ipc.getUploadProvider(),
       ipc.listThemes(),
       ipc.listPlugins(),
       ipc.highlightWords(),
@@ -88,7 +101,7 @@ export async function buildPortableProfile() {
       highlightWords,
       mutedConversations,
     },
-    uploadProvider: portableUpload(uploadProvider),
+    uploadProvider: portableUpload(plugins.find((plugin) => plugin.id === UPLOADS_PLUGIN)),
     plugins: plugins.map((plugin) => ({
       id: plugin.id,
       name: plugin.name,

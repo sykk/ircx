@@ -101,12 +101,6 @@ pub enum HttpError {
     #[error("{host} sent a reply ircx could not read as HTTP")]
     Malformed { host: String },
 
-    #[error(
-        "{url} redirected the upload to {to}, and ircx will not send a file somewhere \
-         you did not configure — point the provider at the address it redirected to"
-    )]
-    Redirected { url: String, to: String },
-
     #[error("{url} returned HTTP {status} — open it in your browser to see what it says")]
     Status { url: String, status: u16 },
 
@@ -129,172 +123,6 @@ pub enum HttpError {
     Refused { url: String, why: String },
 }
 
-/// How a file reaches the provider the user configured.
-///
-/// Deliberately not a [`FetchPolicy`] with a body bolted on. A fetch follows a
-/// URL somebody else posted; an upload goes to an address the user typed into
-/// their own settings, and the two differ on nearly every question that
-/// matters.
-#[derive(Debug, Clone)]
-#[cfg(feature = "uploads")]
-pub struct UploadPolicy {
-    /// `PUT` for storage that names the object by its path, `POST` for a host
-    /// that answers with the name it chose.
-    pub method: UploadMethod,
-    /// Covers resolution, connect, handshake and the whole body. Larger than a
-    /// preview's: the user is watching an upload they started, not a click.
-    pub timeout: Duration,
-    /// Most of a provider's answer is a URL, so this bounds a server spending
-    /// the client's memory on a reply nobody asked to be long.
-    pub max_reply_bytes: usize,
-    /// Sent verbatim, in order, after the ones the request builds itself. This
-    /// is where an `Authorization` goes.
-    pub headers: Vec<(String, String)>,
-    pub content_type: String,
-    /// True by default, which is the opposite of a fetch.
-    ///
-    /// A fetch refuses local addresses because the URL came from whoever spoke
-    /// in the channel and the machines behind the user's router are not theirs
-    /// to reach. An upload endpoint is the user's own configuration, and
-    /// self-hosted storage on a home network is the case the spec names first.
-    /// Refusing it would rule out the provider kind this was built for.
-    pub allow_local_addresses: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg(feature = "uploads")]
-pub enum UploadMethod {
-    Put,
-    Post,
-}
-
-#[cfg(feature = "uploads")]
-impl UploadMethod {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Put => "PUT",
-            Self::Post => "POST",
-        }
-    }
-}
-
-#[cfg(feature = "uploads")]
-impl Default for UploadPolicy {
-    fn default() -> Self {
-        Self {
-            method: UploadMethod::Put,
-            timeout: Duration::from_secs(120),
-            max_reply_bytes: 64 * 1024,
-            headers: Vec::new(),
-            content_type: "application/octet-stream".into(),
-            allow_local_addresses: true,
-        }
-    }
-}
-
-/// What the provider said, for the caller to read a link out of.
-#[derive(Debug, Clone)]
-#[cfg(feature = "uploads")]
-pub struct Uploaded {
-    pub status: u16,
-    pub body: String,
-}
-
-/// Sends `body` to `url` and returns what the provider answered.
-///
-/// No redirect is followed. A redirect on a request carrying a body is
-/// ambiguous — 307 and 308 preserve the method and the older codes historically
-/// do not — and following one would put the user's file on a host they never
-/// configured. It is refused with the address that tried, which is something
-/// they can act on.
-#[cfg(feature = "uploads")]
-pub async fn upload(url: &str, body: &[u8], policy: &UploadPolicy) -> Result<Uploaded, HttpError> {
-    let target = Target::parse(url)?;
-    let host = target.host.clone();
-    timeout(policy.timeout, send(target, body, policy))
-        .await
-        .map_err(|_| HttpError::Timeout {
-            host,
-            timeout: policy.timeout,
-        })?
-}
-
-#[cfg(feature = "uploads")]
-async fn send(target: Target, body: &[u8], policy: &UploadPolicy) -> Result<Uploaded, HttpError> {
-    let mut stream = connect(&target, policy.allow_local_addresses).await?;
-    let io = |source| HttpError::Connect {
-        host: target.host.clone(),
-        source,
-    };
-
-    stream
-        .write_all(&target.upload_head(body.len(), policy))
-        .await
-        .map_err(io)?;
-    stream.write_all(body).await.map_err(io)?;
-    stream.flush().await.map_err(io)?;
-
-    let mut buffer = Vec::with_capacity(READ_CHUNK);
-    let head = loop {
-        if let Some(head) = parse_head(&buffer, &target.host)? {
-            break head;
-        }
-        if buffer.len() > MAX_HEAD_BYTES || !fill(&mut stream, &mut buffer).await.map_err(io)? {
-            return Err(HttpError::Malformed {
-                host: target.host.clone(),
-            });
-        }
-    };
-
-    if (300..400).contains(&head.status) {
-        return Err(HttpError::Redirected {
-            url: target.url(),
-            to: head.location.unwrap_or_default(),
-        });
-    }
-    // 200 with a link, 201 with a Location, 204 with nothing: all three mean
-    // the file is there, and which one a provider picks is its own business.
-    if !(200..300).contains(&head.status) {
-        return Err(HttpError::Status {
-            url: target.url(),
-            status: head.status,
-        });
-    }
-
-    buffer.drain(..head.consumed);
-    // A host that frames its reply gets it read the way a fetch reads one.
-    // Without this the framing arrives as the answer, and a host whose reply is
-    // the link — which is the whole of what a form host's reply is for — hands
-    // back `24\r\nhttps://…\r\n0`. Found against litterbox.
-    let buffer = match head.chunked {
-        true => read_chunked(&mut stream, buffer, &target, policy.max_reply_bytes).await?,
-        false => {
-            while buffer.len() <= policy.max_reply_bytes {
-                if !fill(&mut stream, &mut buffer).await.map_err(io)? {
-                    break;
-                }
-            }
-            if buffer.len() > policy.max_reply_bytes {
-                return Err(HttpError::TooLarge {
-                    url: target.url(),
-                    max: policy.max_reply_bytes,
-                });
-            }
-            buffer
-        }
-    };
-
-    Ok(Uploaded {
-        status: head.status,
-        // A `Location` is the answer when there is one: a provider that returns
-        // 201 puts the object's address there and leaves the body empty.
-        body: match head.location {
-            Some(location) => location,
-            None => String::from_utf8_lossy(&buffer).trim().to_string(),
-        },
-    })
-}
-
 /// Fetches `url` whole, or fails. Nothing calls this except on a user action.
 pub async fn fetch(url: &str, policy: &FetchPolicy) -> Result<Fetched, HttpError> {
     let target = Target::parse(url)?;
@@ -305,44 +133,6 @@ pub async fn fetch(url: &str, policy: &FetchPolicy) -> Result<Fetched, HttpError
             host,
             timeout: policy.timeout,
         })?
-}
-
-/// What a server answers for `url` without sending the body.
-///
-/// For one question only: whether an address this client just handed somebody
-/// can be opened by them. No redirect is followed — a redirect is a different
-/// address, and the caller asked about this one.
-pub async fn head(url: &str, policy: &FetchPolicy) -> Result<u16, HttpError> {
-    let target = Target::parse(url)?;
-    let host = target.host.clone();
-    timeout(policy.timeout, head_status(target, policy))
-        .await
-        .map_err(|_| HttpError::Timeout {
-            host,
-            timeout: policy.timeout,
-        })?
-}
-
-async fn head_status(target: Target, policy: &FetchPolicy) -> Result<u16, HttpError> {
-    let mut stream = connect(&target, policy.allow_local_addresses).await?;
-    let io = |source| HttpError::Connect {
-        host: target.host.clone(),
-        source,
-    };
-    stream.write_all(&target.head_bytes()).await.map_err(io)?;
-    stream.flush().await.map_err(io)?;
-
-    let mut buffer = Vec::with_capacity(READ_CHUNK);
-    loop {
-        if let Some(head) = parse_head(&buffer, &target.host)? {
-            return Ok(head.status);
-        }
-        if buffer.len() > MAX_HEAD_BYTES || !fill(&mut stream, &mut buffer).await.map_err(io)? {
-            return Err(HttpError::Malformed {
-                host: target.host.clone(),
-            });
-        }
-    }
 }
 
 async fn follow(mut target: Target, policy: &FetchPolicy) -> Result<Fetched, HttpError> {
@@ -572,18 +362,6 @@ fn parse_head(buffer: &[u8], host: &str) -> Result<Option<Head>, HttpError> {
     Ok(Some(head))
 }
 
-/// The `Host` header and request path this client will send for `url`.
-///
-/// Exposed for signing. An AWS signature covers the host and the path exactly
-/// as they go on the wire, so deriving them a second time in the caller would
-/// be two parsers that have to agree — and the failure when they stop agreeing
-/// is a signature the provider rejects with no clue why.
-#[cfg(feature = "uploads")]
-pub fn signing_target(url: &str) -> Result<(String, String), HttpError> {
-    let target = Target::parse(url)?;
-    Ok((target.host_header(), target.path.clone()))
-}
-
 #[derive(Debug)]
 struct Target {
     https: bool,
@@ -659,57 +437,6 @@ impl Target {
 
     fn url(&self) -> String {
         format!("{}{}", self.origin(), self.path)
-    }
-
-    /// The head of an upload, with the body's length declared so the provider
-    /// can refuse it before reading a byte.
-    ///
-    /// The configured headers go last, so a provider needing an odd `Host` or
-    /// its own `Content-Type` can say so and be believed. Nothing is validated
-    /// here beyond the framing: a header carrying a newline would let the user
-    /// write a second request into their own, so that is refused.
-    #[cfg(feature = "uploads")]
-    fn upload_head(&self, length: usize, policy: &UploadPolicy) -> Vec<u8> {
-        let host = self.host_header();
-        let mut head = format!(
-            "{} {} HTTP/1.1\r\n\
-             Host: {host}\r\n\
-             User-Agent: ircx/{}\r\n\
-             Content-Type: {}\r\n\
-             Content-Length: {length}\r\n\
-             Accept-Encoding: identity\r\n\
-             Connection: close\r\n",
-            policy.method.name(),
-            self.path,
-            env!("CARGO_PKG_VERSION"),
-            single_line(&policy.content_type),
-        );
-        for (name, value) in &policy.headers {
-            head.push_str(&format!(
-                "{}: {}\r\n",
-                single_line(name),
-                single_line(value)
-            ));
-        }
-        head.push_str("\r\n");
-        head.into_bytes()
-    }
-
-    /// A `HEAD` for the same address, for asking whether a URL can be read
-    /// without reading it. A file the user just uploaded may be 25 MB, and the
-    /// question is only what the server answers.
-    fn head_bytes(&self) -> Vec<u8> {
-        format!(
-            "HEAD {} HTTP/1.1\r\n\
-             Host: {}\r\n\
-             User-Agent: ircx/{}\r\n\
-             Accept: */*\r\n\
-             Connection: close\r\n\r\n",
-            self.path,
-            self.host_header(),
-            env!("CARGO_PKG_VERSION"),
-        )
-        .into_bytes()
     }
 
     /// Absent by design: `Cookie`, `Referer`, `Authorization`, and any

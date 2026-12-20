@@ -158,9 +158,6 @@ export interface AppActions {
   openIrcSetup: (link: IrcLinkSetup) => void;
   /** Back to the list of networks, which is the form's way out. */
   closeSetup: () => void;
-  /** Hands picked files to the upload confirmation, or clears them once it has
-   * them. An empty list is nothing to confirm and clears it too. */
-  setUploadRequest: (paths: string[] | null) => void;
   /** What the backend says this build was compiled with. */
   setFeatures: (features: BuildFeatures) => void;
   /** Shows the channel list a network answered, or puts it away. */
@@ -241,8 +238,7 @@ const initialState: AppState = {
   searchOpen: false,
   searchMode: "search",
   setup: null,
-  uploadRequest: null,
-  features: { dcc: true, uploads: true },
+  features: { dcc: true },
   channelsOpen: null,
   highlightWords: [],
   awayAfter: null,
@@ -785,8 +781,6 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
   openIrcSetup: (link) => set({ setup: { network: null, link }, settings: "networks" }),
   closeSetup: () => set({ setup: null }),
 
-  setUploadRequest: (paths) =>
-    set({ uploadRequest: paths === null || paths.length === 0 ? null : paths }),
   setFeatures: (features) => set({ features }),
   showChannels: (network) => set({ channelsOpen: network }),
   browseChannels: (network) =>

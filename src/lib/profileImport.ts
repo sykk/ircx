@@ -1,11 +1,6 @@
-import type {
-  NetworkConfig,
-  PluginGrants,
-  SaslMechanism,
-  UploadMethod,
-  UploadProvider,
-} from "@/types";
+import type { NetworkConfig, PluginGrants, SaslMechanism } from "@/types";
 import { ipc } from "@/lib/ipc";
+import { UPLOADS_PLUGIN } from "@/lib/profileExport";
 import { sanitiseNotifications, storeNotifications, type Notifications } from "@/lib/notifications";
 import {
   DENSITIES,
@@ -52,6 +47,9 @@ interface PortableNetwork {
   awayMessage: string | null;
 }
 
+/** How the file is sent, as profiles have always spelled it. */
+type UploadMethod = "PUT" | "POST";
+
 interface PortableUploadProvider {
   endpoint: string;
   method: UploadMethod;
@@ -95,7 +93,7 @@ export interface PlannedNetwork {
 
 export type PlannedUpload =
   | { action: "unchanged" }
-  | { action: "save"; provider: UploadProvider }
+  | { action: "save"; endpoint: string; method: "PUT" | "POST" }
   | { action: "manual"; endpoint: string };
 
 export interface ProfileImportPlan {
@@ -107,6 +105,8 @@ export interface ProfileImportPlan {
   missingThemes: string[];
   missingPlugins: string[];
   upload: PlannedUpload;
+  /** Whether the Uploads plugin is here to take `upload`. */
+  uploadsInstalled: boolean;
 }
 
 export interface ProfileImportSummary {
@@ -267,6 +267,7 @@ export async function prepareProfileImport(contents: string): Promise<ProfileImp
     missingThemes: profile.appearance.installedThemes.filter((id) => !themeIds.has(id)),
     missingPlugins: profile.plugins.filter((plugin) => !pluginIds.has(plugin.id)).map((p) => p.name),
     upload: plannedUpload(profile.uploadProvider),
+    uploadsInstalled: pluginIds.has(UPLOADS_PLUGIN),
   };
 }
 
@@ -285,10 +286,13 @@ export async function applyProfileImport(plan: ProfileImportPlan): Promise<Profi
     if (network !== undefined) await ipc.setMuted(network, mute.target || null, true);
   }
 
-  // A build without uploads has nowhere to put a provider, and refusing one
-  // here would stop the import before the appearance below is applied.
-  if (plan.upload.action === "save" && useAppStore.getState().features.uploads) {
-    await ipc.saveUploadProvider(plan.upload.provider);
+  // Into the Uploads plugin's settings, when it is installed. Without it
+  // there is nowhere to put a provider, and refusing one here would stop the
+  // import before the appearance below is applied.
+  if (plan.upload.action === "save" && plan.uploadsInstalled) {
+    await ipc.setPluginSetting(UPLOADS_PLUGIN, "shape", plan.upload.method === "PUT" ? "put" : "post");
+    await ipc.setPluginSetting(UPLOADS_PLUGIN, "header", null);
+    await ipc.setPluginSetting(UPLOADS_PLUGIN, "endpoint", plan.upload.endpoint);
   }
 
   const appearance = plan.profile.appearance;
@@ -392,17 +396,7 @@ function plannedUpload(provider: PortableUploadProvider | null): PlannedUpload {
   if (provider.authHeader !== null || provider.s3Region !== null || provider.formField !== null) {
     return { action: "manual", endpoint: provider.endpoint };
   }
-  return {
-    action: "save",
-    provider: {
-      endpoint: provider.endpoint,
-      method: provider.method,
-      authHeader: null,
-      token: "",
-      s3: null,
-      form: null,
-    },
-  };
+  return { action: "save", endpoint: provider.endpoint, method: provider.method };
 }
 
 function record(value: unknown, error: string): Record<string, unknown> {

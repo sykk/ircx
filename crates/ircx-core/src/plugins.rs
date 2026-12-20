@@ -21,12 +21,12 @@ use ircx_ipc::{
     PluginGrants, PluginPermission, PluginPermissionInfo, PluginSetting, PluginSettingKind,
     PluginSettingOption,
 };
-use ircx_net::http::request::{Request, RequestBody, RequestPolicy};
+use ircx_net::http::request::{BodyPart, Request, RequestBody, RequestPolicy};
 use ircx_net::http::{fetch, FetchPolicy};
 use ircx_plugin::{
     ActionRequest, ArrivedMessage, CommandReply, CommandRequest, ContextMessage, Failure, Fetched,
-    Fetcher, Grants, Installed, Permission, PluginAction, PluginBody, PluginFailure, PluginRequest,
-    PluginResponse, PluginRuntime, Route, SettingKind, SettingSpec,
+    Fetcher, Grants, Installed, Permission, PluginAction, PluginBody, PluginFailure, PluginPart,
+    PluginRequest, PluginResponse, PluginRuntime, Route, SettingKind, SettingSpec,
 };
 
 use crate::dispatch;
@@ -261,10 +261,20 @@ pub fn request_for(request: &PluginRequest) -> (Request, RequestPolicy) {
                 PluginBody::Empty => RequestBody::Empty,
                 PluginBody::Bytes(bytes) => RequestBody::Bytes(bytes.clone()),
                 PluginBody::File(path) => RequestBody::File(path.clone()),
+                PluginBody::Parts(parts) => RequestBody::Parts(
+                    parts
+                        .iter()
+                        .map(|part| match part {
+                            PluginPart::Bytes(bytes) => BodyPart::Bytes(bytes.clone()),
+                            PluginPart::File(path) => BodyPart::File(path.clone()),
+                        })
+                        .collect(),
+                ),
             },
         },
         RequestPolicy {
             idle: REQUEST_IDLE,
+            allow_local_addresses: request.user_named_host,
             ..RequestPolicy::default()
         },
     )
@@ -373,6 +383,7 @@ fn describe_setting(installed: &Installed, spec: &SettingSpec) -> PluginSetting 
         default: spec.default_value(),
         value,
         is_set,
+        reaches: spec.reaches(),
     }
 }
 

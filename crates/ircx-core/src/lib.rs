@@ -33,6 +33,7 @@ mod task;
 mod text;
 #[cfg(feature = "dcc")]
 mod transfers;
+pub mod uploads;
 mod who;
 
 pub use caps::SUPPORTED as SUPPORTED_CAPS;
@@ -56,5 +57,5 @@ pub use transfers::{TransferEndpoint, TransferJob};
 /// through the same types the session enforces against.
 pub use ircx_plugin::{
     ActionSpec, CommandSpec, Grants, Installed, LibraryError, Limits as PluginLimits, Manifest,
-    Permission, PluginFailure, PluginRuntime, SecretStore, Secrets,
+    Offered, Permission, PluginFailure, PluginRuntime, SecretStore, Secrets,
 };

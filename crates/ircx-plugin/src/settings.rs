@@ -48,6 +48,14 @@ pub enum SettingKind {
     Text {
         #[serde(default)]
         default: Option<String>,
+        /// The field holds an address, and the plugin may send requests to
+        /// its host once the user has entered one: for a service the user
+        /// chooses, such as their own upload server, which no manifest can
+        /// name in advance. Entering the address is the grant, so the field
+        /// only takes an `https://` URL, and `network-requests` must still
+        /// be granted.
+        #[serde(default)]
+        reach: bool,
     },
     /// A password, token or key. Kept in the keyring, never shown again once
     /// entered, and read only with `use-secrets`.
@@ -82,10 +90,15 @@ impl SettingSpec {
         matches!(self.kind, SettingKind::Secret)
     }
 
+    /// Whether the plugin may reach the host of the address entered here.
+    pub fn reaches(&self) -> bool {
+        matches!(self.kind, SettingKind::Text { reach: true, .. })
+    }
+
     /// What `config-get` answers when the user has entered nothing.
     pub fn default_value(&self) -> Option<String> {
         match &self.kind {
-            SettingKind::Text { default } => default.clone(),
+            SettingKind::Text { default, .. } => default.clone(),
             SettingKind::Secret => None,
             SettingKind::Toggle { default } => Some(default.to_string()),
             SettingKind::Select { default, .. } => default.clone(),
@@ -100,12 +113,15 @@ impl SettingSpec {
     pub fn accept(&self, value: &str) -> Result<String, SettingError> {
         let label = &self.label;
         match &self.kind {
-            SettingKind::Text { .. } => {
+            SettingKind::Text { reach, .. } => {
                 if value.chars().count() > MAX_TEXT {
                     return Err(SettingError::TooLong(label.clone()));
                 }
                 if value.chars().any(char::is_control) {
                     return Err(SettingError::Control(label.clone()));
+                }
+                if *reach && !value.is_empty() && reached_host(value).is_none() {
+                    return Err(SettingError::NotAnAddress(label.clone()));
                 }
                 Ok(value.to_owned())
             }
@@ -168,7 +184,7 @@ impl SettingSpec {
             ));
         }
         match &self.kind {
-            SettingKind::Text { default } => {
+            SettingKind::Text { default, .. } => {
                 if let Some(default) = default {
                     self.default_accepted(default)?;
                 }
@@ -241,6 +257,16 @@ pub(crate) fn check(settings: &[SettingSpec]) -> Result<(), ManifestError> {
     Ok(())
 }
 
+/// The host of an address a `reach` field may hold, or `None` when it is not
+/// one: only `https://`, because the user is choosing where their files and
+/// credentials go, and a plain-text address would send them in the clear.
+pub(crate) fn reached_host(value: &str) -> Option<String> {
+    value
+        .starts_with("https://")
+        .then(|| crate::net::host_of(value))
+        .flatten()
+}
+
 /// The shortest way to write `n` that reads back as `n`.
 fn number(n: f64) -> String {
     format!("{n}")
@@ -293,6 +319,8 @@ pub enum SettingError {
     NotANumber(String),
     #[error("{0} is outside the range this plugin accepts")]
     OutOfRange(String),
+    #[error("{0} has to be an address starting with https://")]
+    NotAnAddress(String),
     #[error("{0} could not be kept: {1}")]
     Unkept(String, String),
 }
@@ -382,6 +410,18 @@ impl Settings {
 
     pub(crate) fn spec(&self, key: &str) -> Option<&SettingSpec> {
         self.specs.iter().find(|spec| spec.key == key)
+    }
+
+    /// Whether `host` is the host of an address the user entered in a
+    /// `reach` field. A default does not count: the user has to have typed
+    /// it, or the manifest would be naming hosts by another route.
+    pub(crate) fn reaches_host(&self, host: &str) -> bool {
+        self.specs.iter().filter(|spec| spec.reaches()).any(|spec| {
+            self.values
+                .get(&spec.key)
+                .and_then(|value| reached_host(value))
+                .is_some_and(|reached| reached.eq_ignore_ascii_case(host))
+        })
     }
 }
 
@@ -473,7 +513,10 @@ mod tests {
 
     #[test]
     fn text_takes_no_line_breaks_and_a_secret_is_never_empty() {
-        let text = spec(SettingKind::Text { default: None });
+        let text = spec(SettingKind::Text {
+            default: None,
+            reach: false,
+        });
         assert!(matches!(text.accept("a\nb"), Err(SettingError::Control(_))));
         assert!(text.accept("").is_ok(), "an empty text field is a value");
         assert!(matches!(
@@ -520,6 +563,69 @@ mod tests {
         assert_eq!(
             kept(&settings, values),
             BTreeMap::from([("field".to_string(), "true".to_string())])
+        );
+    }
+
+    fn address() -> SettingSpec {
+        spec(SettingKind::Text {
+            default: Some("https://catbox.moe/user/api.php".into()),
+            reach: true,
+        })
+    }
+
+    /// Entering an address is a grant, so an address field takes only one
+    /// that names a host over https: a plain `http://` one would send files
+    /// and tokens in the clear, and anything else names no host at all.
+    #[test]
+    fn an_address_field_takes_only_an_https_address() {
+        let field = address();
+        assert!(field.accept("https://files.example.com/{name}").is_ok());
+        assert!(field.accept("").is_ok(), "empty is not set");
+        for refused in [
+            "http://files.example.com",
+            "files.example.com",
+            "https://",
+            "https://user@evil.example/",
+        ] {
+            assert!(
+                matches!(field.accept(refused), Err(SettingError::NotAnAddress(_))),
+                "{refused}"
+            );
+        }
+    }
+
+    /// The host the user typed is reachable, and only that one: the
+    /// default is the manifest's choice, and a manifest names its hosts in
+    /// `hosts`, where the install dialogue shows them.
+    #[test]
+    fn only_an_address_the_user_entered_reaches_its_host() {
+        let mut settings = Settings {
+            specs: vec![address()],
+            ..Settings::none()
+        };
+        assert!(
+            !settings.reaches_host("catbox.moe"),
+            "a default grants nothing"
+        );
+
+        settings
+            .values
+            .insert("field".into(), "https://Up.Example.com:8443/x".into());
+        assert!(settings.reaches_host("up.example.com"));
+        assert!(!settings.reaches_host("example.com"));
+
+        let mut plain = spec(SettingKind::Text {
+            default: None,
+            reach: false,
+        });
+        plain.key = "other".into();
+        settings.specs.push(plain);
+        settings
+            .values
+            .insert("other".into(), "https://elsewhere.example".into());
+        assert!(
+            !settings.reaches_host("elsewhere.example"),
+            "a field that does not reach grants nothing"
         );
     }
 }

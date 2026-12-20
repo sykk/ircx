@@ -8,7 +8,7 @@ enforce every permission by refusing the corresponding function. A native subpro
 and network access.
 
 The interface is `crates/ircx-plugin/wit/plugin.wit`, package
-`ircx:plugin@0.2.2`. Anything that breaks a plugin changes the minor version;
+`ircx:plugin@0.2.3`. Anything that breaks a plugin changes the minor version;
 adding a host function changes only the patch. ircx loads a plugin built for any
 0.2.x up to its own, because an older one imports a subset of what the host
 offers — `settings.rs::a_plugin_built_for_an_earlier_patch_version_still_runs`
@@ -157,7 +157,8 @@ from inside a plugin.
 | `host.config-get(key)`, a secret setting | `use-secrets` |
 | `on-action` | `add-actions`, and the action declared in the manifest |
 | `host.file-read(handle, offset, length)` | `read-picked-files`, and a handle this instance was given |
-| `host.start-request(request)` | `network-requests` and the URL's host among the granted hosts; `read-picked-files` as well for a file body |
+| `host.start-request(request)` | `network-requests` and the URL's host among the granted hosts or an address the user entered in a setting that reaches; `read-picked-files` as well for a file body |
+| `host.start-request-parts(request, parts)` | the same, with `read-picked-files` for any file among the parts |
 | `on-http-done` | nothing more: it answers a request the plugin was allowed to start |
 | `run-command`'s answer | `render-content` |
 
@@ -237,6 +238,17 @@ declaring one without asking, is refused at install. The user can enter a
 secret before granting the permission, and the page says the plugin cannot read
 it yet.
 
+**An address the user enters can be a host it may reach.** A `text` field with
+`"reach": true` takes only an `https://` address, and once the user has entered
+one, `network-requests` reaches that address's host as if the manifest had
+named it. It is for a service the user chooses — their own upload server, their
+own bucket — which no manifest can name in advance. Entering the address is the
+grant, and the page says so under the field; `network-requests` must still be
+granted. A default does not count: the manifest names its own hosts in `hosts`,
+where the install dialogue shows them. A manifest that declares a field that
+reaches without asking for `network-requests` is refused at install, and one
+asking for `network-requests` may name no host if a field can.
+
 Settings outlive installing over the plugin, as its data does: they are what the
 user typed. Its grants do not, for the reason given above. Removing the plugin
 removes its secrets from the keyring with it.
@@ -284,7 +296,10 @@ nick, and each file's name, size and handle. The plugin never learns where a
 file is. It reads one through `file-read`, at most 1 MiB at a time, or names
 its handle as a request body. Handles last for the instance, so the next part
 of a multipart upload can be sent from `on-http-done`; a fresh instance holds
-none.
+none. Files dropped on the window are offered to an action that picks files, as
+if the user had pressed it and picked them: a dialogue confirms which files go,
+to which conversation, through which plugin's action, and asks which action
+when more than one could take them.
 
 **A request outlives the call.** `start-request` is checked in the sandbox —
 grant, host, method, and none of `Host`, `Content-Length` or the other framing
@@ -297,8 +312,15 @@ unreachable. That call may send, show text, and start the next request. A
 request gives up only when the far end has said nothing for 60 seconds: an
 upload of a large file is not held to a deadline it cannot meet.
 
-What it cannot do: follow a redirect, reach the user's own network (a granted
-host that resolves to a local address is refused), start more than four
+A body can also be sent in pieces, with `start-request-parts`: text the plugin
+built, a picked file, more text. A form upload is that shape, and the file in
+the middle is streamed from disk like any other file body, so the plugin never
+holds it.
+
+What it cannot do: follow a redirect, reach the user's own network (a host the
+manifest names that resolves to a local address is refused; one the user typed
+into a setting that reaches may be local, because self-hosted storage behind
+their own router is theirs to send to), start more than four
 requests in one call, build a body over 16 MiB in its own memory, or start a
 request from an annotator or a notification rule. Every one of those is a
 refusal the plugin sees.
@@ -683,13 +705,45 @@ is closed because a fetch per arriving message is the client reaching a remote
 URL on its own, and `host.store-*` works — it is the only way a rule can be about
 more than the message in front of it, such as the third failure this hour.
 
+## Plugins ircx ships with
+
+**Uploads** (`plugins/uploads`) sends a file you pick or drop to a server you
+choose — a form upload host such as Catbox, storage that takes a `PUT` or
+`POST`, or S3-compatible storage, signed — and posts the link. It is an
+ordinary plugin: `src-tauri/build.rs` builds it for `wasm32-wasip2` from its
+source on every build, so the component in the app is always the one in the
+repository, and ircx offers it to the library at every start.
+
+- It is installed the first time, granted nothing, like any install.
+- While it is still the one ircx installed, a newer ircx updates it in place
+  and keeps what the user granted it, narrowed to what the new version asks
+  for. `bundled.json` at the root of the library keeps the manifest ircx
+  installed, byte for byte: a `plugin.json` that differs from it is not ircx's,
+  whatever its id and version say.
+- One the user removed stays removed, and a plugin of their own under the id
+  `uploads` is theirs: ircx touches neither.
+
+An upload is signed with `UNSIGNED-PAYLOAD`, because the plugin never holds the
+file to hash it: the signature covers the request, and TLS covers the bytes.
+The address field reaches, so the plugin may send only to the server the user
+entered, or to Catbox, which its manifest names for the setup that needs no
+account. After an upload to the server it was sent to, it asks that server
+whether the link opens (a `HEAD`) and holds back a link to a private bucket
+rather than sending one nobody else can read. Its signing and provider logic is
+plain Rust with its own tests, including the example AWS publishes.
+
+**Moving from an earlier ircx.** An upload provider configured before uploads
+became a plugin is moved into Uploads' settings on the first start, its secret
+from one keyring entry to the other, and then forgotten. A provider that moves
+whole is granted what Uploads asks for, because uploads worked before the
+upgrade and should after it. One that does not (an `http://` address, which
+the plugin refuses) is granted nothing, and the plugins page shows what is left
+to fix. `ircx-core::uploads` does the move.
+
 ## What is not built
 
 - **Three plugin extension points.** Message renderers, link and attachment
   providers, and protocol adapters are outside this milestone.
-- **Dropping files on a plugin's action.** A drop still goes to the built-in
-  upload. Routing it to an action that picks files arrives with uploads
-  becoming a plugin.
 - **Transforming your own outgoing text.** Decided, not built: a plugin will be
   able to change what *you* are about to send, behind a permission of its own,
   and never what anybody else said or a raw line to the server.

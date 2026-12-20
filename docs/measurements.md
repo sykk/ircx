@@ -8,6 +8,88 @@ and installed size.
 includes and excludes. Where a figure has not been re-measured since the code
 moved under it, that is stated rather than implied.
 
+## Before and after the slimming plan
+
+The slimming plan ran from 2026-12-19 to 2026-12-20: a lighter `AGENTS.md`, the
+large files split, the tests moved to `sykk/ircx-tests`, DCC and uploads made
+optional, plugins moved from QuickJS to WebAssembly components, and uploads moved
+out of the host into a plugin ircx ships. **Before** is `32e33d8` (v0.1.1), taken
+on 2026-12-19; **after** is `6379b73` on 2026-12-20. Same machine, same method,
+for both.
+
+| | before | after | |
+|---|---|---|---|
+| application binary, default features | 14,625,584 B | 23,631,704 B | +8.59 MiB |
+| the same, `--no-default-features` | 14,303,920 B | 23,433,688 B | |
+| memory, PSS, run 1 | 325.8 MiB | 325.3 MiB | |
+| memory, PSS, run 2 | 348.1 MiB | 324.2 MiB | |
+| Rust code in this repository | 24,937 lines | 27,851 lines | +2,914 |
+| TypeScript code in `src/` | 30,693 lines | 29,753 lines | −940 |
+| test code in this repository | 57,172 lines | 5,605 lines | the rest in `ircx-tests` |
+| `AGENTS.md` | 24,601 B | 5,340 B | −78% |
+
+**The binary is bigger, and it is the plugin host.** Moving plugins to
+WebAssembly added 8.36 MiB on its own, measured as a back-to-back pair under
+[size](#size): wasmtime, Cranelift and the component model, less QuickJS. The
+Uploads plugin embedded in the binary is 175,788 bytes more. That leaves
+68,948 bytes for everything else in the plan put together, which includes the
+upload code, `sigv4.rs` and `ring`'s direct use leaving the host, and the
+settings, buttons and requests the host gained for plugins. Those were not
+measured one by one.
+
+**Leaving the default features out now saves 198,016 bytes, 193.4 KiB.** That is
+DCC alone, since uploads are no longer a feature. Before, DCC and uploads
+together saved 324.9 KiB.
+
+**Memory did not move.** The Rust side is 116.0 and 115.8 MiB, against 118.6
+and 118.2 before; `WebKitWebProcess` 172.3 both times, against 171.4 and 192.6;
+`WebKitNetworkProcess` 37.0 and 36.1, against 35.7 and 37.4. The second run
+before was the outlier: the first runs before and after are within 0.5 MiB of
+each other. None of the plugin host is touched by a client with nothing granted,
+and Uploads, though installed on the first start of the after build, is granted
+nothing and never compiled.
+
+**There is more Rust, and less of it is the host.** Of the 2,914 lines,
+885 are the Uploads plugin in `plugins/uploads` and 136 the example plugins, both
+built separately. The host gained 1,893:
+
+| | before | after | |
+|---|---|---|---|
+| `ircx-plugin` | 2,277 | 3,538 | +1,261 |
+| `ircx-core` | 11,632 | 12,391 | +759 |
+| `ircx-net` | 2,294 | 2,418 | +124 |
+| `ircx-store` | 3,028 | 3,107 | +79 |
+| `ircx-proto` | 399 | 399 | 0 |
+| `ircx-ipc` | 1,202 | 1,201 | −1 |
+| `src-tauri` | 4,105 | 3,776 | −329 |
+
+`ircx-plugin` is the component host, settings with secrets in the keyring,
+composer buttons, picked files and long requests, and the bundled-plugin
+install. In `ircx-core`, 508 of the 759 are plugins: carrying a plugin's long
+requests through the connection task (`task/requests.rs` is 205 of them),
+turning what plugins ask for into messages (+181 in `plugins.rs`), and moving the
+old upload settings into the plugin (`uploads.rs`, 122). The other 251 are
+mostly the split of `session.rs`, `dispatch.rs` and `task.rs` into sixteen
+modules, each with its own header and imports, together with the plugin wiring
+that landed in those modules; the two were not separated. `src-tauri` lost the upload commands and signing.
+
+**The tests moved, not shrank.** Before, 24,762 lines in `tests/` folders, 5,382
+in inline `#[cfg(test)]` modules and 27,028 in 92 frontend test files. After,
+only the inline modules stay, 5,605 lines; `sykk/ircx-tests` holds 27,516 lines
+of Rust, 452 of them the guest plugins, and 28,041 of TypeScript in 99 files.
+
+**Covers:** binaries from `npm run tauri build -- --no-bundle`, and with
+`-- --no-default-features`, frontend embedded, release profile, `stat -c%s`.
+Memory is `smaps_rollup` for the whole process tree 45 seconds after `exec`, on
+the real Wayland desktop with the GPU, connected to a local `ergo` with
+`#baseline` joined and 43 or 44 messages archived. Lines are git-tracked `.rs`
+and `.ts`/`.tsx` files, code counted up to the first `#[cfg(test)]` in each file.
+Rust 1.94.0 before and 1.99.0 after: the toolchain moved with the plan, and this
+pair does not separate what it changed. **Excludes** packaging, startup time,
+and any machine but this one. The memory figures above this section, from
+August, were taken on another machine and display and are not comparable with
+these.
+
 ## Startup
 
 | From process exec to | run 1 | run 2 | run 3 |
@@ -212,6 +294,10 @@ alternative and was not smaller once it needed Cranelift beside it. As with
 QuickJS, none of it is touched at launch by a user with no plugins.
 
 ### A build without DCC or uploads
+
+Historical: uploads stopped being a feature when they became a plugin, and DCC
+alone is what the default features add now. The current pair is under
+[before and after the slimming plan](#before-and-after-the-slimming-plan).
 
 | | measured | bytes | |
 |---|---|---|---|

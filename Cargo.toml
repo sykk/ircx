@@ -12,8 +12,8 @@ repository = "https://github.com/sykk/ircx"
 [workspace.dependencies]
 ircx-proto = { path = "crates/ircx-proto" }
 ircx-ipc = { path = "crates/ircx-ipc" }
-ircx-net = { path = "crates/ircx-net" }
-ircx-core = { path = "crates/ircx-core" }
+ircx-net = { path = "crates/ircx-net", default-features = false }
+ircx-core = { path = "crates/ircx-core", default-features = false }
 ircx-store = { path = "crates/ircx-store" }
 ircx-plugin = { path = "crates/ircx-plugin" }
 

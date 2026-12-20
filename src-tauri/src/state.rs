@@ -8,9 +8,11 @@ use ircx_core::{
     chosen_grants, describe_plugin, spawn_network_with_plugins, LibraryError, NetworkHandle,
     PluginRuntime, SessionCommand, SessionConfig,
 };
+#[cfg(feature = "dcc")]
+use ircx_ipc::Transfer;
 use ircx_ipc::{
     AppSnapshot, ConnectionStatus, InstalledPlugin, IrcxEvent, Network, NetworkConfig, NetworkId,
-    PluginGrants, SaslStatus, Severity, TargetName, Transfer,
+    PluginGrants, SaslStatus, Severity, TargetName,
 };
 use ircx_store::{OpenTarget, Store, StoreError};
 use tokio::sync::{mpsc, oneshot};

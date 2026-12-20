@@ -15,6 +15,7 @@ mod archive;
 mod caps;
 mod casemap;
 mod client;
+#[cfg(feature = "dcc")]
 pub mod dcc;
 mod dispatch;
 mod history;
@@ -30,6 +31,7 @@ mod session;
 mod sts;
 mod task;
 mod text;
+#[cfg(feature = "dcc")]
 mod transfers;
 mod who;
 
@@ -47,6 +49,7 @@ pub use session::{
 pub use task::{
     spawn_network, spawn_network_with_plugins, ArchiveWrites, NetworkHandle, SessionCommand,
 };
+#[cfg(feature = "dcc")]
 pub use transfers::{TransferEndpoint, TransferJob};
 
 /// The plugin system, re-exported so the application installs and grants

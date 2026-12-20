@@ -23,6 +23,7 @@ use crate::sasl;
 use crate::scram;
 use crate::sts;
 use crate::text;
+#[cfg(feature = "dcc")]
 use crate::transfers::{TransferJob, TransferRecord};
 use crate::who;
 use base64::engine::general_purpose::STANDARD;
@@ -134,15 +135,18 @@ pub enum Action {
     /// Open the connection this transfer needs and move the file. Everything
     /// the task layer has to decide is settled in here; what it reports back
     /// are the port it opened, how far it has got, and how it ended.
+    #[cfg(feature = "dcc")]
     RunTransfer(Box<TransferJob>),
     /// Stop a transfer's task wherever it got to. What is on disk stays there,
     /// which is what a later resume is built on.
+    #[cfg(feature = "dcc")]
     StopTransfer {
         id: String,
     },
     /// A resume this client agreed to, for a job already waiting to send. It
     /// arrives before the connection does, because the other side dials only
     /// after reading the agreement.
+    #[cfg(feature = "dcc")]
     ResumeTransferAt {
         id: String,
         from: u64,
@@ -543,10 +547,12 @@ pub struct SessionState {
     /// by its own id, by the port a handshake line names, and by the token a
     /// passive offer carries — and a map keyed on one of them would be searched
     /// for the other two anyway. There are never many.
+    #[cfg(feature = "dcc")]
     pub(crate) transfers: Vec<TransferRecord>,
     /// Names the next passive offer this client makes. Only has to be unique
     /// among the offers outstanding with one person at one time; a counter is
     /// what every client uses and what their parsers expect.
+    #[cfg(feature = "dcc")]
     pub(crate) next_transfer_token: u64,
 }
 
@@ -610,7 +616,9 @@ impl SessionState {
             typing_labels: VecDeque::new(),
             registration_secrets: None,
             first_pages: HashSet::new(),
+            #[cfg(feature = "dcc")]
             transfers: Vec::new(),
+            #[cfg(feature = "dcc")]
             next_transfer_token: 0,
         }
     }

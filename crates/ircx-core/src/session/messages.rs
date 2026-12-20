@@ -46,6 +46,7 @@ impl SessionState {
         // needs answering, and the line below would otherwise put a row saying
         // the reader had asked themselves for a CTCP into every conversation a
         // file was ever offered in.
+        #[cfg(feature = "dcc")]
         if let Some((request, args)) = text::ctcp(body) {
             if request.eq_ignore_ascii_case("DCC") && command == "PRIVMSG" {
                 if sender.is_self {

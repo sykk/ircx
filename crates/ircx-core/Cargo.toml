@@ -6,6 +6,12 @@ license.workspace = true
 repository.workspace = true
 build = "build.rs"
 
+[features]
+default = ["dcc"]
+# DCC file transfers: the handshake, the session's record of each transfer,
+# and the task that moves the bytes.
+dcc = ["ircx-net/dcc"]
+
 [dependencies]
 ircx-proto.workspace = true
 ircx-net.workspace = true

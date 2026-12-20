@@ -7,6 +7,7 @@ import type {
   Typography,
 } from "@/lib/theme";
 import type {
+  BuildFeatures,
   Channel,
   ChannelListing,
   ChatMessage,
@@ -298,6 +299,11 @@ export interface AppState {
    * the app rather than inside the pane whose button was pressed; `DropToUpload`
    * clears this as it takes them. */
   uploadRequest: string[] | null;
+  /** Which optional parts this build has. Everything until the backend says
+   * otherwise, because a full build is the usual one and a window that flashed
+   * its transfer and upload controls in would be worse than one that hid them
+   * a moment late in a build that leaves them out. */
+  features: BuildFeatures;
   /** The network whose channel list is on screen, or null. Held rather than a
    * boolean because a list belongs to the network that answered it. */
   channelsOpen: string | null;

@@ -27,6 +27,12 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
 
+      # DCC and uploads are Cargo features, on by default. A build without
+      # them has to compile, lint clean and pass its own tests too, or the
+      # features only exist on paper.
+      - run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
+      - run: cargo test --workspace --no-default-features
+
       # ts-rs writes the bindings during `cargo test`. A dirty tree here means
       # someone changed a Rust type without committing the regenerated TS.
       - name: Verify TypeScript bindings are current

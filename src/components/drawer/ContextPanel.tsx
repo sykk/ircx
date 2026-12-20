@@ -75,6 +75,7 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
     channel === undefined ? NOBODY : (s.ignored[channel.network] ?? NOBODY),
   );
   const toggleRoster = useAppStore((s) => s.toggleRoster);
+  const dcc = useAppStore((s) => s.features.dcc);
   const dragged = useAppStore((s) => s.rosterWidth);
   const ref = useRef<HTMLElement>(null);
   const [menu, setMenu] = useState<ContextMenuState | null>(null);
@@ -157,7 +158,9 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
           },
           { kind: "separator" },
           { kind: "action", label: "Message", onClick: () => void message() },
-          { kind: "action", label: "Send a file…", onClick: () => void sendFile() },
+          ...(dcc
+            ? [{ kind: "action" as const, label: "Send a file…", onClick: () => void sendFile() }]
+            : []),
           { kind: "action", label: "Whois", onClick: () => void run(`/whois ${member.nick}`) },
           {
             kind: "action",
@@ -197,7 +200,7 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
         ],
       });
     },
-    [channel, self, ignored, setSelectedNick],
+    [channel, self, ignored, setSelectedNick, dcc],
   );
 
   // A query or a console has nobody to list, and an empty column standing in

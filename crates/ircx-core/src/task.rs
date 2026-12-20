@@ -1,19 +1,25 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+#[cfg(feature = "dcc")]
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use ircx_ipc::HistoryRequest;
+#[cfg(feature = "dcc")]
+use ircx_ipc::Transfer;
 use ircx_ipc::{
     Channel, ChatMessage, CommandOutcome, ConnectionStatus, IrcxEvent, Member, Network, NetworkId,
-    PageBackOutcome, Query, Severity, TargetName, Transfer,
+    PageBackOutcome, Query, Severity, TargetName,
 };
+#[cfg(feature = "dcc")]
 use ircx_net::dcc::{self, TransferError};
 use ircx_net::{Backoff, BackoffPolicy, ConnectionConfig, LineSender, Transport, TransportEvent};
 use ircx_plugin::{AnnotateRequest, ArrivedMessage, Failure, NotifyRequest, PluginRuntime};
 use ircx_store::{OpenTarget, Store, StsPolicy};
-use tokio::sync::{mpsc, oneshot, watch};
+#[cfg(feature = "dcc")]
+use tokio::sync::watch;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::{interval_at, Instant};
 use tracing::warn;
@@ -21,12 +27,15 @@ use tracing::warn;
 use crate::archive::Archive;
 use crate::plugins::{self, PluginCall, CONTEXT_MESSAGES, HOOK_STRIKES};
 use crate::session::{Action, PageBack, Restored, SessionConfig, SessionState};
+#[cfg(feature = "dcc")]
 use crate::transfers::{TransferEndpoint, TransferJob};
 
 mod context;
 mod strikes;
+#[cfg(feature = "dcc")]
 mod transfer;
 use self::strikes::{out, report_stopped, strike, strike_cleared, Hook, Strikes};
+#[cfg(feature = "dcc")]
 use self::transfer::run_transfer;
 
 const COMMAND_QUEUE: usize = 64;
@@ -191,6 +200,7 @@ pub enum SessionCommand {
     /// Offer a file to somebody. `address` is what the offer names and `ports`
     /// is the range this client may open — both are settings, and neither is
     /// anything the session could work out on its own.
+    #[cfg(feature = "dcc")]
     OfferFile {
         nick: String,
         path: PathBuf,
@@ -205,6 +215,7 @@ pub enum SessionCommand {
     /// Take an offer. `path` is where the file lands and `resume_from` is how
     /// much of it is already there, both settled by the layer that can look at
     /// a disk.
+    #[cfg(feature = "dcc")]
     AcceptTransfer {
         id: String,
         path: PathBuf,
@@ -213,24 +224,30 @@ pub enum SessionCommand {
         address: IpAddr,
         reply: oneshot::Sender<Result<(), String>>,
     },
+    #[cfg(feature = "dcc")]
     DeclineTransfer {
         id: String,
     },
+    #[cfg(feature = "dcc")]
     CancelTransfer {
         id: String,
     },
+    #[cfg(feature = "dcc")]
     Transfers {
         reply: oneshot::Sender<Vec<Transfer>>,
     },
     /// A job opened a port. What is sent about it is the session's to decide.
+    #[cfg(feature = "dcc")]
     TransferListening {
         id: String,
         port: u16,
     },
+    #[cfg(feature = "dcc")]
     TransferProgress {
         id: String,
         at: u64,
     },
+    #[cfg(feature = "dcc")]
     TransferFinished {
         id: String,
         at: u64,
@@ -418,6 +435,7 @@ async fn run(
         strikes: Arc::default(),
         own_inbox,
         page_backs: Mutex::default(),
+        #[cfg(feature = "dcc")]
         transfers: Mutex::default(),
     };
 
@@ -434,6 +452,7 @@ async fn run(
     // that ended is the one that would have to carry anything more said about
     // it, and a task left running would go on writing to a file with nothing
     // able to report on it or stop it.
+    #[cfg(feature = "dcc")]
     for (_, running) in context.running_transfers().drain() {
         running.task.abort();
     }
@@ -730,6 +749,7 @@ async fn apply(
             active,
         } => session.react(&target, &message, &emoji, active),
         SessionCommand::Raw { line } => session.raw(&line),
+        #[cfg(feature = "dcc")]
         SessionCommand::OfferFile {
             nick,
             path,
@@ -745,6 +765,7 @@ async fn apply(
             let _ = reply.send(offered);
             actions
         }
+        #[cfg(feature = "dcc")]
         SessionCommand::AcceptTransfer {
             id,
             path,
@@ -758,14 +779,20 @@ async fn apply(
             let _ = reply.send(accepted);
             actions
         }
+        #[cfg(feature = "dcc")]
         SessionCommand::DeclineTransfer { id } => session.decline_transfer(&id),
+        #[cfg(feature = "dcc")]
         SessionCommand::CancelTransfer { id } => session.cancel_transfer(&id),
+        #[cfg(feature = "dcc")]
         SessionCommand::Transfers { reply } => {
             let _ = reply.send(session.transfers());
             Vec::new()
         }
+        #[cfg(feature = "dcc")]
         SessionCommand::TransferListening { id, port } => session.transfer_listening(&id, port),
+        #[cfg(feature = "dcc")]
         SessionCommand::TransferProgress { id, at } => session.transfer_progress(&id, at),
+        #[cfg(feature = "dcc")]
         SessionCommand::TransferFinished { id, at, failure } => {
             context.forget_transfer(&id);
             session.transfer_finished(&id, at, failure)
@@ -880,9 +907,11 @@ struct Context {
     page_backs: Mutex<HashMap<String, oneshot::Sender<PageBackOutcome>>>,
     /// The file transfers with a task behind them. Held here because a job is a
     /// socket and a `JoinHandle`, and `SessionState` holds neither.
+    #[cfg(feature = "dcc")]
     transfers: Mutex<HashMap<String, RunningTransfer>>,
 }
 
+#[cfg(feature = "dcc")]
 struct RunningTransfer {
     task: JoinHandle<()>,
     /// Where a send starts. Written when a resume is agreed, which for a file
@@ -1111,6 +1140,7 @@ mod tests {
             own_inbox: inbox.downgrade(),
             waiting: Arc::new(Waiting::default()),
             page_backs: Mutex::default(),
+            #[cfg(feature = "dcc")]
             transfers: Mutex::default(),
         }
     }

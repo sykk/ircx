@@ -7,6 +7,7 @@ import type {
   ArchiveScope,
   ArchiveSummary,
   AppSnapshot,
+  BuildFeatures,
   Attachment,
   ChatMessage,
   CommandOutcome,
@@ -86,6 +87,8 @@ function isConversation(target: string): boolean {
 /** Mirrors the Rust handlers in `src-tauri/src/commands.rs`. */
 export const ipc = {
   getSnapshot: () => invoke<AppSnapshot>("get_snapshot"),
+  /** Which optional parts this build was compiled with. */
+  buildFeatures: () => invoke<BuildFeatures>("build_features"),
   listNetworkConfigs: () => invoke<NetworkConfig[]>("list_network_configs"),
   saveNetwork: (config: NetworkConfig) =>
     invoke<string>("save_network", { config }),

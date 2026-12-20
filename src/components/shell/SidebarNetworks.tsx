@@ -65,6 +65,7 @@ function byName(a: string, b: string): number {
 
 export function SidebarNetworks() {
   const networks = useAppStore((s) => s.networks);
+  const dcc = useAppStore((s) => s.features.dcc);
   const networkOrder = useAppStore((s) => s.networkOrder);
   const channels = useAppStore((s) => s.channels);
   const queries = useAppStore((s) => s.queries);
@@ -415,7 +416,7 @@ export function SidebarNetworks() {
           onTogglePinned={() => togglePinnedTarget(row.id)}
           onClose={() => void closeConversation(conversation)}
           onSendFile={
-            row.kind === "query"
+            row.kind === "query" && dcc
               ? () => void offerFile(row.query.network, row.query.nick)
               : undefined
           }

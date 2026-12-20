@@ -3,7 +3,7 @@ import { insideTauri, ipc, onIrcxEvent } from "@/lib/ipc";
 import { notifyForEvents } from "@/lib/notifications";
 import { useAppStore } from "@/store";
 import { targetKey } from "@/store/keys";
-import type { IrcxEvent } from "@/types";
+import type { BuildFeatures, IrcxEvent } from "@/types";
 
 /**
  * Connects the store to the backend: subscribe first, then load the opening
@@ -135,10 +135,25 @@ function followFocus(): () => void {
   };
 }
 
+/** Which optional parts this build has. Answered with everything rather than
+ * failing, for the reason the transfers are: hiding controls is not worth the
+ * window. A build that leaves something out still answers its commands, in
+ * words, so the worst a wrong answer here does is show a button that says so.
+ * Awaited inside a `try`, so a harness with no `buildFeatures` at all lands
+ * here too rather than throwing before `Promise.all` is reached. */
+async function readFeatures(): Promise<BuildFeatures> {
+  try {
+    return await ipc.buildFeatures();
+  } catch (reason) {
+    console.warn("ircx could not ask which features this build has", reason);
+    return { dcc: true, uploads: true };
+  }
+}
+
 /** The snapshot is the same state the events describe, so it goes in as
  * events: networks first, then the targets that hang off them. */
 async function loadSnapshot(): Promise<void> {
-  const [snapshot, bookmarks, transfers] = await Promise.all([
+  const [snapshot, bookmarks, transfers, features] = await Promise.all([
     ipc.getSnapshot(),
     // Answered with nothing rather than failing, for the reason the transfers
     // below are: a conversation is not worth losing over the marks somebody
@@ -162,8 +177,10 @@ async function loadSnapshot(): Promise<void> {
       console.warn("ircx could not list the transfers in flight", reason);
       return [];
     }),
+    readFeatures(),
   ]);
   const { applyEvent } = useAppStore.getState();
+  useAppStore.getState().setFeatures(features);
 
   for (const network of snapshot.networks) applyEvent({ type: "networkUpdated", network });
   for (const channel of snapshot.channels) applyEvent({ type: "channelUpdated", channel });

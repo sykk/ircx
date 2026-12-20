@@ -36,6 +36,7 @@ export type { NetworkConfig } from "./generated/NetworkConfig";
 export type { PageBackOutcome } from "./generated/PageBackOutcome";
 export type { PluginCommand } from "./generated/PluginCommand";
 export type { PluginGrants } from "./generated/PluginGrants";
+export type { BuildFeatures } from "./generated/BuildFeatures";
 export type { FileToUpload } from "./generated/FileToUpload";
 export type { UploadMethod } from "./generated/UploadMethod";
 export type { S3Credentials } from "./generated/S3Credentials";

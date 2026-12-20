@@ -13,6 +13,7 @@ import {
 } from "@/lib/theme";
 import {
   SERVER_TARGET,
+  type BuildFeatures,
   type ChatMessage,
   type InstalledPlugin,
   type IrcxEvent,
@@ -159,6 +160,8 @@ export interface AppActions {
   /** Hands picked files to the upload confirmation, or clears them once it has
    * them. An empty list is nothing to confirm and clears it too. */
   setUploadRequest: (paths: string[] | null) => void;
+  /** What the backend says this build was compiled with. */
+  setFeatures: (features: BuildFeatures) => void;
   /** Shows the channel list a network answered, or puts it away. */
   showChannels: (network: string | null) => void;
   browseChannels: (network: string) => void;
@@ -237,6 +240,7 @@ const initialState: AppState = {
   searchMode: "search",
   setup: null,
   uploadRequest: null,
+  features: { dcc: true, uploads: true },
   channelsOpen: null,
   highlightWords: [],
   awayAfter: null,
@@ -779,6 +783,7 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
 
   setUploadRequest: (paths) =>
     set({ uploadRequest: paths === null || paths.length === 0 ? null : paths }),
+  setFeatures: (features) => set({ features }),
   showChannels: (network) => set({ channelsOpen: network }),
   browseChannels: (network) =>
     set((s) => {

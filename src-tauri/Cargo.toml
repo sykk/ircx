@@ -15,7 +15,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 # Already in the tree under rustls; the file's name needs bytes nobody can guess.
-ring = "0.17"
+ring = { version = "0.17", optional = true }
 notify-rust = "4.18"
 ircx-ipc.workspace = true
 ircx-core.workspace = true
@@ -44,9 +44,15 @@ gtk = "0.18"
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
+[features]
+default = ["dcc", "uploads"]
+# DCC file transfers. Off, the transfer commands answer that this build has
+# none, and the window hides everything to do with them.
+dcc = ["ircx-core/dcc", "ircx-net/dcc"]
+# Uploading to a configured provider. Off, the same, for uploads.
+uploads = ["ircx-net/uploads", "dep:ring"]
 # A walk-only escape from the single-instance lock, so a second ircx on this
 # machine does not make every launch exit 0 and hand off to the first.
-[features]
 walk = []
 
 [dev-dependencies]

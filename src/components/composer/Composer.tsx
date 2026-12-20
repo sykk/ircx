@@ -102,6 +102,7 @@ function ComposerFor({
   // shape rebuilds every pane in the window (#308), and the line comes back
   // through the draft while the reason for its refusal would not.
   const error = useAppStore((s) => s.composerError[view] ?? null);
+  const uploads = useAppStore((s) => s.features.uploads);
   useAnnounce(error);
   const setError = useCallback(
     (reason: string | null) => useAppStore.getState().setComposerError(view, reason),
@@ -521,17 +522,19 @@ function ComposerFor({
           className="selectable flex-1 resize-none bg-transparent text-[13px] leading-[1.5] outline-none"
           style={{ color: "var(--text-primary)" }}
         />
-        <button
-          type="button"
-          onClick={() => void attach()}
-          aria-label="Attach files"
-          // Flex rather than the emoji button's line box: an inline SVG sits on
-          // the baseline and would hang the icon a descender below its
-          // neighbour.
-          className="mb-0.5 inline-flex shrink-0 items-center rounded-[var(--radius-sm)] px-1 py-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-        >
-          <Icon name="paperclip" size={16} />
-        </button>
+        {uploads && (
+          <button
+            type="button"
+            onClick={() => void attach()}
+            aria-label="Attach files"
+            // Flex rather than the emoji button's line box: an inline SVG sits on
+            // the baseline and would hang the icon a descender below its
+            // neighbour.
+            className="mb-0.5 inline-flex shrink-0 items-center rounded-[var(--radius-sm)] px-1 py-0.5 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+          >
+            <Icon name="paperclip" size={16} />
+          </button>
+        )}
         <span
           className="relative shrink-0 pb-0.5"
           onBlur={(event) => {

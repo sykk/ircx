@@ -9,6 +9,7 @@ impl Waiting {
 }
 
 impl Context {
+    #[cfg(feature = "dcc")]
     pub(super) fn running_transfers(
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<String, RunningTransfer>> {
@@ -17,6 +18,7 @@ impl Context {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    #[cfg(feature = "dcc")]
     pub(super) fn forget_transfer(&self, id: &str) {
         self.running_transfers().remove(id);
     }
@@ -24,6 +26,7 @@ impl Context {
     /// Puts a transfer on its own task. Everything it reports comes back as a
     /// command, so the session hears about a port or a failure the same way it
     /// hears about a line from the server.
+    #[cfg(feature = "dcc")]
     pub(super) fn start_transfer(&self, job: TransferJob) {
         let id = job.id.clone();
         let (from, resumed) = watch::channel(job.from);
@@ -238,12 +241,15 @@ impl Context {
                         warn!(%error, "could not write the real name down");
                     }
                 }
+                #[cfg(feature = "dcc")]
                 Action::RunTransfer(job) => self.start_transfer(*job),
+                #[cfg(feature = "dcc")]
                 Action::StopTransfer { id } => {
                     if let Some(running) = self.running_transfers().remove(&id) {
                         running.task.abort();
                     }
                 }
+                #[cfg(feature = "dcc")]
                 Action::ResumeTransferAt { id, from } => {
                     if let Some(running) = self.running_transfers().get(&id) {
                         let _ = running.from.send(from);

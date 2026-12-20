@@ -36,6 +36,7 @@ export function StatusBar() {
   const networks = useNetworks();
   const otherProblems = problemNetworks(networks).filter(({ id }) => id !== network?.id);
   const seconds = useReconnectSeconds(network?.status ?? { state: "disconnected" });
+  const dcc = useAppStore((s) => s.features.dcc);
 
   return (
     <footer
@@ -68,7 +69,7 @@ export function StatusBar() {
             <Sasl status={network.sasl} />
           </>
         )}
-        <TransfersStatus />
+        {dcc && <TransfersStatus />}
         <Plugins />
       </span>
     </footer>

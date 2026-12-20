@@ -1,4 +1,5 @@
 import type { IconName } from "@/components/common/Icon";
+import type { BuildFeatures } from "@/types";
 
 export type SectionId =
   | "appearance"
@@ -43,3 +44,11 @@ export const SECTIONS: readonly Section[] = [
   { id: "diagnostics", name: "Diagnostics", icon: "settings" },
   { id: "networks", name: "Networks", icon: "globe" },
 ];
+
+/** Whether this build has a section at all. Uploads and Transfers configure
+ * optional parts, and a build without one has nothing for its page to set. */
+export function hasSection(id: SectionId, features: BuildFeatures): boolean {
+  if (id === "uploads") return features.uploads;
+  if (id === "transfers") return features.dcc;
+  return true;
+}

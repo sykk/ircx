@@ -247,6 +247,7 @@ impl App {
     ///
     /// A network that does not answer is left out rather than failing the
     /// call — the answer is a list, and a short list beats none.
+    #[cfg(feature = "dcc")]
     pub async fn transfers(&self) -> Vec<Transfer> {
         let senders: Vec<mpsc::Sender<SessionCommand>> =
             self.guard().values().map(NetworkHandle::commands).collect();
@@ -269,6 +270,7 @@ impl App {
 
     /// The host and port a network's connection goes to, which is what the
     /// address in an offer is worked out against.
+    #[cfg(feature = "dcc")]
     pub fn endpoint(&self, network: &NetworkId) -> Result<(String, u16), String> {
         let config = self.config(network)?;
         Ok((config.host, config.port))

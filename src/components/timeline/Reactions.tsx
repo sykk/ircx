@@ -16,6 +16,9 @@ const EmojiPicker = lazy(() =>
 
 const CHIP = "flex items-center rounded-[var(--radius-sm)] border px-2 py-[3px]";
 
+/** The row's own two, narrow enough together for --timeline-actions-col. */
+const PAIR = "flex items-center rounded-[var(--radius-sm)] border px-1.5 py-[3px]";
+
 /** `mb-1`/`mt-1`, as a number, because the room above has to be measured
  * against the same gap the picker is drawn with. */
 const PICKER_GAP = 4;
@@ -166,36 +169,18 @@ export function RowControls({
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
     >
+      {/* Two, in the column MessageRow reserves for them: reply, and `+` for
+          everything else. They once grew to six — three quick reactions and a
+          pin beside the pair — and spilled out of the column over the end of
+          the line they belonged to, which could then not be read or clicked.
+          The rest live at the top of the `+` menu, one click further. */}
       <span className="relative inline-flex gap-0.5">
-        {onPick !== null &&
-          mostUsed.map((emoji) => (
-            <button
-              key={emoji}
-              type="button"
-              aria-label={`React with ${emoji}`}
-              onClick={() => {
-                onPick(emoji);
-                recordRecent(emoji);
-                setMostUsed(quickReactions());
-              }}
-              className={clsx(CHIP, QUIET, "hover:bg-[var(--surface-hover)]")}
-            >
-              <span aria-hidden="true" className="text-[14px] leading-none">
-                {emoji}
-              </span>
-            </button>
-          ))}
-        {onBookmark !== null && (
-          <button type="button" aria-label={bookmarked ? "Remove bookmark" : "Bookmark this message"} aria-pressed={bookmarked} onClick={onBookmark} className={clsx(CHIP, QUIET, "hover:bg-[var(--surface-hover)]")} style={{ color: bookmarked ? "var(--accent)" : "var(--text-muted)" }}>
-            <Icon name="pin" size={14} />
-          </button>
-        )}
         {onReply !== null && (
           <button
             type="button"
             aria-label="Reply to this message"
             onClick={onReply}
-            className={clsx(CHIP, QUIET, "hover:bg-[var(--surface-hover)]")}
+            className={clsx(PAIR, QUIET, "hover:bg-[var(--surface-hover)]")}
             style={{ color: "var(--text-muted)" }}
           >
             <span
@@ -206,6 +191,10 @@ export function RowControls({
             </span>
           </button>
         )}
+        {onPick === null && onBookmark !== null && (
+          // No menu to hold it, so the pin keeps the second place.
+          <BookmarkButton onBookmark={onBookmark} bookmarked={bookmarked} look={PAIR} />
+        )}
         {onPick !== null && (
           <>
             <button
@@ -214,7 +203,7 @@ export function RowControls({
               aria-expanded={open}
               aria-label="Add a reaction"
               onClick={() => setOpen((was) => !was)}
-              className={clsx(CHIP, QUIET, "hover:bg-[var(--surface-hover)]")}
+              className={clsx(PAIR, QUIET, "hover:bg-[var(--surface-hover)]")}
               style={{ color: "var(--text-muted)" }}
             >
               <span
@@ -235,6 +224,40 @@ export function RowControls({
                   above ? "bottom-full mb-1" : "top-full mt-1",
                 )}
               >
+                <span className="mb-1 flex gap-0.5 border-b border-[var(--border-subtle)] pb-1">
+                  {mostUsed.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      aria-label={`React with ${emoji}`}
+                      onClick={() => {
+                        onPick(emoji);
+                        recordRecent(emoji);
+                        setMostUsed(quickReactions());
+                        setOpen(false);
+                        anchor.current?.focus();
+                      }}
+                      className={clsx(CHIP, QUIET, "hover:bg-[var(--surface-hover)]")}
+                    >
+                      <span aria-hidden="true" className="text-[14px] leading-none">
+                        {emoji}
+                      </span>
+                    </button>
+                  ))}
+                  {onBookmark !== null && (
+                    <span className="ml-auto">
+                      <BookmarkButton
+                        onBookmark={() => {
+                          onBookmark();
+                          setOpen(false);
+                          anchor.current?.focus();
+                        }}
+                        bookmarked={bookmarked}
+                        look={CHIP}
+                      />
+                    </span>
+                  )}
+                </span>
                 <Suspense fallback={null}>
                   <EmojiPicker
                     ariaLabel="React with"
@@ -251,6 +274,29 @@ export function RowControls({
         )}
       </span>
     </span>
+  );
+}
+
+function BookmarkButton({
+  onBookmark,
+  bookmarked,
+  look,
+}: {
+  onBookmark: () => void;
+  bookmarked: boolean;
+  look: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={bookmarked ? "Remove bookmark" : "Bookmark this message"}
+      aria-pressed={bookmarked}
+      onClick={onBookmark}
+      className={clsx(look, QUIET, "hover:bg-[var(--surface-hover)]")}
+      style={{ color: bookmarked ? "var(--accent)" : "var(--text-muted)" }}
+    >
+      <Icon name="pin" size={14} />
+    </button>
   );
 }
 

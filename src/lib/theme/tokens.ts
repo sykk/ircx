@@ -149,6 +149,8 @@ export const TOKEN_CATALOGUE: Readonly<Record<string, TokenSpec>> = {
   "--classic-channel": { group: "Classic lines", kind: "color" },
   "--member-op": { group: "Classic lines", kind: "color" },
   "--member-voice": { group: "Classic lines", kind: "color" },
+  "--classic-bar": { group: "Classic lines", kind: "color" },
+  "--classic-bar-text": { group: "Classic lines", kind: "color" },
 
   "--focus-ring-width": { group: "Focus ring", kind: "length" },
   "--focus-ring-offset": { group: "Focus ring", kind: "length" },

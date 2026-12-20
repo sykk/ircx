@@ -65,14 +65,23 @@ export function MemberList({
               >
                 {row.kind === "header" ? (
                   <div
+                    data-ui="member-group-header"
+                    data-group={row.group}
                     className={`flex h-full px-2 pb-1 font-[family-name:var(--font-ui)] text-[11px] whitespace-nowrap text-[var(--text-muted)] ${
                       row.group === "members"
                         ? "flex-col items-start justify-end gap-0.5"
                         : "items-end"
                     }`}
                   >
+                    {/* The count in a span of its own, separator and all, so a
+                        theme's ui.css can set it as irssi did, `-- ops (2)`,
+                        without the words changing. */}
                     <h3 className="tracking-wide uppercase">
                       {GROUP_LABEL[row.group]}
+                      <span data-ui="member-count">
+                        <span data-ui="member-count-separator"> · </span>
+                        {row.count}
+                      </span>
                     </h3>
                     {row.group === "members" && (
                       <span className="flex items-center gap-1 text-[10px] tracking-normal normal-case">

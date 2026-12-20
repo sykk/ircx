@@ -67,6 +67,7 @@ export function DateSeparator({ at }: { at: string }) {
   return <Rule tint="var(--text-faint)">{describeDay(at)}</Rule>;
 }
 
+/** The whole sentence, for a screen reader and the tooltip. */
 function clauses(seam: Seam): string {
   const size = [
     `${seam.messages} message${seam.messages === 1 ? "" : "s"}`,
@@ -75,6 +76,28 @@ function clauses(seam: Seam): string {
   ].join(", ");
   if (seam.mentions === 0) return size;
   return `${size} · ${seam.mentions} of them mention${seam.mentions === 1 ? "s" : ""} you`;
+}
+
+function shortSpan(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "<1 min";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} hr`;
+  return `${Math.round(hours / 24)} days`;
+}
+
+/** The same four counts READABILITY.md asks the seam for, in the fewest
+ * words that still say them: `9 new · 4 people · 21 min · 1 mention`. A seam
+ * is read in passing, and the sentence it replaces wrapped on a narrow pane. */
+function shortClauses(seam: Seam): string {
+  const parts = [
+    `${seam.messages} new`,
+    `${seam.people} ${seam.people === 1 ? "person" : "people"}`,
+    shortSpan(seam.spanMs),
+  ];
+  if (seam.mentions > 0) parts.push(`${seam.mentions} mention${seam.mentions === 1 ? "" : "s"}`);
+  return parts.join(" · ");
 }
 
 /**
@@ -119,7 +142,15 @@ export function UnreadDivider({
   seam: Seam;
   marker?: "pill" | "rule" | "dashes" | "label";
 }) {
-  const words = seam.messages === 0 ? "New messages" : clauses(seam);
+  const words =
+    seam.messages === 0 ? (
+      "New messages"
+    ) : (
+      <span title={clauses(seam)}>
+        <span aria-hidden>{shortClauses(seam)}</span>
+        <span className="sr-only">{clauses(seam)}</span>
+      </span>
+    );
   if (marker === "pill" || marker === "rule") {
     return (
       <Rule tint="var(--divider-unread)" pill={marker === "pill"}>
@@ -137,7 +168,7 @@ export function UnreadDivider({
         color: "var(--divider-unread)",
       }}
     >
-      {marker === "dashes" ? `── ${words} ──` : words}
+      {marker === "dashes" ? <>── {words} ──</> : words}
     </div>
   );
 }

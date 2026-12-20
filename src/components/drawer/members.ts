@@ -98,14 +98,14 @@ export function recentSpeakers(messages: readonly ChatMessage[]): string[] {
 }
 
 export type MemberRow =
-  | { kind: "header"; group: MemberGroup }
+  | { kind: "header"; group: MemberGroup; count: number }
   | { kind: "member"; member: Member };
 
 /** Sections to a flat row list, which is what the virtualiser indexes into. */
 export function toRows(sections: MemberSection[]): MemberRow[] {
   const rows: MemberRow[] = [];
   for (const section of sections) {
-    rows.push({ kind: "header", group: section.group });
+    rows.push({ kind: "header", group: section.group, count: section.members.length });
     for (const member of section.members) rows.push({ kind: "member", member });
   }
   return rows;

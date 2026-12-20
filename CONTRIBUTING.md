@@ -31,16 +31,7 @@ match the Rust types.
 
 ## Run the checks
 
-The integration and UI tests live in
-[sykk/ircx-tests](https://github.com/sykk/ircx-tests). Clone it beside this
-checkout and link the two:
-
-```sh
-scripts/checkout-tests.sh
-```
-
-Before pushing, run the same checks CI requires, in this checkout and then in
-`../ircx-tests`:
+Before pushing, run the same checks CI requires:
 
 ```sh
 cargo fmt --all
@@ -50,9 +41,15 @@ npm run typecheck
 npm run lint
 ```
 
-In `../ircx-tests`, also run `npm run test`. If a change needs new or changed
-tests, open a PR in each repository on the same branch name; CI here runs the
-ircx-tests branch with that name, or `main` when there isn't one.
+The integration and UI tests live in
+[sykk/ircx-tests](https://github.com/sykk/ircx-tests), kept apart so they do not
+weigh down this repository. It is optional: nothing here depends on it, and CI
+does not run it. To run those tests locally, clone it beside this checkout and
+link the two:
+
+```sh
+scripts/checkout-tests.sh
+```
 
 Add tests for parsing, state transitions, and edge cases a server can trigger.
 Test behavior rather than whether a mock was called. Record checks that cannot

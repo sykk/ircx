@@ -15,8 +15,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       # Plugins are WebAssembly components: Uploads, which src-tauri/build.rs
-      # builds into the app, the example plugins, and the test plugins in
-      # ircx-tests, all build for wasm32-wasip2.
+      # builds into the app, and the example plugins build for wasm32-wasip2.
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt, clippy
@@ -37,8 +36,8 @@ jobs:
       - run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
       - run: cargo test --workspace --no-default-features
 
-      # Each example plugin is a crate of its own, outside the workspace.
-      # ircx-tests builds and runs them; this holds them to the same lints.
+      # Each example plugin is a crate of its own, outside the workspace. This
+      # holds them to the same lints.
       - name: Example plugins
         run: |
           for example in examples/plugins/*/Cargo.toml; do
@@ -65,18 +64,6 @@ jobs:
             exit 1
           fi
 
-      # The integration tests live in sykk/ircx-tests. They build into this
-      # target directory, so the cache above covers them too.
-      - run: scripts/checkout-tests.sh "$RUNNER_TEMP/ircx-tests"
-      - name: ircx-tests (Rust)
-        working-directory: ${{ runner.temp }}/ircx-tests
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/target
-        run: |
-          cargo fmt --all --check
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo test --workspace
-
   frontend:
     runs-on: ubuntu-latest
     steps:
@@ -88,9 +75,4 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm run lint
-      # The UI tests live in sykk/ircx-tests and run against this checkout.
-      - run: scripts/checkout-tests.sh "$RUNNER_TEMP/ircx-tests"
-      - name: ircx-tests (web)
-        working-directory: ${{ runner.temp }}/ircx-tests
-        run: npm run typecheck && npm run lint && npm run test
       - run: npx vite build

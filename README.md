@@ -129,9 +129,10 @@ docs/                plugin model, design notes, measurements, manual checks
 scripts/             running and driving the app, fetching the tests
 ```
 
-Integration and UI tests live in [sykk/ircx-tests](https://github.com/sykk/ircx-tests);
-`scripts/checkout-tests.sh` clones it beside this checkout and links the two.
-Inline `#[cfg(test)]` modules stay here.
+Inline `#[cfg(test)]` modules stay here. Integration and UI tests live apart, in
+[sykk/ircx-tests](https://github.com/sykk/ircx-tests), for development only:
+`scripts/checkout-tests.sh` clones it beside this checkout. ircx does not need it
+to build, check or release.
 
 Architecture notes and contribution rules: [AGENTS.md](AGENTS.md).
 Product direction and scope: [ircclient.md](ircclient.md).

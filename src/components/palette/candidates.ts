@@ -1,5 +1,5 @@
 import { prepare, type Haystack } from "@/lib/fuzzy";
-import type { SectionId } from "@/components/settings/sections";
+import { hasSection, type SectionId } from "@/components/settings/sections";
 import { DEFAULT_BINDINGS, displayChord, type ActionId } from "@/lib/keybindings";
 import { COMMANDS } from "@/components/composer/commands";
 import { DENSITIES, type DensityId, type Theme } from "@/lib/theme";
@@ -140,7 +140,8 @@ export type CandidateSources = Pick<
   | "themeId"
   | "density"
   | "presentation"
->;
+> &
+  Partial<Pick<AppState, "features">>;
 
 /** Rebuilt when the store's channel, query, or network maps change — not per
  * keystroke. `prepare` is the expensive part and runs exactly once per label. */
@@ -324,6 +325,15 @@ export function buildCandidates(state: CandidateSources): Candidate[] {
   }
 
   for (const action of STATIC_ACTIONS) {
+    // Optional, so a caller with no reason to care gets the full list.
+    if (
+      state.features &&
+      action.action.type === "settings" &&
+      action.action.section !== undefined &&
+      !hasSection(action.action.section, state.features)
+    ) {
+      continue;
+    }
     candidates.push({
       id: `action:${action.label}`,
       kind: "action",

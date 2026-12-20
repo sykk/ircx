@@ -3,11 +3,14 @@ mod commands;
 mod events;
 mod message_notification;
 mod preview;
+#[cfg(feature = "uploads")]
 mod sigv4;
 mod state;
 mod themes;
+#[cfg(feature = "dcc")]
 mod transfers;
 mod tray;
+#[cfg(feature = "uploads")]
 mod upload;
 
 use std::sync::Arc;
@@ -185,6 +188,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             commands::get_snapshot,
+            commands::build_features,
             commands::list_network_configs,
             commands::save_network,
             commands::register_account,

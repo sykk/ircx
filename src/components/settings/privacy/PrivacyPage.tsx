@@ -3,6 +3,7 @@ import { Group, PrimaryButton, SecondaryButton, SelectField } from "@/components
 import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage";
 import { formatBytes } from "@/lib/bytes";
 import { chooseFile, chooseSavePath, ipc, reasonOr } from "@/lib/ipc";
+import { useAppStore } from "@/store";
 import type { SettingsScope } from "@/components/settings/scope";
 import type { ArchiveScope, ArchiveSummary } from "@/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
@@ -56,6 +57,7 @@ export function PrivacyPage({
   here: SettingsScope | null;
   onDone: () => void;
 }) {
+  const uploads = useAppStore((s) => s.features.uploads);
   const [summary, setSummary] = useState<ArchiveSummary | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [importPlan, setImportPlan] = useState<ProfileImportPlan | null>(null);
@@ -386,14 +388,18 @@ export function PrivacyPage({
                     {importPlan.profile.notifications.highlightWords.length === 1 ? "" : "s"},{" "}
                     {importPlan.mutes.length} mute{importPlan.mutes.length === 1 ? "" : "s"}
                   </dd>
-                  <dt className="text-[var(--text-muted)]">Uploads</dt>
-                  <dd>
-                    {importPlan.upload.action === "save"
-                      ? "Credential-free provider will be restored"
-                      : importPlan.upload.action === "manual"
-                        ? "Provider needs fields or credentials; configure it manually"
-                        : "Current provider stays"}
-                  </dd>
+                  {uploads && (
+                    <>
+                      <dt className="text-[var(--text-muted)]">Uploads</dt>
+                      <dd>
+                        {importPlan.upload.action === "save"
+                          ? "Credential-free provider will be restored"
+                          : importPlan.upload.action === "manual"
+                            ? "Provider needs fields or credentials; configure it manually"
+                            : "Current provider stays"}
+                      </dd>
+                    </>
+                  )}
                 </dl>
 
                 {(importPlan.missingThemes.length > 0 ||

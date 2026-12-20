@@ -342,8 +342,8 @@ already one directory per worktree — see Gotchas for what sharing one costs.
   did what it was built to do. `window.mjs` builds with the `walk` feature,
   which drops the plugin, and builds on every run because a binary an earlier
   run left may not carry it. Launching the app by hand, build the same way:
-  `cargo build --manifest-path src-tauri/Cargo.toml --no-default-features
-  --features walk`.
+  `cargo build --manifest-path src-tauri/Cargo.toml --features walk`, which
+  keeps the default `dcc` and `uploads` features beside it.
 - **Two checkouts must not share one target directory.** This entry used to say
   the opposite — that a fresh worktree rebuilds ~51G, so point
   `CARGO_TARGET_DIR` at another checkout's `target/`. Both halves were wrong.

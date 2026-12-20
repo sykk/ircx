@@ -1,6 +1,7 @@
 import clsx from "clsx";
 import { Icon } from "@/components/common/Icon";
-import { SECTIONS, type SectionId } from "./sections";
+import { useAppStore } from "@/store";
+import { SECTIONS, hasSection, type SectionId } from "./sections";
 
 /**
  * The section list. A `tablist` rather than a `nav` of links: nothing here
@@ -14,12 +15,13 @@ export function SettingsSidebar({
   section: SectionId;
   onChoose: (section: SectionId) => void;
 }) {
+  const features = useAppStore((s) => s.features);
   return (
     <div className="flex min-h-0 flex-col gap-4 border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)] px-3 py-5">
       <h1 className="px-2 text-[15px] font-semibold text-[var(--text-primary)]">Settings</h1>
 
       <div role="tablist" aria-orientation="vertical" className="flex flex-col gap-0.5">
-        {SECTIONS.map((entry) => {
+        {SECTIONS.filter((entry) => hasSection(entry.id, features)).map((entry) => {
           const chosen = entry.id === section;
           return (
             <button

@@ -202,6 +202,30 @@ the spike measured on its own at 793 KiB. The `network-requests` permission
 adds nothing to that: plugins fetch through `ircx-net`, which the binary
 already carried. None of it is touched at launch by a user with no plugins.
 
+### A build without DCC or uploads
+
+| | measured | bytes | |
+|---|---|---|---|
+| the application binary, default features | 2026-12-19 | 14,636,592 | 13.96 MiB |
+| the same, `--no-default-features` | 2026-12-19 | 14,303,920 | 13.64 MiB |
+
+**Leaving out DCC and uploads saves 332,672 bytes, 324.9 KiB, 2.3%.** That is
+ircx's own code: `ircx-net::dcc`, the session's transfer handling and the task
+that moves the bytes for DCC; `upload.rs`, `sigv4.rs` and the upload half of
+`ircx-net::http` for uploads. `ring` is the one crate that becomes optional, and
+it stays linked anyway, because rustls and SCRAM use it.
+
+**Covers:** `npm run tauri build -- --no-bundle`, then the same with
+`-- --no-default-features`, built back to back from one tree in one target
+directory. Frontend embedded in both, so the window's own code for the two
+features is in both. Release profile as above, Linux x86-64, `stat -c%s` on
+`target/release/ircx`. **Excludes** any packaging.
+
+The default build is 11,008 bytes larger than step 0's baseline of 14,625,584,
+taken the same way on the same machine earlier the same day. In between, the
+large files were split into modules (#708 to #713) and `build_features` was
+added. This pair was not measured to explain that difference, and it doesn't.
+
 ### The desktop notification
 
 `tauri-plugin-notification` added **180,832 bytes, 176.6 KiB**: 12,050,112 to

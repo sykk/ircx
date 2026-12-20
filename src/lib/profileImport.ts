@@ -285,7 +285,9 @@ export async function applyProfileImport(plan: ProfileImportPlan): Promise<Profi
     if (network !== undefined) await ipc.setMuted(network, mute.target || null, true);
   }
 
-  if (plan.upload.action === "save") {
+  // A build without uploads has nowhere to put a provider, and refusing one
+  // here would stop the import before the appearance below is applied.
+  if (plan.upload.action === "save" && useAppStore.getState().features.uploads) {
     await ipc.saveUploadProvider(plan.upload.provider);
   }
 

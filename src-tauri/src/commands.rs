@@ -1,13 +1,16 @@
 use std::io::Read;
-use std::path::{Path, PathBuf};
+#[cfg(feature = "dcc")]
+use std::path::Path;
+use std::path::PathBuf;
 
 use ircx_core::SessionCommand;
 use ircx_ipc::{
-    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, ChatMessage, CommandOutcome,
-    FileToUpload, HistoryRequest, IgnoredPerson, InstalledPlugin, Member, MutedConversation,
-    NetworkConfig, NetworkId, PageBackOutcome, PluginGrants, PluginPermissionInfo, Query,
-    SaslConfig, SaslMechanism, SearchHit, SearchRequest, TargetName, ThemeSource, Transfer,
-    TransferSettings, TraySettings, UploadProvider, UploadedFile, WatchedPerson,
+    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, ChatMessage,
+    CommandOutcome, FileToUpload, HistoryRequest, IgnoredPerson, InstalledPlugin, Member,
+    MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
+    PluginPermissionInfo, Query, SaslConfig, SaslMechanism, SearchHit, SearchRequest, TargetName,
+    ThemeSource, Transfer, TransferSettings, TraySettings, UploadProvider, UploadedFile,
+    WatchedPerson,
 };
 use ircx_store::{in_words, Store, StoreError};
 use tauri::State;
@@ -20,7 +23,15 @@ mod messages;
 mod networks;
 mod plugins;
 mod settings;
+#[cfg(feature = "dcc")]
 mod transfers;
+#[cfg(not(feature = "dcc"))]
+#[path = "commands/without_dcc.rs"]
+mod transfers;
+#[cfg(feature = "uploads")]
+mod uploads;
+#[cfg(not(feature = "uploads"))]
+#[path = "commands/without_uploads.rs"]
 mod uploads;
 
 pub use self::export::*;
@@ -35,6 +46,16 @@ pub use self::uploads::*;
 #[tauri::command]
 pub async fn get_snapshot(app: State<'_, App>) -> Result<AppSnapshot, String> {
     app.snapshot().await
+}
+
+/// What this build was compiled with, so the window can hide the settings
+/// pages, panels and buttons of a feature it leaves out.
+#[tauri::command]
+pub async fn build_features() -> Result<BuildFeatures, String> {
+    Ok(BuildFeatures {
+        dcc: cfg!(feature = "dcc"),
+        uploads: cfg!(feature = "uploads"),
+    })
 }
 
 #[cfg(test)]

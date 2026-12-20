@@ -131,6 +131,7 @@ pub enum HttpError {
 /// their own settings, and the two differ on nearly every question that
 /// matters.
 #[derive(Debug, Clone)]
+#[cfg(feature = "uploads")]
 pub struct UploadPolicy {
     /// `PUT` for storage that names the object by its path, `POST` for a host
     /// that answers with the name it chose.
@@ -156,11 +157,13 @@ pub struct UploadPolicy {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg(feature = "uploads")]
 pub enum UploadMethod {
     Put,
     Post,
 }
 
+#[cfg(feature = "uploads")]
 impl UploadMethod {
     fn name(self) -> &'static str {
         match self {
@@ -170,6 +173,7 @@ impl UploadMethod {
     }
 }
 
+#[cfg(feature = "uploads")]
 impl Default for UploadPolicy {
     fn default() -> Self {
         Self {
@@ -185,6 +189,7 @@ impl Default for UploadPolicy {
 
 /// What the provider said, for the caller to read a link out of.
 #[derive(Debug, Clone)]
+#[cfg(feature = "uploads")]
 pub struct Uploaded {
     pub status: u16,
     pub body: String,
@@ -197,6 +202,7 @@ pub struct Uploaded {
 /// do not — and following one would put the user's file on a host they never
 /// configured. It is refused with the address that tried, which is something
 /// they can act on.
+#[cfg(feature = "uploads")]
 pub async fn upload(url: &str, body: &[u8], policy: &UploadPolicy) -> Result<Uploaded, HttpError> {
     let target = Target::parse(url)?;
     let host = target.host.clone();
@@ -208,6 +214,7 @@ pub async fn upload(url: &str, body: &[u8], policy: &UploadPolicy) -> Result<Upl
         })?
 }
 
+#[cfg(feature = "uploads")]
 async fn send(target: Target, body: &[u8], policy: &UploadPolicy) -> Result<Uploaded, HttpError> {
     let mut stream = connect(&target, policy.allow_local_addresses).await?;
     let io = |source| HttpError::Connect {
@@ -566,6 +573,7 @@ fn parse_head(buffer: &[u8], host: &str) -> Result<Option<Head>, HttpError> {
 /// as they go on the wire, so deriving them a second time in the caller would
 /// be two parsers that have to agree — and the failure when they stop agreeing
 /// is a signature the provider rejects with no clue why.
+#[cfg(feature = "uploads")]
 pub fn signing_target(url: &str) -> Result<(String, String), HttpError> {
     let target = Target::parse(url)?;
     Ok((target.host_header(), target.path.clone()))
@@ -655,6 +663,7 @@ impl Target {
     /// its own `Content-Type` can say so and be believed. Nothing is validated
     /// here beyond the framing: a header carrying a newline would let the user
     /// write a second request into their own, so that is refused.
+    #[cfg(feature = "uploads")]
     fn upload_head(&self, length: usize, policy: &UploadPolicy) -> Vec<u8> {
         let host = self.host_header();
         let mut head = format!(
@@ -724,6 +733,7 @@ impl Target {
 /// not a defence against an attacker so much as against a paste: a token with a
 /// stray newline in it would otherwise write a second request into the first,
 /// and the failure would look like the provider rejecting a good token.
+#[cfg(feature = "uploads")]
 fn single_line(value: &str) -> String {
     value.replace(['\r', '\n'], "")
 }

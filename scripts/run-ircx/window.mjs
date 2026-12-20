@@ -116,7 +116,8 @@ if (RELEASE) {
    * `walk` drops the single-instance plugin. Without it a machine already
    * running ircx makes every launch hand off to that one and exit 0, so no
    * window ever maps here and the run dies on a timeout with nothing on
-   * stderr to say why. */
+   * stderr to say why. It is added to the default features rather than
+   * replacing them, so the walk drives the DCC and upload a user's build has. */
   say("ok building the app, which takes a while the first time");
   const built = spawnSync(
     "cargo",
@@ -124,7 +125,6 @@ if (RELEASE) {
       "build",
       "--manifest-path",
       join(ROOT, "src-tauri", "Cargo.toml"),
-      "--no-default-features",
       "--features",
       "walk",
     ],

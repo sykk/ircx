@@ -37,6 +37,7 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
   // The nick carries the focus indicator, so an unfocused pane reads a step
   // quieter. With one pane there is nothing to tell apart.
   const focused = useAppStore((s) => s.viewOrder.length < 2 || s.activeViewId === view);
+  const dcc = useAppStore((s) => s.features.dcc);
   const ignored = useAppStore((s) => (query ? (s.ignored[query.network] ?? EMPTY) : EMPTY));
   const openSearch = useAppStore((s) => s.openSearch);
   const clearBuffer = useAppStore((s) => s.clearBuffer);
@@ -139,7 +140,7 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
                     these there is no way to either from inside the
                     conversation they are about. */}
                 <MenuItem onClick={() => void run(`/whois ${query.nick}`)}>Whois</MenuItem>
-                <MenuItem onClick={() => void sendFile()}>Send a file…</MenuItem>
+                {dcc && <MenuItem onClick={() => void sendFile()}>Send a file…</MenuItem>}
                 <MenuItem
                   onClick={() =>
                     void run(`${isIgnored ? "/unignore" : "/ignore"} ${query.nick}`)

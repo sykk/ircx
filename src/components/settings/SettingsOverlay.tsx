@@ -44,6 +44,7 @@ export function SettingsOverlay() {
 }
 
 function Dialog({ section }: { section: SectionId }) {
+  const features = useAppStore((s) => s.features);
   const setSettingsSection = useAppStore((s) => s.setSettingsSection);
   const closeSettings = useAppStore((s) => s.closeSettings);
   const scope = useSettingsScope();
@@ -101,8 +102,8 @@ function Dialog({ section }: { section: SectionId }) {
         >
           {section === "appearance" && <AppearancePage onDone={close} />}
           {section === "notifications" && <NotificationsPage here={scope} onDone={close} />}
-          {section === "uploads" && <UploadsPage onDone={close} />}
-          {section === "transfers" && <TransfersPage onDone={close} />}
+          {section === "uploads" && features.uploads && <UploadsPage onDone={close} />}
+          {section === "transfers" && features.dcc && <TransfersPage onDone={close} />}
           {section === "privacy" && <PrivacyPage here={scope} onDone={close} />}
           {section === "plugins" && <PluginsPage onDone={close} />}
           {section === "diagnostics" && <DiagnosticsPage onDone={close} />}

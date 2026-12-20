@@ -493,3 +493,15 @@ pub enum ArchiveScope {
     /// clearing what was said is not asking to be logged out.
     Everything,
 }
+
+/// Which optional parts this build of ircx was compiled with. The window leaves
+/// out what a build lacks rather than offering it and failing when it is used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct BuildFeatures {
+    /// DCC file transfers.
+    pub dcc: bool,
+    /// Sending a file to the upload provider the user configured.
+    pub uploads: bool,
+}

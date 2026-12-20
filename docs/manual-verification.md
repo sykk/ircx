@@ -11,6 +11,13 @@ historical results in Git and add a test when a check becomes repeatable.
   Verified on KDE Plasma (Wayland), CachyOS, 2026-09-10, against a local test
   server (`scripts/run-ircx/quickserver.mjs`).
 - [ ] Repeat the launch and basic conversation check on Windows.
+- [ ] Build with `npm run tauri build -- --no-bundle -- --no-default-features`,
+  then connect, join a channel and send a message. Settings must list no
+  Uploads or Transfers section, the composer must have no attach button, a
+  query's menu must offer no "Send a file…", and dropping a file on the window
+  must do nothing. CI compiles, lints and tests this build, and the window's
+  hiding is tested in `sykk/ircx-tests`; nobody has yet run it against a
+  server.
 - [ ] Repeat it on Intel and Apple Silicon macOS release artifacts.
 - [ ] Confirm a light installed theme does not flash the built-in dark theme on
   startup.

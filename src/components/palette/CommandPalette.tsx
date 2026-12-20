@@ -53,6 +53,7 @@ function Palette() {
   const themeId = useAppStore((s) => s.themeId);
   const density = useAppStore((s) => s.density);
   const presentation = useAppStore((s) => s.presentation);
+  const features = useAppStore((s) => s.features);
 
   const candidates = useMemo(
     () =>
@@ -67,11 +68,13 @@ function Palette() {
         themeId,
         density,
         presentation,
+        features,
       }),
     [
       channels,
       queries,
       drafts,
+      features,
       networks,
       networkOrder,
       themes,

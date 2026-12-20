@@ -4,8 +4,8 @@
 #
 #   scripts/checkout-tests.sh [dir]     # default ../ircx-tests
 #
-# It takes the branch named like this one when ircx-tests has it, so a change
-# and the tests it needs can be two PRs on one branch name; otherwise `main`.
+# For development only: ircx never needs it to build, check or release. It
+# takes the ircx-tests branch named like this one when there is one, else `main`.
 set -eu
 here=$(cd "$(dirname "$0")/.." && pwd)
 dir=${1:-$here/../ircx-tests}

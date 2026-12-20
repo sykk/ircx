@@ -99,12 +99,7 @@ One issue, one branch, one PR. Branch names: `feat/<area>-<slug>`,
 `fix/<area>-<slug>`. Keep PRs reviewable — if a change touches more than its
 issue describes, split it.
 
-Integration and UI tests live in `sykk/ircx-tests`, beside this checkout;
-`scripts/checkout-tests.sh` clones and links it. Inline `#[cfg(test)]` modules
-stay here. A change that needs new or different tests is a PR in each repo, on
-the same branch name: CI here runs ircx-tests' branch of that name, or `main`.
-
-Before pushing, here and then in `../ircx-tests`:
+Before pushing:
 
 ```
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings
@@ -112,7 +107,14 @@ cargo test --workspace
 npm run typecheck && npm run lint
 ```
 
-and in `../ircx-tests`, `npm run test` as well.
+Inline `#[cfg(test)]` modules stay here, and these checks are all CI runs.
+
+Integration and UI tests live in `sykk/ircx-tests`, a development checkout
+beside this one that `scripts/checkout-tests.sh` clones and links. It exists so
+test files do not weigh down this repository. Nothing here depends on it: a
+change is done when the checks above pass, it never needs a PR in ircx-tests,
+and CI here never runs it. Run it when it helps; when it falls behind a change
+here, it is fixed there, afterwards.
 
 Write tests for parsing, state transitions, and anything with an edge case a
 server can trigger. Do not write tests that assert a mock was called.

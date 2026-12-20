@@ -352,7 +352,7 @@ export interface AppState {
   /** Directories that did not load, and why. Listed rather than dropped so the
    * picker can say what is wrong instead of the theme not appearing. */
   brokenThemes: BrokenTheme[];
-  /** The theme in force. Falls back to the built-in dark theme when it names
+  /** The theme in force. Falls back to Reading room, the built-in default, when it names
    * one that is not installed. */
   themeId: string;
   /** The timeline's vertical rhythm. Separate from the theme so changing how

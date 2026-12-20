@@ -99,6 +99,11 @@ wrote, because a preset was code here. So the bundle moved into the theme:
 `theme.json` may carry a `timeline` and `faces`, and choosing the theme is
 choosing its look (`docs/design/themes.md`, `examples/themes/README.md`).
 
+Two themes ship, one for each look the rework settled on: Reading room, the
+default, with the spine and prose faces; and Classic IRC, without either. Every
+other look is a theme somebody installs, and the retired built-in ids are mapped
+to the nearer of the two where a stored id is read (`apply.ts`).
+
 What a theme says is a default, never a mode. The reader's settings are kept
 sparse — only what they changed, in `ircx.presentation.choices` and
 `ircx.typography.choices` — and resolve over the theme's, which resolve over

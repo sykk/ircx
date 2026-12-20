@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "./tokens.css";
-@import "./themes/ircx-dark/theme.css";
+@import "./themes/ircx-reading/theme.css";
 
 html,
 body,

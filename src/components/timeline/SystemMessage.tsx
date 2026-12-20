@@ -115,9 +115,11 @@ export function SystemMessage({
     timelineBlockLayout(false, clockSide, clock, nickAtRail).clockAtRail,
   );
   // The digest is weather between two stretches of conversation, so it is given
-  // the room a rule is given rather than the room a message is. Console output
-  // is not: a run of it is nothing but these lines, and spacing each one apart
-  // would set a whole `/help` as far apart as the channel it printed into.
+  // room of its own, which the theme sets in `--timeline-digest-gap`: none
+  // beyond the block gap in either built-in theme, a rule's worth in the
+  // cyberpunk example. Console output is not: a run of it is nothing but these
+  // lines, and spacing each one apart would set a whole `/help` as far apart as
+  // the channel it printed into.
   const digest = loud.length > 0 || presence.length > 0;
   const presenceSummary = summarizePresence(presence);
   const presenceSpan = describePresenceSpan(presence);
@@ -126,7 +128,7 @@ export function SystemMessage({
     <Block spine={false} railClock={<Clock at={messages[0]!.timestamp} column faint />}>
       <div
         className="flex items-start gap-2 text-[12px]"
-        style={digest ? { paddingBlock: "var(--timeline-rule-gap)" } : undefined}
+        style={digest ? { paddingBlock: "var(--timeline-digest-gap)" } : undefined}
       >
         {!digest && !clockAtRail && <Clock at={messages[0]!.timestamp} />}
         <div className="flex min-w-0 flex-1 flex-col gap-1">

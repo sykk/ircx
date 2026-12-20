@@ -14,7 +14,7 @@ const FETCHES = /(?:^|[^a-z-])(url|image-set|-webkit-image-set|element)\s*\(/i;
  * value is not a `<declaration-value>` is refused there without a word: no
  * throw, no return value, the token simply never lands. An unset token is the
  * failure src/lib/theme/overrides.ts argues against for "" — it uncovers the
- * dark theme global.css imports statically, so ircx-light paints a dark
+ * theme global.css imports statically, so a light theme paints a dark
  * surface — and reaching it is as ordinary as pasting `#0969da;` straight out
  * of a stylesheet.
  *

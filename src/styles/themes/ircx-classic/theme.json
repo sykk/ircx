@@ -5,13 +5,14 @@
   "appearance": "dark",
   "timeline": {
     "spine": false,
-    "clock": "24h-seconds",
+    "clock": "24h",
     "clockSide": "left",
     "nickBrackets": true,
+    "nickEveryLine": true,
     "align": "rail"
   },
   "faces": {
     "prose": "mono",
-    "mono": "courier"
+    "mono": "jetbrains"
   }
 }

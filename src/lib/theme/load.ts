@@ -6,50 +6,30 @@ import { uiStylesheetProblem } from "./ui-css";
 
 import classicManifest from "@/styles/themes/ircx-classic/theme.json?raw";
 import classicStylesheet from "@/styles/themes/ircx-classic/theme.css?raw";
-import darkManifest from "@/styles/themes/ircx-dark/theme.json?raw";
-import darkStylesheet from "@/styles/themes/ircx-dark/theme.css?raw";
-import glassManifest from "@/styles/themes/ircx-glass/theme.json?raw";
-import glassStylesheet from "@/styles/themes/ircx-glass/theme.css?raw";
-import glassUi from "@/styles/themes/ircx-glass/ui.css?raw";
-import lightManifest from "@/styles/themes/ircx-light/theme.json?raw";
-import lightStylesheet from "@/styles/themes/ircx-light/theme.css?raw";
-
-import frostManifest from "@/styles/themes/ircx-frost/theme.json?raw";
-import frostStylesheet from "@/styles/themes/ircx-frost/theme.css?raw";
-import violetManifest from "@/styles/themes/ircx-violet/theme.json?raw";
-import violetStylesheet from "@/styles/themes/ircx-violet/theme.css?raw";
-import terminalManifest from "@/styles/themes/ircx-terminal/theme.json?raw";
-import terminalStylesheet from "@/styles/themes/ircx-terminal/theme.css?raw";
-import paperManifest from "@/styles/themes/ircx-paper/theme.json?raw";
-import paperStylesheet from "@/styles/themes/ircx-paper/theme.css?raw";
+import readingManifest from "@/styles/themes/ircx-reading/theme.json?raw";
+import readingStylesheet from "@/styles/themes/ircx-reading/theme.css?raw";
 
 /* The list is derived in `./tokens`, beside the groups and kinds the editor
  * arranges it by, and re-exported here because this is where every caller has
  * always read it from. */
 export { REQUIRED_TOKENS };
 
-/** The theme every failure lands on, and the only one global.css imports
- * statically. */
-export const FALLBACK_THEME_ID = "ircx-dark";
+/** The theme every failure lands on, the default for a new window, and the
+ * only one global.css imports statically. A stored id that names a theme no
+ * longer shipped — `ircx-dark`, `ircx-light` and the others removed with it —
+ * lands here like any other theme that is gone. */
+export const FALLBACK_THEME_ID = "ircx-reading";
 
-/** The built-in classic theme: black ground, no spine, seconds on the clock
- * and `<nick>`, all of it in its own theme.json. */
+/** The built-in classic theme: black ground, no spine, and the time and
+ * `<nick>` in front of every line, all of it in its own theme.json. */
 export const CLASSIC_THEME_ID = "ircx-classic";
 
+/** Two built-in themes, one of each look the rework settled on
+ * (docs/design/themes.md): Reading room, the prose-first default, and Classic
+ * IRC, the irssi- and WeeChat-shaped one. Everything else is a theme somebody
+ * installs. */
 export const BUILT_IN_SOURCES: readonly ThemeSource[] = [
-  { id: "ircx-frost", manifest: frostManifest, stylesheet: frostStylesheet, uiStylesheet: "" },
-  { id: "ircx-violet", manifest: violetManifest, stylesheet: violetStylesheet, uiStylesheet: "" },
-  { id: "ircx-terminal", manifest: terminalManifest, stylesheet: terminalStylesheet, uiStylesheet: "" },
-  { id: "ircx-paper", manifest: paperManifest, stylesheet: paperStylesheet, uiStylesheet: "" },
-
-  { id: FALLBACK_THEME_ID, manifest: darkManifest, stylesheet: darkStylesheet, uiStylesheet: "" },
-  { id: "ircx-light", manifest: lightManifest, stylesheet: lightStylesheet, uiStylesheet: "" },
-  {
-    id: "ircx-glass",
-    manifest: glassManifest,
-    stylesheet: glassStylesheet,
-    uiStylesheet: glassUi,
-  },
+  { id: FALLBACK_THEME_ID, manifest: readingManifest, stylesheet: readingStylesheet, uiStylesheet: "" },
   {
     id: CLASSIC_THEME_ID,
     manifest: classicManifest,
@@ -81,7 +61,7 @@ export function loadTheme(source: ThemeSource): ThemeLoad {
   if (missing.length > 0) {
     problems.push(
       `theme.css leaves ${missing.length === 1 ? "one property" : `${missing.length} properties`} undefined: ${missing.join(", ")}. ` +
-        "Give each one a value; copying it from src/styles/themes/ircx-dark/theme.css and changing it is the usual way.",
+        "Give each one a value; copying it from src/styles/themes/ircx-reading/theme.css and changing it is the usual way.",
     );
   }
 

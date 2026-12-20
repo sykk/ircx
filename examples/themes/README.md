@@ -72,8 +72,13 @@ resources.
 Neon accent palette with fade-in messages, a pulsing typing indicator, and a
 short palette entrance animation. Copy from `examples/themes/cyberpunk/`.
 
-## ircx-glass (built-in)
+## Built-in themes
 
-Smoked glass panels, green/purple accents, and a barely-there morphic background.
-Select **Glass** in Appearance — no install step. Source lives in
-`src/styles/themes/ircx-glass/`.
+Two ship with ircx, and both are good starting points to copy:
+
+- **Reading room** (`src/styles/themes/ircx-reading/`): the default. Slate
+  surfaces, a soft blue accent, and a prose-first timeline with a spine.
+  Every token a theme must define is in its `theme.css`.
+- **Classic IRC** (`src/styles/themes/ircx-classic/`): black ground, no spine,
+  and the time and `<nick>` in front of every line, set tight, in mono faces.
+  Its `theme.json` shows `timeline` and `faces` in use.

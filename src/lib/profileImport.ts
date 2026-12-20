@@ -6,6 +6,7 @@ import {
   DENSITIES,
   sanitiseOverrides,
   choicesFromWhole,
+  currentThemeId,
   sanitisePresentation,
   sanitiseTypography,
   selectDensity,
@@ -151,7 +152,7 @@ export function parsePortableProfile(contents: string): PortableProfile {
       portableNetwork(value, index),
     ),
     appearance: {
-      theme: requiredString(appearance.theme, "theme"),
+      theme: currentThemeId(requiredString(appearance.theme, "theme")),
       installedThemes: stringArray(appearance.installedThemes, "installed themes"),
       density,
       presentation: sanitisePresentation(appearance.presentation),

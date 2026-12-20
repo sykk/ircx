@@ -129,6 +129,13 @@
    * declared over the protocol. */
   --timeline-quote-width: 2px;
 
+  /* How a group's blocks meet, how much room a presence digest takes, and how
+   * a rule across the pane is drawn. 0, the rule gap and dotted are what every
+   * theme had before the three were tokens. */
+  --timeline-group-gap: 0px;
+  --timeline-digest-gap: 20px;
+  --timeline-rule-style: dotted;
+
   /* The focus ring is an accessibility affordance before it is a style: a
    * theme that wants a thicker one has to be able to say so. */
   --focus-ring-width: 2px;

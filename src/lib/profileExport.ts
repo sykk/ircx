@@ -4,7 +4,7 @@ import { storedThemeId } from "@/lib/theme/apply";
 import { DEFAULT_DENSITY, storedDensity } from "@/lib/theme/density";
 import { FALLBACK_THEME_ID } from "@/lib/theme/load";
 import { storedOverrides } from "@/lib/theme/overrides";
-import { storedPresentation } from "@/lib/theme/presentation";
+import { resolvePresentation, storedPresentationChoices } from "@/lib/theme/presentation";
 import { storedSidebarCompact } from "@/lib/theme/sidebar";
 import { storedTypography } from "@/lib/theme/typography";
 import type { InstalledPlugin, NetworkConfig } from "@/types";
@@ -91,7 +91,9 @@ export async function buildPortableProfile() {
       theme: storedThemeId() ?? FALLBACK_THEME_ID,
       installedThemes: themes.map((theme) => theme.id),
       density: storedDensity() ?? DEFAULT_DENSITY,
-      presentation: storedPresentation(),
+      /* Whole, as profile version 1 has always written it. An import reads the
+       * fields that differ from the default back as choices. */
+      presentation: resolvePresentation(storedPresentationChoices()),
       typography: storedTypography(),
       sidebarCompact: storedSidebarCompact(),
       themeOverrides: storedOverrides(),

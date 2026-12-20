@@ -5,11 +5,12 @@ import { sanitiseNotifications, storeNotifications, type Notifications } from "@
 import {
   DENSITIES,
   sanitiseOverrides,
+  choicesFromWhole,
   sanitisePresentation,
   sanitiseTypography,
   selectDensity,
   selectOverrides,
-  selectPresentation,
+  replacePresentationChoices,
   selectSidebarCompact,
   selectTheme,
   selectTypography,
@@ -298,7 +299,7 @@ export async function applyProfileImport(plan: ProfileImportPlan): Promise<Profi
   const appearance = plan.profile.appearance;
   selectOverrides(appearance.themeOverrides);
   selectDensity(appearance.density);
-  selectPresentation(appearance.presentation);
+  replacePresentationChoices(choicesFromWhole(appearance.presentation));
   selectTypography(appearance.typography);
   selectSidebarCompact(appearance.sidebarCompact);
   if (plan.selectedThemeAvailable) selectTheme(appearance.theme);

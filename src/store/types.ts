@@ -3,6 +3,7 @@ import type {
   DensityId,
   Overrides,
   Presentation,
+  PresentationChoices,
   Theme,
   Typography,
 } from "@/lib/theme";
@@ -361,6 +362,10 @@ export interface AppState {
    * what colour it draws it in. Apart from the theme for the density's reason,
    * and not tokens, so the components read it from here. */
   presentation: Presentation;
+  /** The fields of `presentation` the reader set, and only those. What the
+   * reader has not set can come from somewhere else — docs/design/themes.md —
+   * so this is what is stored, and `presentation` is what it resolves to. */
+  presentationChoices: PresentationChoices;
   /** The two faces and the window scale. The faces are painted as tokens after
    * the theme, so a theme cannot take back a font the reader chose. */
   typography: Typography;

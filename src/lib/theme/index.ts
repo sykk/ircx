@@ -31,10 +31,13 @@ export {
   TIMELINE_ALIGNS,
   TIMELINE_MEASURES,
   DEFAULT_PRESENTATION,
-  sanitisePresentation,
+  choicesFromWhole,
   readingMeasure,
-  storePresentation,
-  storedPresentation,
+  resolvePresentation,
+  sanitiseChoices,
+  sanitisePresentation,
+  storePresentationChoices,
+  storedPresentationChoices,
 } from "./presentation";
 export type {
   ClockFormat,
@@ -42,6 +45,7 @@ export type {
   ClockEmphasis,
   MessageSize,
   Presentation,
+  PresentationChoices,
   TimelineAlign,
   TimelineMeasure,
 } from "./presentation";
@@ -51,6 +55,7 @@ export {
   applyOpeningTheme,
   selectDensity,
   selectOverrides,
+  replacePresentationChoices,
   selectPresentation,
   selectPreset,
   selectSidebarCompact,

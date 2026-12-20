@@ -13,7 +13,12 @@ import { DEFAULT_DENSITY, type DensityId, storeDensity, storedDensity } from "./
 import { FALLBACK_THEME_ID, catalogue } from "./load";
 import type { Preset } from "./presets";
 import { type Overrides, storeOverrides, storedOverrides } from "./overrides";
-import { type Presentation, storePresentation, storedPresentation } from "./presentation";
+import {
+  type Presentation,
+  type PresentationChoices,
+  storePresentationChoices,
+  storedPresentationChoices,
+} from "./presentation";
 import { storeSidebarCompact, storedSidebarCompact } from "./sidebar";
 import { type Typography, storeTypography, storedTypography } from "./typography";
 import { rememberInstalled, rememberedInstalled } from "./remembered";
@@ -52,7 +57,7 @@ export function adoptAppearance(): void {
   const wanted = storedThemeId() ?? FALLBACK_THEME_ID;
   const density = storedDensity() ?? DEFAULT_DENSITY;
   const overrides = storedOverrides();
-  const presentation = storedPresentation();
+  const presentationChoices = storedPresentationChoices();
   const typography = storedTypography();
   const sidebarCompact = storedSidebarCompact();
 
@@ -60,10 +65,10 @@ export function adoptAppearance(): void {
     themeId: wanted,
     density,
     overrides,
-    presentation,
     typography,
     sidebarCompact,
   });
+  useAppStore.getState().setPresentationChoices(presentationChoices);
   applyDensity(density);
   applyTypography(typography);
   void setWindowZoom(typography.zoom);
@@ -103,13 +108,19 @@ export function selectSidebarCompact(compact: boolean): void {
   storeSidebarCompact(compact);
 }
 
-/** One field of the presentation, merged over the rest. There is nothing to
- * paint: none of them is a token, so the components that draw the spine, the
- * clock and the nickname read them from the store. */
+/** One field of the presentation, recorded as the reader's choice and merged
+ * over their others. There is nothing to paint: none of them is a token, so the
+ * components that draw the spine, the clock and the nickname read them from the
+ * store. */
 export function selectPresentation(change: Partial<Presentation>): void {
-  const next = { ...useAppStore.getState().presentation, ...change };
-  useAppStore.getState().setPresentation(next);
-  storePresentation(next);
+  replacePresentationChoices({ ...useAppStore.getState().presentationChoices, ...change });
+}
+
+/** Every choice at once, replacing the ones before: what an imported profile
+ * sets, where a merge would keep choices the profile never made. */
+export function replacePresentationChoices(choices: PresentationChoices): void {
+  useAppStore.getState().setPresentationChoices(choices);
+  storePresentationChoices(choices);
 }
 
 /** One field of the typography, merged over the rest. The faces are tokens and

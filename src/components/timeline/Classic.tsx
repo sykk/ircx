@@ -209,6 +209,7 @@ export function ClassicLine({
   segments,
   fields,
   body,
+  after,
   below,
   classic,
 }: {
@@ -217,6 +218,8 @@ export function ClassicLine({
   /** What `{text}` draws, where it is more than plain text: a message's body,
    * with its links, formatting and highlight. */
   body?: ReactNode;
+  /** Drawn at the end of the text, on the line: a message's reactions. */
+  after?: ReactNode;
   /** Drawn under the line in its text column: a preview the reader asked
    * for, which belongs to the text and not under the clock. */
   below?: ReactNode;
@@ -249,7 +252,12 @@ export function ClassicLine({
           </span>
         );
       if (segment.field === "text" && body !== undefined)
-        return <Fragment key={index}>{body}</Fragment>;
+        return (
+          <Fragment key={index}>
+            {body}
+            {after}
+          </Fragment>
+        );
       if (text === "") return null;
       return (
         <span
@@ -390,11 +398,12 @@ export function ClassicBlock({
             onReply={context.onReply}
             present={context.present}
             flashing={message.id === context.flashId}
-            classicLine={(body, below) => (
+            classicLine={(body, below, after) => (
               <ClassicLine
                 classic={classic}
                 segments={classic.formats[event]}
                 body={body}
+                after={after}
                 below={below}
                 fields={{
                   time: formatClock(message.timestamp, clock) ?? "",

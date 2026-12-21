@@ -209,6 +209,7 @@ export function ClassicLine({
   segments,
   fields,
   body,
+  below,
   classic,
 }: {
   segments: Segment[];
@@ -216,8 +217,14 @@ export function ClassicLine({
   /** What `{text}` draws, where it is more than plain text: a message's body,
    * with its links, formatting and highlight. */
   body?: ReactNode;
+  /** Drawn under the line in its text column: a preview the reader asked
+   * for, which belongs to the text and not under the clock. */
+  below?: ReactNode;
   classic: ClassicTheme;
 }) {
+  // The last column is the text's in every layout that has columns.
+  const under =
+    below === undefined ? null : <div style={{ gridColumn: "-2 / -1" }}>{below}</div>;
   const nickColors = useAppStore((s) => s.presentation.nickColors);
   const parts = trimEmpty(
     segments.map((segment) => ({
@@ -312,15 +319,19 @@ export function ClassicLine({
           <span style={{ color: ROLE_COLOR.bracket }}>{separator}</span>
         )}
         <span className="min-w-0 break-words">{draw(rest)}</span>
+        {under}
       </div>
     );
   }
 
   if (classic.wrap === "none") {
     return (
-      <div className="break-words">
-        {draw(time)} {draw(head)} {draw(rest)}
-      </div>
+      <>
+        <div className="break-words">
+          {draw(time)} {draw(head)} {draw(rest)}
+        </div>
+        {below}
+      </>
     );
   }
 
@@ -332,6 +343,7 @@ export function ClassicLine({
     <div style={{ ...grid, gridTemplateColumns: "max-content minmax(0, 1fr)" }}>
       <span className="whitespace-nowrap">{lead}</span>
       <span className="min-w-0 break-words">{tail}</span>
+      {under}
     </div>
   );
 }
@@ -378,11 +390,12 @@ export function ClassicBlock({
             onReply={context.onReply}
             present={context.present}
             flashing={message.id === context.flashId}
-            classicLine={(body) => (
+            classicLine={(body, below) => (
               <ClassicLine
                 classic={classic}
                 segments={classic.formats[event]}
                 body={body}
+                below={below}
                 fields={{
                   time: formatClock(message.timestamp, clock) ?? "",
                   nick: message.sender.nick,

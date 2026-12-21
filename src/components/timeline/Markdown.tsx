@@ -6,6 +6,7 @@ import { parseMarkdown, type Block, type Span } from "@/lib/markdown";
 import { NO_HIGHLIGHT, splitOnHighlight, type HighlightRule } from "@/store/selectors";
 import { describeUrl } from "@/lib/url";
 import { useAppStore } from "@/store";
+import { PreviewOffer, useClassicLinks } from "./ClassicLinks";
 
 /**
  * The same message flattened to one line of text, for excerpts that quote a
@@ -150,6 +151,13 @@ const WHOLE = {
   style: { color: "var(--accent)" },
 };
 
+/** On a classic line: the colour says it is a link, as it did in irssi, and
+ * the underline comes with the pointer. */
+const CLASSIC = {
+  className: "hover:underline decoration-from-font underline-offset-2",
+  style: { color: "var(--accent)" },
+};
+
 const CHIP = {
   className:
     "rounded-[var(--radius-sm)] border px-1 py-px align-baseline font-[family-name:var(--font-mono)] text-[12px] hover:bg-[var(--surface-hover)]",
@@ -171,8 +179,11 @@ const CHIP = {
  * name and the tooltip.
  */
 function Link({ url }: { url: string }) {
-  const label = describeUrl(url);
-  const look = label === null ? WHOLE : CHIP;
+  // On a classic line the URL is written out whole, as irssi printed it, with
+  // its ` [preview]` after it. ClassicLinks.tsx.
+  const inline = useClassicLinks() !== null;
+  const label = inline ? null : describeUrl(url);
+  const look = inline ? CLASSIC : label === null ? WHOLE : CHIP;
   /* A link that will not open has to say so where the reader is looking. The
      only report before this was a `console.warn`, which is invisible to anyone
      not holding devtools open — the same mistake as swallowing the rejection,
@@ -206,6 +217,7 @@ function Link({ url }: { url: string }) {
         )}
         <LeavesTheClient />
       </button>
+      {inline && <PreviewOffer url={url} />}
       {refused !== null && (
         <span className="ml-1.5 text-[11px]" style={{ color: "var(--danger)" }}>
           could not open — {refused}

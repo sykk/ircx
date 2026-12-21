@@ -110,6 +110,12 @@ optional, and a format left out takes the built-in one:
 - **`brackets`**, `true` or `false`, sets each status-bar item in `[ ]`. The
   items and what they say do not change.
 
+Links on a classic line are written out whole, in `--accent`, with
+` [preview]` after an image. There is no card under the line: the image is
+fetched only when the reader clicks `[preview]`, appears under the text, and
+`[hide]` folds it away again. The `[preview]` is
+`[data-ui="link-preview-offer"]` for a `ui.css` that wants it drawn otherwise.
+
 A format carries no colours. Each field and role is drawn in a token, which a
 classic theme's `theme.css` must define on top of everything a modern theme
 does: `--classic-prefix`, `--classic-event`, `--classic-dim`,

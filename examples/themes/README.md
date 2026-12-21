@@ -20,8 +20,9 @@ Each theme is a directory with:
 }
 ```
 
-`kind` is optional and `"modern"` when left out. `"classic"` is accepted, but is
-drawn as `"modern"` until the classic timeline exists (`docs/design/themes.md`).
+`kind` is optional and `"modern"` when left out: messages gather into runs
+under one header. `"classic"` writes one line per event from format strings, the
+way irssi and WeeChat themes do; see *Classic themes* below.
 
 `timeline` is optional. It sets defaults for the timeline settings on the
 **Appearance** page, and any setting the reader has changed there still wins.
@@ -72,6 +73,46 @@ resources.
 Neon accent palette with fade-in messages, a pulsing typing indicator, and a
 short palette entrance animation. Copy from `examples/themes/cyberpunk/`.
 
+## Classic themes
+
+A theme with `"kind": "classic"` may add a `classic` section. Everything in it is
+optional, and a format left out takes the built-in one:
+
+```json
+"classic": {
+  "nick": "inline",
+  "wrap": "hang-text",
+  "marker": "rule",
+  "formats": {
+    "message": "{time} <{mode}{nick}> {text}",
+    "join": "{time} {prefix:-!-} {nick} [{userhost}] has joined {channel}"
+  }
+}
+```
+
+- **`formats`** has one string per line ircx writes: `message`, `action`,
+  `notice`, `join`, `part`, `quit`, `nick`, `topic`, `mode`, `kick`, `day`, and
+  `digest` (the one line a long run of comings and goings folds into). Text is
+  drawn as written. `{field}` is one of `time`, `date`, `nick`, `mode`,
+  `userhost`, `channel`, `text`, `reason`, `newnick`, `target` and `modes`, and
+  only the ones that mean something on that line are accepted. `{role:text}`
+  draws `text` in one of the roles `prefix`, `event`, `dim` or `bracket`. Write
+  `{{` and `}}` for a brace. An empty field takes the brackets round it with it,
+  so `has quit [{reason}]` with no reason reads `has quit`.
+- **`nick`** is `"inline"`, or `{ "column": 12, "separator": "│" }` to
+  right-align the nick in a fixed column, cut off rather than widened.
+- **`wrap`** is where a wrapped line continues: `"hang-text"` under the text,
+  `"hang-time"` under the nick, `"none"` at the left edge.
+- **`marker`** is how the unread marker is drawn: `"rule"`, `"dashes"` or
+  `"label"`. What it says does not change.
+
+A format carries no colours. Each field and role is drawn in a token, which a
+classic theme's `theme.css` must define on top of everything a modern theme
+does: `--classic-prefix`, `--classic-event`, `--classic-dim`,
+`--classic-bracket`, `--classic-host`, `--classic-channel`, and `--member-op`
+and `--member-voice` for the `@` and `+` in front of a nick. Copy them from
+`src/styles/themes/ircx-classic/theme.css`.
+
 ## Built-in themes
 
 Two ship with ircx, and both are good starting points to copy:
@@ -79,6 +120,6 @@ Two ship with ircx, and both are good starting points to copy:
 - **Reading room** (`src/styles/themes/ircx-reading/`): the default. Slate
   surfaces, a soft blue accent, and a prose-first timeline with a spine.
   Every token a theme must define is in its `theme.css`.
-- **Classic IRC** (`src/styles/themes/ircx-classic/`): black ground, no spine,
-  and the time and `<nick>` in front of every line, set tight, in mono faces.
-  Its `theme.json` shows `timeline` and `faces` in use.
+- **Classic IRC** (`src/styles/themes/ircx-classic/`): the classic kind, after
+  irssi: `08:02 <+kip> on it` and a blue `-!-` in front of every event, in
+  mono faces. Its `theme.json` shows `kind`, `classic` and `faces` in use.

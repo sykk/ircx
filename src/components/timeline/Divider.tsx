@@ -108,11 +108,36 @@ export function GapDivider() {
   );
 }
 
-/** The size of what is about to be read is the part a skim cannot recover. */
-export function UnreadDivider({ seam }: { seam: Seam }) {
+/** The size of what is about to be read is the part a skim cannot recover.
+ *
+ * A classic theme chooses how the marker is drawn — a plain rule, dashes round
+ * the words, or the words alone — and never what it says. */
+export function UnreadDivider({
+  seam,
+  marker = "pill",
+}: {
+  seam: Seam;
+  marker?: "pill" | "rule" | "dashes" | "label";
+}) {
+  const words = seam.messages === 0 ? "New messages" : clauses(seam);
+  if (marker === "pill" || marker === "rule") {
+    return (
+      <Rule tint="var(--divider-unread)" pill={marker === "pill"}>
+        {words}
+      </Rule>
+    );
+  }
   return (
-    <Rule tint="var(--divider-unread)" pill>
-      {seam.messages === 0 ? "New messages" : clauses(seam)}
-    </Rule>
+    <div
+      role="separator"
+      className="whitespace-nowrap overflow-hidden text-[12px]"
+      style={{
+        paddingInline: "var(--timeline-rail-pad)",
+        paddingBlock: "var(--timeline-rule-gap)",
+        color: "var(--divider-unread)",
+      }}
+    >
+      {marker === "dashes" ? `── ${words} ──` : words}
+    </div>
   );
 }

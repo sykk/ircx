@@ -15,7 +15,8 @@ Each theme is a directory with:
   "version": "1.0.0",
   "appearance": "dark",
   "kind": "modern",
-  "timeline": { "spine": false, "clock": "24h-seconds", "clockSide": "left", "nickBrackets": true }
+  "timeline": { "spine": false, "clock": "24h-seconds", "clockSide": "left", "nickBrackets": true },
+  "faces": { "prose": "mono", "mono": "courier" }
 }
 ```
 
@@ -28,6 +29,11 @@ It may set `spine`, `clock`, `clockSide`, `nickBrackets`, `nickAtRail`,
 `nickEveryLine`, `align`, `compactSingletons`, `measure` and `clockEmphasis`.
 `messageSize`, `nickColors` and `ircFormatting` are the reader's alone, and a
 theme that sets them is refused with a message saying so.
+
+`faces` is optional. `prose` is one of `"inter"`, `"system"`, `"georgia"`,
+`"humanist"` or `"mono"` (prose in the mono face), and `mono` is one of
+`"jetbrains"`, `"system"`, `"liberation"` or `"courier"`. A face the reader chose
+on the **Appearance** page still wins, and the window scale is never a theme's.
 
 Install by copying a folder into ircx's themes directory:
 

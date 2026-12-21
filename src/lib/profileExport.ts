@@ -6,7 +6,7 @@ import { FALLBACK_THEME_ID } from "@/lib/theme/load";
 import { storedOverrides } from "@/lib/theme/overrides";
 import { resolvePresentation, storedPresentationChoices } from "@/lib/theme/presentation";
 import { storedSidebarCompact } from "@/lib/theme/sidebar";
-import { storedTypography } from "@/lib/theme/typography";
+import { resolveTypography, storedTypographyChoices } from "@/lib/theme/typography";
 import type { InstalledPlugin, NetworkConfig } from "@/types";
 
 export const PROFILE_VERSION = 1;
@@ -94,7 +94,8 @@ export async function buildPortableProfile() {
       /* Whole, as profile version 1 has always written it. An import reads the
        * fields that differ from the default back as choices. */
       presentation: resolvePresentation(storedPresentationChoices()),
-      typography: storedTypography(),
+      /* Whole, as profile version 1 has always written it. */
+      typography: resolveTypography(storedTypographyChoices()),
       sidebarCompact: storedSidebarCompact(),
       themeOverrides: storedOverrides(),
     },

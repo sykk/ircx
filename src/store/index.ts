@@ -13,6 +13,8 @@ import {
   type Theme,
   type Typography,
   resolvePresentation,
+  resolveTypography,
+  type TypographyChoices,
 } from "@/lib/theme";
 import {
   SERVER_TARGET,
@@ -200,7 +202,9 @@ export interface AppActions {
   /** The reader's choices, and the presentation they resolve to, together:
    * the one is never set without the other. */
   setPresentationChoices: (choices: PresentationChoices) => void;
-  setTypography: (next: Typography) => void;
+  /** The reader's face and scale choices, and the typography they resolve to
+   * under the theme in force, together. */
+  setTypographyChoices: (choices: TypographyChoices) => void;
   /** The whole record rather than one token, because an edit is committed in
    * three places — the window, localStorage and here — and the three have to
    * be given the same thing. */
@@ -266,20 +270,26 @@ const initialState: AppState = {
   presentation: DEFAULT_PRESENTATION,
   presentationChoices: {},
   typography: DEFAULT_TYPOGRAPHY,
+  typographyChoices: {},
   overrides: {},
 };
 
-/** The presentation the timeline draws: the reader's choices over the active
- * theme's timeline. Every setter that changes one of the three inputs calls
- * this, so the derived value cannot fall behind any of them. A theme that is
- * not in the catalogue contributes nothing, which is what `applyTheme` paints
- * in its place: the fallback, with no timeline of its own. */
-function presentationFor(
+/** The presentation the timeline draws and the typography in force: the
+ * reader's choices over the active theme's. Every setter that changes one of
+ * the inputs calls this, so neither derived value can fall behind any of them.
+ * A theme that is not in the catalogue contributes nothing, which is what
+ * `applyTheme` paints in its place: the fallback, with no look of its own. */
+function appearanceFor(
   themes: readonly Theme[],
   themeId: string,
-  choices: PresentationChoices,
-): Presentation {
-  return resolvePresentation(choices, themes.find((theme) => theme.id === themeId)?.manifest.timeline);
+  presentationChoices: PresentationChoices,
+  typographyChoices: TypographyChoices,
+): { presentation: Presentation; typography: Typography } {
+  const manifest = themes.find((theme) => theme.id === themeId)?.manifest;
+  return {
+    presentation: resolvePresentation(presentationChoices, manifest?.timeline),
+    typography: resolveTypography(typographyChoices, manifest?.faces),
+  };
 }
 
 export const useAppStore = create<AppState & AppActions>((set, get) => ({
@@ -880,20 +890,24 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
     set((state) => ({
       themes,
       brokenThemes: broken,
-      presentation: presentationFor(themes, state.themeId, state.presentationChoices),
+      ...appearanceFor(themes, state.themeId, state.presentationChoices, state.typographyChoices),
     })),
   setThemeId: (id) =>
     set((state) => ({
       themeId: id,
-      presentation: presentationFor(state.themes, id, state.presentationChoices),
+      ...appearanceFor(state.themes, id, state.presentationChoices, state.typographyChoices),
     })),
   setDensity: (id) => set({ density: id }),
   setPresentationChoices: (choices) =>
     set((state) => ({
       presentationChoices: choices,
-      presentation: presentationFor(state.themes, state.themeId, choices),
+      ...appearanceFor(state.themes, state.themeId, choices, state.typographyChoices),
     })),
-  setTypography: (next) => set({ typography: next }),
+  setTypographyChoices: (choices) =>
+    set((state) => ({
+      typographyChoices: choices,
+      ...appearanceFor(state.themes, state.themeId, state.presentationChoices, choices),
+    })),
   setOverrides: (next) => set({ overrides: next }),
 }));
 

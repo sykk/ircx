@@ -32,9 +32,8 @@ export { REQUIRED_TOKENS };
  * statically. */
 export const FALLBACK_THEME_ID = "ircx-dark";
 
-/** Named because the Classic IRC preset in ./presets.ts selects it by id, and a
- * preset naming a theme that is not shipped would fall back to the dark one
- * while still turning the spine off. */
+/** The built-in classic theme: black ground, no spine, seconds on the clock
+ * and `<nick>`, all of it in its own theme.json. */
 export const CLASSIC_THEME_ID = "ircx-classic";
 
 export const BUILT_IN_SOURCES: readonly ThemeSource[] = [

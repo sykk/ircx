@@ -1,6 +1,6 @@
 import { DEFAULT_DENSITY, densityTokens, type DensityId } from "./density";
 import type { Overrides } from "./overrides";
-import { DEFAULT_TYPOGRAPHY, fontTokens, type Typography } from "./typography";
+import { fontTokens, resolveTypography, type TypographyChoices } from "./typography";
 import type { Theme } from "./types";
 import { applyUiStylesheet } from "./ui-css";
 
@@ -17,7 +17,7 @@ let applied: string[] = [];
 let theme: Theme | null = null;
 let overrides: Overrides = {};
 let density: DensityId = DEFAULT_DENSITY;
-let typography: Typography = DEFAULT_TYPOGRAPHY;
+let typography: TypographyChoices = {};
 
 /** Writes the theme's tokens onto the root element. `null` removes them,
  * which uncovers the built-in dark theme that global.css imports statically —
@@ -34,11 +34,12 @@ export function applyDensity(next: DensityId): void {
   paint();
 }
 
-/** The faces prose and identifiers are set in. Painted last, so a theme cannot
- * take them back: which font the window uses is the reader's, and a theme is a
- * set of colours. The window scale is not here, being no kind of token —
+/** The reader's face choices. Resolved over the faces of whichever theme is
+ * painted, at the moment it is painted, so a theme previewed from the command
+ * palette shows its own faces, and a face the reader chose still wins over
+ * any theme. The window scale is not painted, being no kind of token —
  * `selectTypography` sends that to the webview itself. */
-export function applyTypography(next: Typography): void {
+export function applyTypography(next: TypographyChoices): void {
   typography = next;
   paint();
 }
@@ -66,7 +67,7 @@ function paint(): void {
     ...(theme?.tokens ?? {}),
     ...edits,
     ...densityTokens(density),
-    ...fontTokens(typography),
+    ...fontTokens(resolveTypography(typography, theme?.manifest.faces)),
   };
 
   for (const name of applied) root.style.removeProperty(name);

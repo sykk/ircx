@@ -11,16 +11,21 @@ import {
 } from "./apply";
 import { DEFAULT_DENSITY, type DensityId, storeDensity, storedDensity } from "./density";
 import { FALLBACK_THEME_ID, catalogue } from "./load";
-import type { Preset } from "./presets";
 import { type Overrides, storeOverrides, storedOverrides } from "./overrides";
 import {
   type Presentation,
   type PresentationChoices,
+  readerOnlyChoices,
   storePresentationChoices,
   storedPresentationChoices,
 } from "./presentation";
 import { storeSidebarCompact, storedSidebarCompact } from "./sidebar";
-import { type Typography, storeTypography, storedTypography } from "./typography";
+import {
+  type Typography,
+  type TypographyChoices,
+  storeTypographyChoices,
+  storedTypographyChoices,
+} from "./typography";
 import { rememberInstalled, rememberedInstalled } from "./remembered";
 
 /** The theme the window opens in, resolved before the first paint: the
@@ -58,20 +63,20 @@ export function adoptAppearance(): void {
   const density = storedDensity() ?? DEFAULT_DENSITY;
   const overrides = storedOverrides();
   const presentationChoices = storedPresentationChoices();
-  const typography = storedTypography();
+  const typographyChoices = storedTypographyChoices();
   const sidebarCompact = storedSidebarCompact();
 
   useAppStore.setState({
     themeId: wanted,
     density,
     overrides,
-    typography,
     sidebarCompact,
   });
   useAppStore.getState().setPresentationChoices(presentationChoices);
+  useAppStore.getState().setTypographyChoices(typographyChoices);
   applyDensity(density);
-  applyTypography(typography);
-  void setWindowZoom(typography.zoom);
+  applyTypography(typographyChoices);
+  void setWindowZoom(useAppStore.getState().typography.zoom);
   applyOverrides(overrides);
   applyTheme(useAppStore.getState().themes.find((theme) => theme.id === wanted) ?? null);
 }
@@ -123,14 +128,21 @@ export function replacePresentationChoices(choices: PresentationChoices): void {
   storePresentationChoices(choices);
 }
 
-/** One field of the typography, merged over the rest. The faces are tokens and
- * repaint; the scale is not, and goes to the webview. */
+/** One field of the typography, recorded as the reader's choice and merged
+ * over their others. The faces are tokens and repaint; the scale is not, and
+ * goes to the webview. */
 export function selectTypography(change: Partial<Typography>): void {
-  const next = { ...useAppStore.getState().typography, ...change };
-  useAppStore.getState().setTypography(next);
-  applyTypography(next);
-  storeTypography(next);
-  if (change.zoom !== undefined) void setWindowZoom(next.zoom);
+  replaceTypographyChoices({ ...useAppStore.getState().typographyChoices, ...change });
+}
+
+/** Every typography choice at once, replacing the ones before. */
+export function replaceTypographyChoices(choices: TypographyChoices): void {
+  const zoomBefore = useAppStore.getState().typography.zoom;
+  useAppStore.getState().setTypographyChoices(choices);
+  applyTypography(choices);
+  storeTypographyChoices(choices);
+  const zoom = useAppStore.getState().typography.zoom;
+  if (zoom !== zoomBefore) void setWindowZoom(zoom);
 }
 
 /** Every theme's edits, in the one place that paints, remembers and tells the
@@ -143,16 +155,22 @@ export function selectOverrides(next: Overrides): void {
   storeOverrides(next);
 }
 
-/** A palette and the layout that goes with it, in one click. Written through
- * the three functions above rather than around them, so a preset remembers
- * itself exactly as the settings it sets do, and every one of them stays the
- * reader's to change afterwards. It is also what lets a preset stay silent
- * about a setting: `selectPresentation` merges, so a field the preset omits
- * keeps the value the reader gave it. */
-export function selectPreset(preset: Preset): void {
-  selectTheme(preset.theme);
-  selectPresentation(preset.presentation);
-  selectTypography(preset.faces);
+/**
+ * The theme's own look: the reader's layout and face choices dropped, so the
+ * theme's `timeline` and `faces` show through. What a preset used to do in one
+ * click, now that the look lives in the theme (docs/design/themes.md).
+ *
+ * Keeps what no theme can set — the message size, nick colours, mIRC
+ * formatting and the window scale — because clearing those would hand them
+ * to the app's defaults rather than to the theme, which is not what anybody
+ * asking for the theme's look asked for.
+ */
+export function adoptThemeLook(): void {
+  const { presentationChoices, typographyChoices } = useAppStore.getState();
+  replacePresentationChoices(readerOnlyChoices(presentationChoices));
+  replaceTypographyChoices(
+    typographyChoices.zoom === undefined ? {} : { zoom: typographyChoices.zoom },
+  );
 }
 
 /** The themes directory as the backend last sent it. Held because what has to

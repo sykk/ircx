@@ -1,4 +1,5 @@
 import type { ThemeTimeline } from "./presentation";
+import type { ThemeFaces } from "./typography";
 
 export type Appearance = "light" | "dark";
 
@@ -21,6 +22,9 @@ export interface ThemeManifest {
   /** Timeline defaults, beneath the reader's choices. Empty when theme.json
    * leaves it out. */
   timeline: ThemeTimeline;
+  /** Faces from the lists in typography.ts, beneath the reader's choices.
+   * Empty when theme.json leaves it out. */
+  faces: ThemeFaces;
 }
 
 /** A theme that passed validation. `tokens` maps `--surface-base` to its

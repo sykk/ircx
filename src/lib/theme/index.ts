@@ -21,8 +21,6 @@ export type { BrokenTheme, Catalogue } from "./load";
 export { sanitiseOverrides, storeOverrides, storedOverrides } from "./overrides";
 export type { Overrides } from "./overrides";
 export { parseManifest, parseStylesheet, tokenProblem } from "./parse";
-export { PRESETS } from "./presets";
-export type { Preset } from "./presets";
 export {
   CLOCK_FORMATS,
   CLOCK_SIDES,
@@ -33,6 +31,8 @@ export {
   DEFAULT_PRESENTATION,
   READER_ONLY_FIELDS,
   choicesFromWhole,
+  readerOnlyChoices,
+  themeableChoices,
   parseThemeTimeline,
   readingMeasure,
   resolvePresentation,
@@ -58,9 +58,10 @@ export {
   applyOpeningTheme,
   selectDensity,
   selectOverrides,
+  adoptThemeLook,
   replacePresentationChoices,
+  replaceTypographyChoices,
   selectPresentation,
-  selectPreset,
   selectSidebarCompact,
   selectTheme,
   selectTypography,
@@ -75,9 +76,13 @@ export {
   PROSE_FACES,
   ZOOM_LEVELS,
   fontTokens,
+  parseThemeFaces,
+  resolveTypography,
   sanitiseTypography,
-  storeTypography,
-  storedTypography,
+  sanitiseTypographyChoices,
+  storeTypographyChoices,
+  storedTypographyChoices,
+  typographyChoicesFromWhole,
 } from "./typography";
-export type { Face, Typography } from "./typography";
+export type { Face, ThemeFaces, Typography, TypographyChoices } from "./typography";
 export type { Appearance, Theme, ThemeKind, ThemeLoad, ThemeManifest } from "./types";

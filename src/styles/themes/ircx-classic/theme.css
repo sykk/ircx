@@ -1,9 +1,7 @@
 /* A black terminal, the way a client that printed `<nick>` beside every line
- * looked. The palette is the whole of what this theme is: the layout it goes
- * with — no spine, seconds on the clock, brackets round the nickname — is three
- * settings, and the Classic IRC preset in src/lib/theme/presets.ts is what sets
- * both at once. Choosing this theme on its own changes the colours and nothing
- * about how the conversation is laid out.
+ * looked. The layout it goes with — no spine, seconds on the clock, brackets
+ * round the nickname — and the mono faces are in this theme's theme.json, as
+ * defaults beneath whatever the reader has set (docs/design/themes.md).
  *
  * The old clients had sixteen colours and no contrast floor. This one keeps
  * their weight and their black ground and gives up their exact values, because
@@ -82,7 +80,7 @@
   --timeline-body-leading: 1.7;
 
   /* The rail is narrower than the other themes': with the spine off — which is
-   * what the preset does — the gap after it closes to nothing, and the prose
+   * what this theme's timeline does — the gap after it closes to nothing, and the prose
    * begins one step in from the window edge rather than two. */
   --timeline-rail-pad: 12px;
   --timeline-spine-width: 2px;

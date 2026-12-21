@@ -13,7 +13,8 @@ import {
   replacePresentationChoices,
   selectSidebarCompact,
   selectTheme,
-  selectTypography,
+  replaceTypographyChoices,
+  typographyChoicesFromWhole,
   type DensityId,
   type Overrides,
   type Presentation,
@@ -300,7 +301,7 @@ export async function applyProfileImport(plan: ProfileImportPlan): Promise<Profi
   selectOverrides(appearance.themeOverrides);
   selectDensity(appearance.density);
   replacePresentationChoices(choicesFromWhole(appearance.presentation));
-  selectTypography(appearance.typography);
+  replaceTypographyChoices(typographyChoicesFromWhole(appearance.typography));
   selectSidebarCompact(appearance.sidebarCompact);
   if (plan.selectedThemeAvailable) selectTheme(appearance.theme);
   storeNotifications(plan.profile.notifications.desktop);

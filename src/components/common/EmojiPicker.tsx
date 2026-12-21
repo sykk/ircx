@@ -217,7 +217,7 @@ export function EmojiPicker({ onPick, compact = false, className, ariaLabel }: P
       <div
         role="tabpanel"
         aria-label={searching ? "Search results" : EMOJI_CATEGORY_LABELS[tab] ?? tab}
-        className="max-h-56 overflow-y-auto"
+        className="max-h-56 min-h-0 overflow-y-auto"
       >
         <EmojiGrid
           entries={visible}

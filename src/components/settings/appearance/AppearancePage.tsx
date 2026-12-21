@@ -6,6 +6,7 @@ import { selectTheme } from "@/lib/theme/session";
 import { useAppStore } from "@/store";
 import { Controls } from "./Controls";
 import { LookBar } from "./LookBar";
+import type { PartId } from "./parts";
 import { Preview } from "./Preview";
 import { ThemeList } from "./ThemeList";
 
@@ -27,13 +28,15 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
   const themes = useAppStore((s) => s.themes);
   const broken = useAppStore((s) => s.brokenThemes);
   const themeId = useAppStore((s) => s.themeId);
-  const density = useAppStore((s) => s.density);
-  const sidebarCompact = useAppStore((s) => s.sidebarCompact);
-  const presentation = useAppStore((s) => s.presentation);
-  const typography = useAppStore((s) => s.typography);
   const overrides = useAppStore((s) => s.overrides);
 
   const theme = themes.find((held) => held.id === themeId) ?? null;
+
+  const modern = theme?.manifest.kind !== "classic";
+  const [picked, setPicked] = useState<PartId | null>(null);
+  /* Kept rather than cleared when a classic theme is chosen, which has no
+   * spine: going back to the modern one goes back to styling it. */
+  const part = picked === "spine" && !modern ? null : picked;
 
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -57,8 +60,8 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
         <div className="flex flex-col gap-1">
           <h2 className="text-[22px] font-semibold text-[var(--text-primary)]">Appearance</h2>
           <p className="text-[12px] text-[var(--text-muted)]">
-            What the window looks like, and how a conversation is set in it. Every change is
-            applied as you make it.
+            What the window looks like, and how a conversation is set in it. Click any
+            part of the sample to style just that.
           </p>
         </div>
         {/* Unlabelled: "Done" is its own accessible name, and the title bar's
@@ -77,7 +80,7 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
         </div>
 
         <div className="min-w-0 @3xl:sticky @3xl:top-6">
-          <Preview />
+          <Preview modern={modern} onPick={setPicked} />
           {theme !== null && <LookBar key={theme.id} theme={theme} />}
         </div>
 
@@ -85,10 +88,8 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
           theme={theme}
           themeId={themeId}
           overrides={overrides}
-          density={density}
-          sidebarCompact={sidebarCompact}
-          presentation={presentation}
-          typography={typography}
+          part={part}
+          onPart={setPicked}
           onEditTokens={() => setEditing(themeId)}
         />
       </div>

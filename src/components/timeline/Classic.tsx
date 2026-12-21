@@ -241,19 +241,22 @@ export function ClassicLine({
     })),
   );
 
-  const draw = (list: { segment: Segment; text: string }[]) =>
+  // Named by which piece of the line they are in: two pieces are drawn side by
+  // side in one list, and counting from nought in each would repeat a key.
+  const draw = (piece: string, list: { segment: Segment; text: string }[]) =>
     list.map(({ segment, text }, index) => {
+      const key = `${piece}${index}`;
       if (segment.kind === "literal")
-        return <Literal key={index} text={text} />;
+        return <Literal key={key} text={text} />;
       if (segment.kind === "role")
         return (
-          <span key={index} style={{ color: ROLE_COLOR[segment.role] }}>
+          <span key={key} style={{ color: ROLE_COLOR[segment.role] }}>
             {text}
           </span>
         );
       if (segment.field === "text" && body !== undefined)
         return (
-          <Fragment key={index}>
+          <Fragment key={key}>
             {body}
             {after}
           </Fragment>
@@ -261,7 +264,10 @@ export function ClassicLine({
       if (text === "") return null;
       return (
         <span
-          key={index}
+          key={key}
+          data-part={
+            segment.field === "time" ? "time" : NICK_FIELDS.has(segment.field) ? "nick" : undefined
+          }
           className={
             NICK_FIELDS.has(segment.field) || segment.field === "channel"
               ? "font-semibold"
@@ -319,14 +325,14 @@ export function ClassicLine({
           gridTemplateColumns: `max-content ${column}ch${separator === "" ? "" : " max-content"} minmax(0, 1fr)`,
         }}
       >
-        <span className="whitespace-nowrap">{draw(time)}</span>
+        <span className="whitespace-nowrap">{draw("time", time)}</span>
         <span className="truncate text-right" title={fields.nick}>
-          {draw(head)}
+          {draw("head", head)}
         </span>
         {separator !== "" && (
           <span style={{ color: ROLE_COLOR.bracket }}>{separator}</span>
         )}
-        <span className="min-w-0 break-words">{draw(rest)}</span>
+        <span className="min-w-0 break-words">{draw("rest", rest)}</span>
         {under}
       </div>
     );
@@ -336,7 +342,7 @@ export function ClassicLine({
     return (
       <>
         <div className="break-words">
-          {draw(time)} {draw(head)} {draw(rest)}
+          {draw("time", time)} {draw("head", head)} {draw("rest", rest)}
         </div>
         {below}
       </>
@@ -345,8 +351,8 @@ export function ClassicLine({
 
   const [lead, tail] =
     classic.wrap === "hang-time"
-      ? [draw(time), [...draw(head), " ", ...draw(rest)]]
-      : [[...draw(time), " ", ...draw(head)], draw(rest)];
+      ? [draw("time", time), [...draw("head", head), " ", ...draw("rest", rest)]]
+      : [[...draw("time", time), " ", ...draw("head", head)], draw("rest", rest)];
   return (
     <div style={{ ...grid, gridTemplateColumns: "max-content minmax(0, 1fr)" }}>
       <span className="whitespace-nowrap">{lead}</span>

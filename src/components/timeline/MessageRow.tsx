@@ -260,6 +260,7 @@ function SenderPrefix({
         </>
       )}
       <span
+        data-part="nick"
         className="font-semibold"
         style={{ color: nickColors ? nickColor(nick) : "var(--text-primary)" }}
       >

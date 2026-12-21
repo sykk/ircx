@@ -12,6 +12,9 @@ export const REQUIRED_TOKENS: readonly string[] = Object.keys(
 export type TokenKind = "color" | "length" | "number" | "shadow" | "css-color" | "keyword";
 
 export interface TokenSpec {
+  /** What the token colours or measures, in the words of somebody looking at
+   * the window rather than at the stylesheet. */
+  name: string;
   group: string;
   kind: TokenKind;
   /** The whole set a `keyword` token may hold, because there is no editor for
@@ -51,89 +54,91 @@ export const TOKEN_GROUPS: readonly string[] = [
  * added to the dark theme and forgotten here is therefore missing from the
  * editor, not from the theme, and no theme stops loading over it. */
 export const TOKEN_CATALOGUE: Readonly<Record<string, TokenSpec>> = {
-  "--surface-base": { group: "Surfaces", kind: "color" },
-  "--surface-sidebar": { group: "Surfaces", kind: "color" },
-  "--surface-raised": { group: "Surfaces", kind: "color" },
-  "--surface-overlay": { group: "Surfaces", kind: "color" },
-  "--surface-hover": { group: "Surfaces", kind: "color" },
-  "--surface-active": { group: "Surfaces", kind: "color" },
+  "--surface-base": { name: "Conversation background", group: "Surfaces", kind: "color" },
+  "--surface-sidebar": { name: "Sidebar background", group: "Surfaces", kind: "color" },
+  "--surface-raised": { name: "Panel background", group: "Surfaces", kind: "color" },
+  "--surface-overlay": { name: "Dialog background", group: "Surfaces", kind: "color" },
+  "--surface-hover": { name: "Background under the pointer", group: "Surfaces", kind: "color" },
+  "--surface-active": { name: "Selected background", group: "Surfaces", kind: "color" },
 
-  "--border-subtle": { group: "Borders", kind: "color" },
-  "--border-default": { group: "Borders", kind: "color" },
-  "--border-strong": { group: "Borders", kind: "color" },
+  "--border-subtle": { name: "Faint line", group: "Borders", kind: "color" },
+  "--border-default": { name: "Line", group: "Borders", kind: "color" },
+  "--border-strong": { name: "Strong line", group: "Borders", kind: "color" },
 
-  "--text-primary": { group: "Text", kind: "color" },
-  "--text-secondary": { group: "Text", kind: "color" },
-  "--text-muted": { group: "Text", kind: "color" },
-  "--text-faint": { group: "Text", kind: "color" },
-  "--text-inverse": { group: "Text", kind: "color" },
+  "--text-primary": { name: "Text", group: "Text", kind: "color" },
+  "--text-secondary": { name: "Secondary text", group: "Text", kind: "color" },
+  "--text-muted": { name: "Quiet text", group: "Text", kind: "color" },
+  "--text-faint": { name: "Faintest text", group: "Text", kind: "color" },
+  "--text-inverse": { name: "Text on the accent", group: "Text", kind: "color" },
   /* Sits with the text because that is what it is solved against: the fraction
    * is the one that keeps --text-primary readable faded over its surface, so
    * retuning the text colour is what makes this value wrong. */
-  "--pending-opacity": { group: "Text", kind: "number" },
+  "--pending-opacity": { name: "Fade of a message still sending", group: "Text", kind: "number" },
   "--font-smoothing": {
+    name: "Font smoothing",
     group: "Text",
     kind: "keyword",
     options: ["antialiased", "auto", "subpixel-antialiased"],
   },
 
-  "--accent": { group: "Accent", kind: "color" },
-  "--accent-hover": { group: "Accent", kind: "color" },
-  "--accent-muted": { group: "Accent", kind: "color" },
+  "--accent": { name: "Accent", group: "Accent", kind: "color" },
+  "--accent-hover": { name: "Accent under the pointer", group: "Accent", kind: "color" },
+  "--accent-muted": { name: "Accent tint", group: "Accent", kind: "color" },
   /* Sits with the accent because that is what it is solved against: the
    * fraction is the one that keeps --accent faded over its surface visible,
    * so retuning the accent is what makes this value wrong. */
-  "--disabled-opacity": { group: "Accent", kind: "number" },
+  "--disabled-opacity": { name: "Fade of a disabled control", group: "Accent", kind: "number" },
 
-  "--success": { group: "Status", kind: "color" },
-  "--warning": { group: "Status", kind: "color" },
-  "--danger": { group: "Status", kind: "color" },
+  "--success": { name: "Success", group: "Status", kind: "color" },
+  "--warning": { name: "Warning", group: "Status", kind: "color" },
+  "--danger": { name: "Danger", group: "Status", kind: "color" },
 
-  "--state-connected": { group: "Connection state", kind: "color" },
-  "--state-connecting": { group: "Connection state", kind: "color" },
-  "--state-disconnected": { group: "Connection state", kind: "color" },
-  "--state-error": { group: "Connection state", kind: "color" },
+  "--state-connected": { name: "Connected", group: "Connection state", kind: "color" },
+  "--state-connecting": { name: "Connecting", group: "Connection state", kind: "color" },
+  "--state-disconnected": { name: "Disconnected", group: "Connection state", kind: "color" },
+  "--state-error": { name: "Connection error", group: "Connection state", kind: "color" },
 
-  "--badge-bg": { group: "Badges", kind: "color" },
-  "--badge-text": { group: "Badges", kind: "color" },
-  "--badge-highlight-bg": { group: "Badges", kind: "color" },
-  "--badge-highlight-text": { group: "Badges", kind: "color" },
+  "--badge-bg": { name: "Unread badge", group: "Badges", kind: "color" },
+  "--badge-text": { name: "Unread badge text", group: "Badges", kind: "color" },
+  "--badge-highlight-bg": { name: "Mention badge", group: "Badges", kind: "color" },
+  "--badge-highlight-text": { name: "Mention badge text", group: "Badges", kind: "color" },
 
-  "--divider-unread": { group: "Unread & mention", kind: "color" },
-  "--mention-bg": { group: "Unread & mention", kind: "color" },
+  "--divider-unread": { name: "Unread line", group: "Unread & mention", kind: "color" },
+  "--mention-bg": { name: "Mention background", group: "Unread & mention", kind: "color" },
 
-  "--nick-1": { group: "Nick palette", kind: "color" },
-  "--nick-2": { group: "Nick palette", kind: "color" },
-  "--nick-3": { group: "Nick palette", kind: "color" },
-  "--nick-4": { group: "Nick palette", kind: "color" },
-  "--nick-5": { group: "Nick palette", kind: "color" },
-  "--nick-6": { group: "Nick palette", kind: "color" },
-  "--nick-7": { group: "Nick palette", kind: "color" },
-  "--nick-8": { group: "Nick palette", kind: "color" },
-  "--nick-9": { group: "Nick palette", kind: "color" },
-  "--nick-10": { group: "Nick palette", kind: "color" },
+  "--nick-1": { name: "Nickname colour 1", group: "Nick palette", kind: "color" },
+  "--nick-2": { name: "Nickname colour 2", group: "Nick palette", kind: "color" },
+  "--nick-3": { name: "Nickname colour 3", group: "Nick palette", kind: "color" },
+  "--nick-4": { name: "Nickname colour 4", group: "Nick palette", kind: "color" },
+  "--nick-5": { name: "Nickname colour 5", group: "Nick palette", kind: "color" },
+  "--nick-6": { name: "Nickname colour 6", group: "Nick palette", kind: "color" },
+  "--nick-7": { name: "Nickname colour 7", group: "Nick palette", kind: "color" },
+  "--nick-8": { name: "Nickname colour 8", group: "Nick palette", kind: "color" },
+  "--nick-9": { name: "Nickname colour 9", group: "Nick palette", kind: "color" },
+  "--nick-10": { name: "Nickname colour 10", group: "Nick palette", kind: "color" },
 
-  "--radius-sm": { group: "Radii", kind: "length" },
-  "--radius-md": { group: "Radii", kind: "length" },
-  "--radius-lg": { group: "Radii", kind: "length" },
+  "--radius-sm": { name: "Small corners", group: "Radii", kind: "length" },
+  "--radius-md": { name: "Medium corners", group: "Radii", kind: "length" },
+  "--radius-lg": { name: "Large corners", group: "Radii", kind: "length" },
 
   /* Exactly the three a density states, kept in their own section because an
    * edit to one of them is the edit compact and read supersede. */
-  "--timeline-row-pad-y": { group: "Timeline density", kind: "length" },
-  "--timeline-block-gap": { group: "Timeline density", kind: "length" },
-  "--timeline-body-leading": { group: "Timeline density", kind: "number" },
+  "--timeline-row-pad-y": { name: "Space around a line", group: "Timeline density", kind: "length" },
+  "--timeline-block-gap": { name: "Space between runs", group: "Timeline density", kind: "length" },
+  "--timeline-body-leading": { name: "Line height", group: "Timeline density", kind: "number" },
 
-  "--timeline-rail-pad": { group: "Timeline layout", kind: "length" },
-  "--timeline-spine-width": { group: "Timeline layout", kind: "length" },
-  "--timeline-spine-gap": { group: "Timeline layout", kind: "length" },
-  "--timeline-rule-gap": { group: "Timeline layout", kind: "length" },
-  "--timeline-measure": { group: "Timeline layout", kind: "length" },
-  "--timeline-actions-col": { group: "Timeline layout", kind: "length" },
-  "--timeline-actions-gap": { group: "Timeline layout", kind: "length" },
-  "--timeline-quote-width": { group: "Timeline layout", kind: "length" },
-  "--timeline-group-gap": { group: "Timeline layout", kind: "length" },
-  "--timeline-digest-gap": { group: "Timeline layout", kind: "length" },
+  "--timeline-rail-pad": { name: "Space left of the conversation", group: "Timeline layout", kind: "length" },
+  "--timeline-spine-width": { name: "Spine width", group: "Timeline layout", kind: "length" },
+  "--timeline-spine-gap": { name: "Space after the spine", group: "Timeline layout", kind: "length" },
+  "--timeline-rule-gap": { name: "Space around a date line", group: "Timeline layout", kind: "length" },
+  "--timeline-measure": { name: "Line width", group: "Timeline layout", kind: "length" },
+  "--timeline-actions-col": { name: "Room for hover buttons", group: "Timeline layout", kind: "length" },
+  "--timeline-actions-gap": { name: "Space before hover buttons", group: "Timeline layout", kind: "length" },
+  "--timeline-quote-width": { name: "Reply line width", group: "Timeline layout", kind: "length" },
+  "--timeline-group-gap": { name: "Break in a conversation's spine", group: "Timeline layout", kind: "length" },
+  "--timeline-digest-gap": { name: "Space around joins and parts", group: "Timeline layout", kind: "length" },
   "--timeline-rule-style": {
+    name: "Date line style",
     group: "Timeline layout",
     kind: "keyword",
     options: ["solid", "dotted", "dashed"],
@@ -141,23 +146,23 @@ export const TOKEN_CATALOGUE: Readonly<Record<string, TokenSpec>> = {
 
   /* Only a classic theme defines these, and the editor lists them only for a
    * theme that does. */
-  "--classic-prefix": { group: "Classic lines", kind: "color" },
-  "--classic-event": { group: "Classic lines", kind: "color" },
-  "--classic-dim": { group: "Classic lines", kind: "color" },
-  "--classic-bracket": { group: "Classic lines", kind: "color" },
-  "--classic-host": { group: "Classic lines", kind: "color" },
-  "--classic-channel": { group: "Classic lines", kind: "color" },
-  "--member-op": { group: "Classic lines", kind: "color" },
-  "--member-voice": { group: "Classic lines", kind: "color" },
-  "--classic-bar": { group: "Classic lines", kind: "color" },
-  "--classic-bar-text": { group: "Classic lines", kind: "color" },
+  "--classic-prefix": { name: "Event marker", group: "Classic lines", kind: "color" },
+  "--classic-event": { name: "Mark on a /me line", group: "Classic lines", kind: "color" },
+  "--classic-dim": { name: "Time and small print", group: "Classic lines", kind: "color" },
+  "--classic-bracket": { name: "Brackets and separator", group: "Classic lines", kind: "color" },
+  "--classic-host": { name: "User and host", group: "Classic lines", kind: "color" },
+  "--classic-channel": { name: "Channel name", group: "Classic lines", kind: "color" },
+  "--member-op": { name: "Operator mark", group: "Classic lines", kind: "color" },
+  "--member-voice": { name: "Voice mark", group: "Classic lines", kind: "color" },
+  "--classic-bar": { name: "Topic and status bars", group: "Classic lines", kind: "color" },
+  "--classic-bar-text": { name: "Text on the bars", group: "Classic lines", kind: "color" },
 
-  "--focus-ring-width": { group: "Focus ring", kind: "length" },
-  "--focus-ring-offset": { group: "Focus ring", kind: "length" },
+  "--focus-ring-width": { name: "Focus ring width", group: "Focus ring", kind: "length" },
+  "--focus-ring-offset": { name: "Focus ring distance", group: "Focus ring", kind: "length" },
 
-  "--scrollbar-size": { group: "Scrollbar", kind: "length" },
-  "--scrollbar-thumb-inset": { group: "Scrollbar", kind: "length" },
+  "--scrollbar-size": { name: "Scrollbar width", group: "Scrollbar", kind: "length" },
+  "--scrollbar-thumb-inset": { name: "Scrollbar inset", group: "Scrollbar", kind: "length" },
 
-  "--scrim": { group: "Depth", kind: "css-color" },
-  "--shadow-overlay": { group: "Depth", kind: "shadow" },
+  "--scrim": { name: "Shade behind an overlay", group: "Depth", kind: "css-color" },
+  "--shadow-overlay": { name: "Dialog shadow", group: "Depth", kind: "shadow" },
 };

@@ -21,11 +21,15 @@ import type { ChatMessage, MessageKind } from "@/types";
  *     that started it.
  *   - `[sasl]`, which declares a group by name and takes anybody. Its spine is
  *     alex's, and the name is written above the first block.
- *   - A mode change, which is the one system line here. It is `loud`, so it is
- *     drawn in the warning colour and no fold covers it.
+ *   - A mode change and a join, which are the system lines. The join carries a
+ *     user and a host, which a classic theme draws in colours nothing else
+ *     here would show.
  *
  * A message left in no group keeps a neutral spine, which is the fourth state
  * and why the first two lines are not addressed to anybody.
+ *
+ * mira's first line is an action, for the mark a classic theme sets in front of
+ * one in a colour of its own.
  *
  * The second line carries mIRC codes, which is the only setting on the page
  * whose effect is invisible until somebody sends one. It rides on a line that
@@ -66,6 +70,8 @@ interface Line {
   nick: string;
   text: string;
   kind?: MessageKind;
+  user?: string;
+  host?: string;
 }
 
 const SCRIPT: readonly Line[] = [
@@ -75,12 +81,13 @@ const SCRIPT: readonly Line[] = [
     nick: "alex",
     text: "the \x02/who\x02 and \x02/list\x02 lag is \x0309gone\x0f",
   },
-  { at: "10:23:08", nick: "mira", text: "looks clean" },
+  { at: "10:23:08", nick: "mira", text: "tries it on staging", kind: "action" },
   { at: "10:24:02", nick: "sam", text: "mira: was that the cache change?" },
   { at: "10:24:37", nick: "mira", text: "sam: mostly — the rest was the parser" },
   { at: "10:31:19", nick: "alex", text: "[sasl] EXTERNAL still wants a real certificate" },
   { at: "10:32:05", nick: "sam", text: "a staging cert works, the live one does not" },
   { at: "10:34:12", nick: "mira", text: "set +n", kind: "mode" },
+  { at: "10:36:50", nick: "opal", text: "joined", kind: "join", user: "opal", host: "example.org" },
 ];
 
 /**
@@ -92,7 +99,7 @@ const SCRIPT: readonly Line[] = [
  * `now` is a parameter so a test does not have to be run at a particular hour.
  */
 export function previewMessages(now: Date = new Date()): ChatMessage[] {
-  return SCRIPT.map(({ at, nick, text, kind }, index) => ({
+  return SCRIPT.map(({ at, nick, text, kind, user, host }, index) => ({
     id: `preview-${index}`,
     idIsLocal: true,
     via: null,
@@ -101,8 +108,8 @@ export function previewMessages(now: Date = new Date()): ChatMessage[] {
     kind: kind ?? "privmsg",
     sender: {
       nick,
-      user: null,
-      host: null,
+      user: user ?? null,
+      host: host ?? null,
       account: null,
       isSelf: nick === PREVIEW_OWN_NICK,
     },

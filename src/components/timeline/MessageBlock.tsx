@@ -429,6 +429,7 @@ export function MessageBlock({
       >
         {brackets && "<"}
         <span
+          data-part="nick"
           className="inline-block truncate align-bottom"
           style={{ maxWidth: `${NICK_RAIL_CHARS}ch` }}
         >

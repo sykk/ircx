@@ -1,6 +1,6 @@
 /* A black terminal, the way a client that printed `<nick>` beside every line
- * looked. The layout it goes with — no spine, seconds on the clock, brackets
- * round the nickname — and the mono faces are in this theme's theme.json, as
+ * looked. The layout it goes with — no spine, the time and `<nick>` in front
+ * of every line — and the mono faces are in this theme's theme.json, as
  * defaults beneath whatever the reader has set (docs/design/themes.md).
  *
  * The old clients had sixteen colours and no contrast floor. This one keeps
@@ -74,10 +74,12 @@
   --disabled-opacity: 0.55;
   --pending-opacity: 0.6;
 
-  /* Comfortable, as every theme states its own. */
-  --timeline-row-pad-y: 1px;
-  --timeline-block-gap: 11px;
-  --timeline-body-leading: 1.7;
+  /* Set as tight as an irssi window: with the name in front of every line,
+   * nothing separates two runs but the name changing, and a block gap there
+   * reads as a blank line nobody sent. */
+  --timeline-row-pad-y: 0px;
+  --timeline-block-gap: 2px;
+  --timeline-body-leading: 1.5;
 
   /* The rail is narrower than the other themes': with the spine off — which is
    * what this theme's timeline does — the gap after it closes to nothing, and the prose
@@ -85,12 +87,20 @@
   --timeline-rail-pad: 12px;
   --timeline-spine-width: 2px;
   --timeline-spine-gap: 28px;
-  --timeline-rule-gap: 20px;
-  --timeline-measure: 640px;
+  --timeline-rule-gap: 10px;
+  /* Lines run to the window edge, as they did in a terminal. */
+  --timeline-measure: 1600px;
   --timeline-actions-col: 60px;
   --timeline-actions-gap: 16px;
 
   --timeline-quote-width: 2px;
+
+  /* How a group's blocks meet, how much room a presence digest takes, and how
+   * a rule across the pane is drawn. With no spine the group gap does nothing;
+   * a digest gets no more room than a line, as a netsplit did in irssi. */
+  --timeline-group-gap: 0px;
+  --timeline-digest-gap: 0px;
+  --timeline-rule-style: dotted;
 
   --focus-ring-width: 2px;
   --focus-ring-offset: 1px;

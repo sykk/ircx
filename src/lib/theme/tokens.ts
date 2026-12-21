@@ -1,12 +1,12 @@
 import { parseStylesheet } from "./parse";
 
-import darkStylesheet from "@/styles/themes/ircx-dark/theme.css?raw";
+import readingStylesheet from "@/styles/themes/ircx-reading/theme.css?raw";
 
 /** Every custom property the UI reads, taken from the theme that defines them
  * all. Deriving the list rather than writing it down is what keeps a token
- * added to the dark theme from being optional everywhere else. */
+ * added to Reading room from being optional everywhere else. */
 export const REQUIRED_TOKENS: readonly string[] = Object.keys(
-  parseStylesheet(darkStylesheet).tokens,
+  parseStylesheet(readingStylesheet).tokens,
 ).sort();
 
 export type TokenKind = "color" | "length" | "number" | "shadow" | "css-color" | "keyword";
@@ -130,6 +130,13 @@ export const TOKEN_CATALOGUE: Readonly<Record<string, TokenSpec>> = {
   "--timeline-actions-col": { group: "Timeline layout", kind: "length" },
   "--timeline-actions-gap": { group: "Timeline layout", kind: "length" },
   "--timeline-quote-width": { group: "Timeline layout", kind: "length" },
+  "--timeline-group-gap": { group: "Timeline layout", kind: "length" },
+  "--timeline-digest-gap": { group: "Timeline layout", kind: "length" },
+  "--timeline-rule-style": {
+    group: "Timeline layout",
+    kind: "keyword",
+    options: ["solid", "dotted", "dashed"],
+  },
 
   "--focus-ring-width": { group: "Focus ring", kind: "length" },
   "--focus-ring-offset": { group: "Focus ring", kind: "length" },

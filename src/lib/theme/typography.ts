@@ -25,7 +25,7 @@ export interface Face {
  * nothing arbitrary reaches `setProperty`.
  *
  * `mono` is the terminal look — prose set in the same face as the identifiers —
- * which is what the classic and terminal themes name. It resolves to whichever mono face is
+ * which is what Classic IRC names. It resolves to whichever mono face is
  * in force rather than naming one, so the two settings cannot disagree.
  */
 export const PROSE_FACES: readonly Face[] = [

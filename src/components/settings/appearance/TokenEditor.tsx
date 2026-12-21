@@ -70,8 +70,8 @@ export function TokenEditor({ theme, onBack }: { theme: Theme; onBack: () => voi
 
   /* Deleting the key, never writing "". `setProperty` with an empty string
    * removes the custom property, which uncovers the built-in dark theme that
-   * src/styles/global.css imports statically — on ircx-light that paints a dark
-   * value onto a light surface. Absent from the record is what "as the author
+   * src/styles/global.css imports statically — on a light theme that paints a
+   * dark value onto a light surface. Absent from the record is what "as the author
    * set it" means. */
   function reset(token: string) {
     const rest = { ...edits };

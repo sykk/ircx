@@ -1,12 +1,35 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { describeDay, describeSpan, type Seam } from "./rows";
+
+/* csstype allows only the literal line styles here, and a var() is a string. */
+const RULE_STYLE =
+  "var(--timeline-rule-style)" as CSSProperties["borderTopStyle"];
 
 /**
  * A break across the pane. It carries its own room rather than borrowing the
  * block gap: a rule set as tightly as the messages either side reads as one
  * more row of conversation, which is the one thing it is not.
+ *
+ * The line is drawn in the theme's `--timeline-rule-style`. A `pill` label sits
+ * in a rounded field of its own tint, for the one rule the reader is meant to
+ * act on.
  */
-function Rule({ tint, children }: { tint: string; children: ReactNode }) {
+function Rule({
+  tint,
+  pill = false,
+  children,
+}: {
+  tint: string;
+  pill?: boolean;
+  children: ReactNode;
+}) {
+  const line = (
+    <span
+      aria-hidden
+      className="flex-1 border-t"
+      style={{ borderColor: tint, borderTopStyle: RULE_STYLE }}
+    />
+  );
   return (
     <div
       className="flex items-center gap-3"
@@ -16,19 +39,26 @@ function Rule({ tint, children }: { tint: string; children: ReactNode }) {
       }}
       role="separator"
     >
+      {line}
       <span
-        aria-hidden
-        className="flex-1 border-t border-dotted"
-        style={{ borderColor: tint }}
-      />
-      <span className="text-[11px] font-medium" style={{ color: tint }}>
+        className={
+          pill
+            ? "rounded-full border px-3 py-0.5 text-[12px]"
+            : "text-[11px] font-medium"
+        }
+        style={
+          pill
+            ? {
+                color: tint,
+                borderColor: `color-mix(in srgb, ${tint} 45%, transparent)`,
+                background: `color-mix(in srgb, ${tint} 12%, transparent)`,
+              }
+            : { color: tint }
+        }
+      >
         {children}
       </span>
-      <span
-        aria-hidden
-        className="flex-1 border-t border-dotted"
-        style={{ borderColor: tint }}
-      />
+      {line}
     </div>
   );
 }
@@ -73,13 +103,15 @@ export function HistoryDivider({ opens }: { opens: boolean }) {
  * between are not each other's neighbours.
  */
 export function GapDivider() {
-  return <Rule tint="var(--text-faint)">Messages in between are not shown</Rule>;
+  return (
+    <Rule tint="var(--text-faint)">Messages in between are not shown</Rule>
+  );
 }
 
 /** The size of what is about to be read is the part a skim cannot recover. */
 export function UnreadDivider({ seam }: { seam: Seam }) {
   return (
-    <Rule tint="var(--divider-unread)">
+    <Rule tint="var(--divider-unread)" pill>
       {seam.messages === 0 ? "New messages" : clauses(seam)}
     </Rule>
   );

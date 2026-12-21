@@ -3,6 +3,7 @@ export {
   applyOverrides,
   applyTheme,
   applyTypography,
+  currentThemeId,
   storedThemeId,
   storeThemeId,
 } from "./apply";

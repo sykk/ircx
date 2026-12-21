@@ -1,45 +1,52 @@
-/* Palette sampled from the mockup in docs/mockup.png. */
+/* Reading room: the default theme, and the floor every other theme falls back
+ * on — global.css imports this file statically and REQUIRED_TOKENS is derived
+ * from it. Slate surfaces, one soft blue accent, and a prose-first timeline
+ * (docs/design/themes.md; board B of the rework mockups).
+ *
+ * The nick palette and the pending opacity below were solved against these
+ * surfaces rather than carried over: the surfaces are lighter than the old dark
+ * theme's, so a queued message at the old 0.55 fell under the AA body floor. */
 
 :root {
   /* Surfaces, darkest to lightest. */
-  --surface-base: #0a0d12;
-  --surface-sidebar: #0d1117;
-  --surface-raised: #12161d;
-  --surface-overlay: #171c24;
-  --surface-hover: #1a1f28;
-  --surface-active: #1f2733;
+  --surface-base: #14161b;
+  --surface-sidebar: #101217;
+  --surface-raised: #1b1e25;
+  --surface-overlay: #21252d;
+  --surface-hover: #1d2129;
+  --surface-active: #252a34;
 
-  --border-subtle: #1a1f27;
-  --border-default: #232a34;
-  --border-strong: #313a46;
+  --border-subtle: #1d2027;
+  --border-default: #23262e;
+  --border-strong: #2e3440;
 
-  --text-primary: #d4dae3;
-  --text-secondary: #9aa4b0;
-  --text-muted: #6e7781;
-  --text-faint: #4d555f;
-  --text-inverse: #0a0d12;
+  --text-primary: #dde2ea;
+  --text-secondary: #b7bfcc;
+  --text-muted: #8f97a8;
+  --text-faint: #6f7787;
+  --text-inverse: #101217;
 
-  --accent: #4493f8;
-  --accent-hover: #58a6ff;
-  --accent-muted: #1f6feb33;
+  --accent: #8fb4ff;
+  --accent-hover: #b5ccff;
+  --accent-muted: #8fb4ff33;
 
-  --success: #3fb950;
+  --success: #78c48a;
   --warning: #d29922;
   --danger: #f85149;
 
   /* Connection and security indicators in the status bar. */
-  --state-connected: #3fb950;
+  --state-connected: #78c48a;
   --state-connecting: #d29922;
-  --state-disconnected: #6e7781;
+  --state-disconnected: #8f97a8;
   --state-error: #f85149;
 
-  --badge-bg: #21262d;
-  --badge-text: #9aa4b0;
-  --badge-highlight-bg: #1f6feb;
-  --badge-highlight-text: #ffffff;
+  --badge-bg: #21252d;
+  --badge-text: #b7bfcc;
+  --badge-highlight-bg: #8fb4ff;
+  --badge-highlight-text: #101217;
 
-  --divider-unread: #319eaa;
-  --mention-bg: #1f6feb1a;
+  --divider-unread: #6f9be8;
+  --mention-bg: #8fb4ff17;
 
   /* Deterministic nickname colours, hashed from the nick so a person keeps the
    * same one everywhere.
@@ -59,20 +66,20 @@
    * Colour is reinforcement, never a carrier. The nickname string is the
    * identifier and is written out in full; turning these off costs speed and
    * nothing else, which is also why ten is enough. */
-  --nick-1: #319eaa;
-  --nick-2: #4598c9;
-  --nick-3: #6b90d4;
-  --nick-4: #8389db;
-  --nick-5: #9584db;
-  --nick-6: #a97cd9;
-  --nick-7: #be72d6;
-  --nick-8: #d366cf;
-  --nick-9: #d46cb4;
-  --nick-10: #d56f99;
+  --nick-1: #29a3b0;
+  --nick-2: #429cd3;
+  --nick-3: #6d94dd;
+  --nick-4: #868de3;
+  --nick-5: #9a87e3;
+  --nick-6: #ae7fe1;
+  --nick-7: #c575df;
+  --nick-8: #db67d8;
+  --nick-9: #dd6dba;
+  --nick-10: #de719e;
 
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
 
   /* How far a disabled control fades. One fraction for every disabled control,
    * so two of them cannot drift apart again.
@@ -90,8 +97,9 @@
    * job than --disabled-opacity's: a disabled control is exempt from AA on
    * purpose, and this is prose the reader is meant to read. #334 is why it has
    * to be legible at all — the state used to last an echo round trip and now
-   * lasts as long as the rate limiter holds the line. */
-  --pending-opacity: 0.55;
+   * lasts as long as the rate limiter holds the line. 0.6 is the first step
+   * that clears 4.5:1 on the lightest surface here. */
+  --pending-opacity: 0.6;
 
   /* How tightly the timeline packs. readability/READABILITY.md defines three
    * densities — compact for log reading, comfortable for being in the
@@ -103,8 +111,8 @@
    * inline style beats any stylesheet: declared in the component, a theme
    * redefining them on :root was silently ignored. */
   --timeline-row-pad-y: 1px;
-  --timeline-block-gap: 11px;
-  --timeline-body-leading: 1.7;
+  --timeline-block-gap: 14px;
+  --timeline-body-leading: 1.6;
 
   /* The horizontal ladder: a spine at the rail, then the one content column
    * that every block header and every line of prose begins at, running to a
@@ -114,11 +122,11 @@
    * There is no clock column. It used to open the ladder and cost 120px before
    * the first word of the conversation, while standing empty on every row that
    * did not change the minute; the time is in the block header now. */
-  --timeline-rail-pad: 16px;
-  --timeline-spine-width: 2px;
-  --timeline-spine-gap: 28px;
+  --timeline-rail-pad: 32px;
+  --timeline-spine-width: 3px;
+  --timeline-spine-gap: 18px;
   --timeline-rule-gap: 20px;
-  --timeline-measure: 595px;
+  --timeline-measure: 660px;
   /* Reserved for the reply and react controls, which appear with the pointer.
      They used to sit over the far end of the measure to avoid taking room; a
      long line then ran underneath them and could not be clicked. */
@@ -128,6 +136,22 @@
   /* A reply quote's connector. Solid because reply_to is a fact the sender
    * declared over the protocol. */
   --timeline-quote-width: 2px;
+
+  /* How two blocks of one group meet. Of the block gap, this much sits outside
+   * the spine and the rest inside it, up to the whole gap: 0 joins a group's
+   * blocks into one unbroken line, and anything more breaks the line between
+   * them while the hue still says they are one conversation. Reading room gives
+   * each run its own bar, starting level with the name. */
+  --timeline-group-gap: 14px;
+
+  /* The room above and below a presence digest, on top of the block gap. A
+   * digest is weather between two stretches of conversation; here it is set as
+   * close as a run, so a channel that is mostly comings and goings does not
+   * read as mostly empty. */
+  --timeline-digest-gap: 0px;
+
+  /* solid, dotted or dashed: the line of a date, history or unread rule. */
+  --timeline-rule-style: solid;
 
   /* The focus ring is an accessibility affordance before it is a style: a
    * theme that wants a thicker one has to be able to say so. */
@@ -139,7 +163,7 @@
   --scrollbar-thumb-inset: 2px;
 
   /* Behind the palette and other modal overlays. */
-  --scrim: rgb(2 4 8 / 0.66);
+  --scrim: rgb(6 8 12 / 0.66);
 
   --shadow-overlay: 0 16px 48px -12px rgb(0 0 0 / 0.7);
 

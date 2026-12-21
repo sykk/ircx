@@ -1,0 +1,8 @@
+{
+  "name": "Reading room",
+  "author": "ircx",
+  "version": "1.0.0",
+  "appearance": "dark",
+  "kind": "modern",
+  "timeline": { "align": "rail" }
+}

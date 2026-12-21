@@ -10,7 +10,7 @@ import {
   storedThemeId,
 } from "./apply";
 import { DEFAULT_DENSITY, type DensityId, storeDensity, storedDensity } from "./density";
-import { FALLBACK_THEME_ID, catalogue } from "./load";
+import { BUILT_IN_SOURCES, FALLBACK_THEME_ID, catalogue } from "./load";
 import { type Overrides, storeOverrides, storedOverrides } from "./overrides";
 import {
   type Presentation,
@@ -27,6 +27,7 @@ import {
   storedTypographyChoices,
 } from "./typography";
 import { rememberInstalled, rememberedInstalled } from "./remembered";
+import { themeFolder, themeFromLook } from "./saveAs";
 
 /** The theme the window opens in, resolved before the first paint: the
  * built-ins, plus the installed theme the last run painted, which is kept in
@@ -156,21 +157,68 @@ export function selectOverrides(next: Overrides): void {
 }
 
 /**
- * The theme's own look: the reader's layout and face choices dropped, so the
- * theme's `timeline` and `faces` show through. What a preset used to do in one
- * click, now that the look lives in the theme (docs/design/themes.md).
+ * The theme in force as its author set it: the reader's edits to it, their
+ * density and their layout and face choices all dropped.
  *
  * Keeps what no theme can set — the message size, nick colours, mIRC
  * formatting and the window scale — because clearing those would hand them
  * to the app's defaults rather than to the theme, which is not what anybody
  * asking for the theme's look asked for.
  */
-export function adoptThemeLook(): void {
-  const { presentationChoices, typographyChoices } = useAppStore.getState();
+export function revertLook(): void {
+  const { themeId, overrides, presentationChoices, typographyChoices } = useAppStore.getState();
+  const { [themeId]: _, ...others } = overrides;
+  selectOverrides(others);
+  selectDensity(DEFAULT_DENSITY);
   replacePresentationChoices(readerOnlyChoices(presentationChoices));
   replaceTypographyChoices(
     typographyChoices.zoom === undefined ? {} : { zoom: typographyChoices.zoom },
   );
+}
+
+/**
+ * Writes the look on screen out as a theme of the reader's own, and chooses it.
+ *
+ * What went into the new theme is then dropped from the reader's settings.
+ * Left there it would go on covering every other theme, the new one included,
+ * and the theme it was made from would never look like itself again.
+ *
+ * Nothing is dropped until the new theme has been read back from disk: a save
+ * that failed has to leave the reader with the look they were trying to keep.
+ */
+export async function saveThemeAs(wanted: string): Promise<void> {
+  const { themes, brokenThemes, themeId, overrides, presentationChoices, typographyChoices, density } =
+    useAppStore.getState();
+  const name = wanted.trim();
+  const theme = themes.find((held) => held.id === themeId);
+  const source = [...BUILT_IN_SOURCES, ...fromDisk].find((held) => held.id === themeId);
+  if (theme === undefined || source === undefined) {
+    throw new Error("The theme in use is no longer installed. Choose another, then save again.");
+  }
+  if (themes.some((held) => held.manifest.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error(`There is already a theme called ${name}. Give this one another name.`);
+  }
+
+  const taken = new Set([...themes, ...brokenThemes].map((held) => held.id));
+  const look = {
+    edits: overrides[themeId] ?? {},
+    choices: presentationChoices,
+    typography: typographyChoices,
+    density,
+  };
+  const id = await ipc.saveTheme(
+    themeFromLook(source, theme, look, name, themeFolder(name, taken)),
+  );
+
+  /* Read now rather than left to the directory watcher, which is up to two
+   * seconds behind: choosing a theme the catalogue does not hold yet paints
+   * the fallback until it does. */
+  publish(await ipc.listThemes());
+  if (!useAppStore.getState().themes.some((held) => held.id === id)) {
+    throw new Error(`${name} was saved but could not be read back. Your settings are unchanged.`);
+  }
+  revertLook();
+  selectTheme(id);
 }
 
 /** The themes directory as the backend last sent it. Held because what has to

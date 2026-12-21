@@ -116,8 +116,15 @@ What a theme says is a default, never a mode. The reader's settings are kept
 sparse — only what they changed, in `ircx.presentation.choices` and
 `ircx.typography.choices` — and resolve over the theme's, which resolve over
 the app's. Somebody who turned the spine on has it on in every theme until they
-change it again. The Style tab says when the reader's own settings are covering
-a theme's, and *Use the theme's layout and faces* drops them.
+change it again. The bar under the preview counts what differs from the theme
+as it shipped, and *Revert* drops it.
+
+*Save as new theme…* writes that look out as a theme folder of the reader's own
+(`saveAs.ts`): the theme's files with the token edits, density, layout and faces
+folded in, and its `ui.css` rescoped to the new id. Those settings are then
+cleared, since they would otherwise go on covering every other theme and the
+original would never look like itself again. They are cleared only once the new
+theme has been read back from disk.
 
 Some things a theme can never set, and `parse.ts` refuses a theme that tries by
 name: the message size and the window scale, which are accessibility settings

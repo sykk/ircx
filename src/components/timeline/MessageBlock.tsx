@@ -358,6 +358,7 @@ export function MessageBlock({
   const everyLine = useAppStore((s) => s.presentation.nickEveryLine);
   const compactSingletons = useAppStore((s) => s.presentation.compactSingletons);
   const nickColors = useAppStore((s) => s.presentation.nickColors);
+  const spineColors = useAppStore((s) => s.presentation.spineColors);
   const compactSingleton = compactSingletons && messages.length === 1 && !writesOwnNick(head.kind);
   const addressed = messages.some((message) => isHighlight(message, highlight, present));
   const failures = failureRuns(messages);
@@ -380,7 +381,13 @@ export function MessageBlock({
   // exchange the reader was in and the hue survived only on conversations
   // between other people.
   const groupTint = group === null ? undefined : nickColor(group.opener);
-  const spineTint = groupTint ?? (addressed || raised ? "var(--accent)" : undefined);
+  // Outside a group the spine is neutral, unless the theme or the reader has
+  // asked for every speaker's colour; then the run takes its speaker's, as its
+  // name does. A group still overrides it, so a conversation reads as one hue
+  // down the rail, and a mention still takes the accent.
+  const speakerTint =
+    spineColors === "speakers" && nickColors ? nickColor(head.sender.nick) : undefined;
+  const spineTint = groupTint ?? (addressed || raised ? "var(--accent)" : speakerTint);
 
   const showsHead = !(writesOwnNick(head.kind) || everyLine || compactSingleton);
   const label = brackets ? `<${head.sender.nick}>` : head.sender.nick;

@@ -4,5 +4,8 @@
   "version": "1.0.0",
   "appearance": "dark",
   "kind": "modern",
-  "timeline": { "align": "rail" }
+  "timeline": {
+    "align": "rail",
+    "spineColors": "speakers"
+  }
 }

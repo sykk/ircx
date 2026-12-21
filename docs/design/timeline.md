@@ -8,12 +8,15 @@ The spine carries grouping, and its hue names the group — taken from whoever
 opened it. `src/components/timeline/groups.ts` assigns each message to at most
 one, on the evidence of what people typed: a `[topic]` somebody declared, a
 leading `nick:` naming somebody in the channel, or a reply, whose tag names the
-message answered and so is an address without the guess. An addressed group is
-between the two people whose exchange opened it: a third person answering into
-it opens
-their own rather than joining, because admitting them chained one pair's rule
-into the next until a group ran down the screen. A declared topic is a fact its
-author typed and still takes anybody. A group keeps the spine even
+message answered and so is an address without the guess. Outside a group the
+spine is neutral by default; `spineColors: "speakers"`, a presentation setting
+a theme may default (Reading room does), gives a run in no group its speaker's
+nick colour instead. A group still takes its opener's hue, so a conversation
+reads as one colour down the rail, and a mention still takes the accent. An
+addressed group is between the two people whose exchange opened it: a third
+person answering into it opens their own rather than joining, because admitting
+them chained one pair's rule into the next until a group ran down the screen. A
+declared topic is a fact its author typed and still takes anybody. A group keeps the spine even
 where the run names you; the mention is already marked by the line above the
 run and by the tint on its row, and letting it take the spine cost the accent
 the second block of every exchange the reader was in.

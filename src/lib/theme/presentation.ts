@@ -21,6 +21,9 @@ export type TimelineAlign = "rail" | "center";
 export type MessageSize = "13px" | "14px" | "15px" | "16px" | "18px";
 export type TimelineMeasure = "narrow" | "theme" | "wide";
 export type ClockEmphasis = "quiet" | "normal";
+/** What colours a spine outside a group. A group always takes its opener's
+ * hue; this is whether a run in none is neutral or takes its speaker's. */
+export type SpineColors = "groups" | "speakers";
 
 /**
  * What the timeline draws, as against what colour it draws it in.
@@ -38,6 +41,10 @@ export interface Presentation {
    * to — the two marks a mention keeps without it are the line above the run
    * and the tint on the row. */
   spine: boolean;
+  /** Whether a run in no group keeps a neutral spine or takes its speaker's
+   * nick colour. A group's hue is its opener's either way, so a conversation
+   * still reads as one colour down the rail. */
+  spineColors: SpineColors;
   clock: ClockFormat;
   /** The head of a run states who and when, and this is the order it states
    * them in. Either way the prose beneath starts under the name: a clock in
@@ -81,6 +88,7 @@ export interface Presentation {
 
 export const DEFAULT_PRESENTATION: Presentation = {
   spine: true,
+  spineColors: "groups",
   clock: "24h",
   clockSide: "right",
   nickBrackets: false,
@@ -154,6 +162,11 @@ export const CLOCK_EMPHASES: readonly { id: ClockEmphasis; name: string }[] = [
   { id: "normal", name: "Normal" },
 ];
 
+export const SPINE_COLORS: readonly { id: SpineColors; name: string }[] = [
+  { id: "groups", name: "Conversations only" },
+  { id: "speakers", name: "Every speaker" },
+];
+
 export function readingMeasure(measure: TimelineMeasure): string {
   if (measure === "narrow") return "520px";
   if (measure === "wide") return "680px";
@@ -190,6 +203,7 @@ const oneOf = <T extends string>(options: readonly { id: T }[]): FieldRule<T> =>
  * `Presentation` without a rule here does not compile. */
 const FIELD_RULES: { [K in keyof Presentation]: FieldRule<Presentation[K]> } = {
   spine: isBoolean,
+  spineColors: oneOf(SPINE_COLORS),
   clock: oneOf(CLOCK_FORMATS),
   clockSide: oneOf(CLOCK_SIDES),
   nickBrackets: isBoolean,

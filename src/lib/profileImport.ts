@@ -4,12 +4,14 @@ import { UPLOADS_PLUGIN } from "@/lib/profileExport";
 import { sanitiseNotifications, storeNotifications, type Notifications } from "@/lib/notifications";
 import {
   DENSITIES,
+  sanitiseClassicEdits,
   sanitiseOverrides,
   choicesFromWhole,
   currentThemeId,
   sanitisePresentation,
   sanitiseTypography,
   selectDensity,
+  replaceClassicEdits,
   selectOverrides,
   replacePresentationChoices,
   selectSidebarCompact,
@@ -17,6 +19,7 @@ import {
   replaceTypographyChoices,
   typographyChoicesFromWhole,
   type DensityId,
+  type ClassicEditsByTheme,
   type Overrides,
   type Presentation,
   type Typography,
@@ -78,6 +81,7 @@ interface PortableProfile {
     typography: Typography;
     sidebarCompact: boolean;
     themeOverrides: Overrides;
+    classicEdits: ClassicEditsByTheme;
   };
   notifications: {
     desktop: Notifications;
@@ -159,6 +163,7 @@ export function parsePortableProfile(contents: string): PortableProfile {
       typography: sanitiseTypography(appearance.typography),
       sidebarCompact: requiredBoolean(appearance.sidebarCompact, "compact sidebar setting"),
       themeOverrides: sanitiseOverrides(appearance.themeOverrides),
+      classicEdits: sanitiseClassicEdits(appearance.classicEdits),
     },
     notifications: {
       desktop: sanitiseNotifications(notifications.desktop),
@@ -300,6 +305,7 @@ export async function applyProfileImport(plan: ProfileImportPlan): Promise<Profi
 
   const appearance = plan.profile.appearance;
   selectOverrides(appearance.themeOverrides);
+  replaceClassicEdits(appearance.classicEdits);
   selectDensity(appearance.density);
   replacePresentationChoices(choicesFromWhole(appearance.presentation));
   replaceTypographyChoices(typographyChoicesFromWhole(appearance.typography));

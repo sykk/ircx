@@ -9,6 +9,13 @@ import {
   storeThemeId,
   storedThemeId,
 } from "./apply";
+import {
+  type ClassicEdits,
+  type ClassicEditsByTheme,
+  changeClassicEdits,
+  storeClassicEdits,
+  storedClassicEdits,
+} from "./classicEdits";
 import { DEFAULT_DENSITY, type DensityId, storeDensity, storedDensity } from "./density";
 import { BUILT_IN_SOURCES, FALLBACK_THEME_ID, catalogue } from "./load";
 import { type Overrides, storeOverrides, storedOverrides } from "./overrides";
@@ -26,6 +33,7 @@ import {
   storeTypographyChoices,
   storedTypographyChoices,
 } from "./typography";
+import type { Theme } from "./types";
 import { rememberInstalled, rememberedInstalled } from "./remembered";
 import { themeFolder, themeFromLook } from "./saveAs";
 
@@ -71,6 +79,7 @@ export function adoptAppearance(): void {
     themeId: wanted,
     density,
     overrides,
+    classicEdits: storedClassicEdits(),
     sidebarCompact,
   });
   useAppStore.getState().setPresentationChoices(presentationChoices);
@@ -156,9 +165,26 @@ export function selectOverrides(next: Overrides): void {
   storeOverrides(next);
 }
 
+/** Every classic theme's line edits. Nothing to paint: the lines read them from
+ * the store. */
+export function replaceClassicEdits(next: ClassicEditsByTheme): void {
+  useAppStore.getState().setClassicEdits(next);
+  storeClassicEdits(next);
+}
+
+/** One change to how a classic theme writes its lines, over the others made to
+ * that theme. */
+export function selectClassic(theme: Theme, change: ClassicEdits): void {
+  const { classic } = theme.manifest;
+  if (classic === null) return;
+  const { [theme.id]: held, ...others } = useAppStore.getState().classicEdits;
+  const next = changeClassicEdits(classic, held ?? {}, change);
+  replaceClassicEdits(Object.keys(next).length === 0 ? others : { ...others, [theme.id]: next });
+}
+
 /**
- * The theme in force as its author set it: the reader's edits to it, their
- * density and their layout and face choices all dropped.
+ * The theme in force as its author set it: the reader's edits to it and
+ * to its lines, their density and their layout and face choices all dropped.
  *
  * Keeps what no theme can set — the message size, nick colours, mIRC
  * formatting and the window scale — because clearing those would hand them
@@ -166,9 +192,12 @@ export function selectOverrides(next: Overrides): void {
  * asking for the theme's look asked for.
  */
 export function revertLook(): void {
-  const { themeId, overrides, presentationChoices, typographyChoices } = useAppStore.getState();
+  const { themeId, overrides, classicEdits, presentationChoices, typographyChoices } =
+    useAppStore.getState();
   const { [themeId]: _, ...others } = overrides;
   selectOverrides(others);
+  const { [themeId]: __, ...otherLines } = classicEdits;
+  replaceClassicEdits(otherLines);
   selectDensity(DEFAULT_DENSITY);
   replacePresentationChoices(readerOnlyChoices(presentationChoices));
   replaceTypographyChoices(
@@ -187,7 +216,7 @@ export function revertLook(): void {
  * that failed has to leave the reader with the look they were trying to keep.
  */
 export async function saveThemeAs(wanted: string): Promise<void> {
-  const { themes, brokenThemes, themeId, overrides, presentationChoices, typographyChoices, density } =
+  const { themes, brokenThemes, themeId, overrides, classicEdits, presentationChoices, typographyChoices, density } =
     useAppStore.getState();
   const name = wanted.trim();
   const theme = themes.find((held) => held.id === themeId);
@@ -202,6 +231,7 @@ export async function saveThemeAs(wanted: string): Promise<void> {
   const taken = new Set([...themes, ...brokenThemes].map((held) => held.id));
   const look = {
     edits: overrides[themeId] ?? {},
+    lines: classicEdits[themeId] ?? {},
     choices: presentationChoices,
     typography: typographyChoices,
     density,

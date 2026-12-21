@@ -57,6 +57,16 @@ column rather than floating over the sample, because what it changes is what it
 would cover. A setting offered in two places is one component in
 `lookFields.tsx`.
 
+A classic theme has a line builder besides, because its look is mostly in what
+its lines say. It edits `theme.json`'s own `classic` section:
+`classicEdits.ts` holds the parts a reader changed, per theme as token edits
+are, `useClassic` lays them over the theme, and saving the look writes them out.
+`lineItems.ts` takes a format apart into pieces that each hold the space in
+front of them, so moving one never leaves two spaces or none. Most events are
+not in the sample, so each line is drawn beside its own editor. A message
+cannot lose its nickname or its text. There is no choice that clips a long
+line: what was cut off could not be read anywhere.
+
 Every token has a plain name in `TOKEN_CATALOGUE`, which is what the panel, the
 save bar and All colours… call it. All colours… also shows the CSS name, for
 somebody writing a `theme.css`.

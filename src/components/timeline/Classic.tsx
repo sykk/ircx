@@ -19,6 +19,7 @@ import {
   type ClassicTheme,
   type Segment,
 } from "@/lib/theme/classic";
+import { withClassicEdits } from "@/lib/theme/classicEdits";
 import { TransferControls } from "@/components/transfers/TransferControls";
 import { useAppStore } from "@/store";
 import { useMembers, useTransferFor } from "@/store/selectors";
@@ -26,14 +27,14 @@ import { MessageRow } from "./MessageRow";
 import { describePresence, failureRuns, formatClock } from "./rows";
 import type { RowContext } from "./Timeline";
 
-/** The classic section of the theme in force, or null when the theme is modern
+/** The classic section of the theme in force with the reader's changes to it,
+ * or null when the theme is modern
  * and the timeline is written as runs. */
 export function useClassic(): ClassicTheme | null {
-  return useAppStore(
-    (s) =>
-      s.themes.find((theme) => theme.id === s.themeId)?.manifest.classic ??
-      null,
-  );
+  return useAppStore((s) => {
+    const base = s.themes.find((theme) => theme.id === s.themeId)?.manifest.classic ?? null;
+    return base === null ? null : withClassicEdits(base, s.classicEdits[s.themeId]);
+  });
 }
 
 /** More comings and goings than this in one run fold into a single digest
@@ -292,7 +293,11 @@ export function ClassicLine({
           (part) =>
             part.segment.kind === "field" && part.segment.field === "text",
         );
-  const afterTime = timeAt + 1;
+  // The time leads the line only where nothing about the message comes before
+  // it. After the name or the text it is drawn where the format put it.
+  const leads =
+    timeAt !== -1 && parts.slice(0, timeAt).every((part) => part.segment.kind !== "field");
+  const afterTime = leads ? timeAt + 1 : 0;
   // The head runs to the text where there is one; elsewhere it is the first
   // thing after the time — `-!-` on a join, `---` on a day change.
   let headEnd = textAt;
@@ -322,10 +327,10 @@ export function ClassicLine({
       <div
         style={{
           ...grid,
-          gridTemplateColumns: `max-content ${column}ch${separator === "" ? "" : " max-content"} minmax(0, 1fr)`,
+          gridTemplateColumns: `${leads ? "max-content " : ""}${column}ch${separator === "" ? "" : " max-content"} minmax(0, 1fr)`,
         }}
       >
-        <span className="whitespace-nowrap">{draw("time", time)}</span>
+        {leads && <span className="whitespace-nowrap">{draw("time", time)}</span>}
         <span className="truncate text-right" title={fields.nick}>
           {draw("head", head)}
         </span>
@@ -338,7 +343,8 @@ export function ClassicLine({
     );
   }
 
-  if (classic.wrap === "none") {
+  // With no time in front, under the name is the left edge.
+  if (classic.wrap === "none" || (classic.wrap === "hang-time" && !leads)) {
     return (
       <>
         <div className="break-words">

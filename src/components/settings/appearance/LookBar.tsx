@@ -17,10 +17,17 @@ const NAMED = 3;
  */
 export function LookBar({ theme }: { theme: Theme }) {
   const edits = useAppStore((s) => s.overrides[theme.id]);
+  const lines = useAppStore((s) => s.classicEdits[theme.id]);
   const choices = useAppStore((s) => s.presentationChoices);
   const typography = useAppStore((s) => s.typographyChoices);
   const density = useAppStore((s) => s.density);
-  const changes = lookChanges(theme, { edits: edits ?? {}, choices, typography, density });
+  const changes = lookChanges(theme, {
+    edits: edits ?? {},
+    lines: lines ?? {},
+    choices,
+    typography,
+    density,
+  });
 
   const [name, setName] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);

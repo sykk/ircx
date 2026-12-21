@@ -1,6 +1,7 @@
 import { ipc } from "@/lib/ipc";
 import { storedNotifications } from "@/lib/notifications";
 import { storedThemeId } from "@/lib/theme/apply";
+import { storedClassicEdits } from "@/lib/theme/classicEdits";
 import { DEFAULT_DENSITY, storedDensity } from "@/lib/theme/density";
 import { FALLBACK_THEME_ID } from "@/lib/theme/load";
 import { storedOverrides } from "@/lib/theme/overrides";
@@ -98,6 +99,8 @@ export async function buildPortableProfile() {
       typography: resolveTypography(storedTypographyChoices()),
       sidebarCompact: storedSidebarCompact(),
       themeOverrides: storedOverrides(),
+      /* Later than the rest of version 1, so an import may find none. */
+      classicEdits: storedClassicEdits(),
     },
     notifications: {
       desktop: storedNotifications(),

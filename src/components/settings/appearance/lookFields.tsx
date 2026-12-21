@@ -450,7 +450,7 @@ export function Control({ label, children }: { label: string; children: ReactNod
 /** A few named choices of equal standing. A radiogroup because the options are
  * exclusive and the chosen one is a state the window is in; `null` is a state
  * none of them describes. */
-function Segments<T extends string>({
+export function Segments<T extends string>({
   label,
   value,
   options,

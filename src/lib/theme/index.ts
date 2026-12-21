@@ -19,6 +19,13 @@ export {
   loadTheme,
 } from "./load";
 export type { BrokenTheme, Catalogue } from "./load";
+export {
+  sanitiseClassicEdits,
+  storeClassicEdits,
+  storedClassicEdits,
+  withClassicEdits,
+} from "./classicEdits";
+export type { ClassicEdits, ClassicEditsByTheme } from "./classicEdits";
 export { sanitiseOverrides, storeOverrides, storedOverrides } from "./overrides";
 export type { Overrides } from "./overrides";
 export { parseManifest, parseStylesheet, tokenProblem } from "./parse";
@@ -59,8 +66,10 @@ export { applyUiStylesheet, clearUiStylesheet, uiStylesheetProblem } from "./ui-
 export {
   adoptAppearance,
   applyOpeningTheme,
+  selectClassic,
   selectDensity,
   selectOverrides,
+  replaceClassicEdits,
   revertLook,
   saveThemeAs,
   replacePresentationChoices,

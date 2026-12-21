@@ -11,6 +11,7 @@ import {
   CLOCK_FORMATS,
   CLOCK_SIDES,
   CLOCK_EMPHASES,
+  SPINE_COLORS,
   DENSITIES,
   MESSAGE_SIZES,
   MONO_FACES,
@@ -22,6 +23,7 @@ import {
   type ClockFormat,
   type ClockSide,
   type ClockEmphasis,
+  type SpineColors,
   type DensityId,
   type MessageSize,
   type Overrides,
@@ -152,6 +154,13 @@ export function AppearanceRail({
                 hint="The rule at the rail. Its colour names the conversation a run belongs to, which nothing else on the row says."
                 checked={presentation.spine}
                 onChange={(spine) => selectPresentation({ spine })}
+              />
+
+              <SelectField<SpineColors>
+                label="Spine colour"
+                value={presentation.spineColors}
+                options={SPINE_COLORS.map(({ id, name }) => ({ value: id, label: name }))}
+                onChange={(spineColors) => selectPresentation({ spineColors })}
               />
 
               <CheckField

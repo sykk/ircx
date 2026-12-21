@@ -26,8 +26,10 @@ way irssi and WeeChat themes do; see *Classic themes* below.
 
 `timeline` is optional. It sets defaults for the timeline settings on the
 **Appearance** page, and any setting the reader has changed there still wins.
-It may set `spine`, `clock`, `clockSide`, `nickBrackets`, `nickAtRail`,
-`nickEveryLine`, `align`, `compactSingletons`, `measure` and `clockEmphasis`.
+It may set `spine`, `spineColors`, `clock`, `clockSide`, `nickBrackets`,
+`nickAtRail`, `nickEveryLine`, `align`, `compactSingletons`, `measure` and
+`clockEmphasis`. `spineColors` is `"groups"`, where only a conversation's spine
+is coloured, or `"speakers"`, where every run takes its speaker's colour.
 `messageSize`, `nickColors` and `ircFormatting` are the reader's alone, and a
 theme that sets them is refused with a message saying so.
 

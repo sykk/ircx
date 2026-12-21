@@ -61,7 +61,8 @@ export {
   applyOpeningTheme,
   selectDensity,
   selectOverrides,
-  adoptThemeLook,
+  revertLook,
+  saveThemeAs,
   replacePresentationChoices,
   replaceTypographyChoices,
   selectPresentation,
@@ -70,6 +71,8 @@ export {
   selectTypography,
   startThemes,
 } from "./session";
+export { lookChanges, themeFolder, themeFromLook } from "./saveAs";
+export type { Look } from "./saveAs";
 export { storeSidebarCompact, storedSidebarCompact } from "./sidebar";
 export { TOKEN_CATALOGUE, TOKEN_GROUPS } from "./tokens";
 export type { TokenKind, TokenSpec } from "./tokens";

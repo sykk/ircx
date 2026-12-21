@@ -4,6 +4,7 @@ import { chooseFolder, ipc, reasonOr, revealFolder } from "@/lib/ipc";
 import { selectTheme } from "@/lib/theme/session";
 import { useAppStore } from "@/store";
 import { AppearanceRail } from "./AppearanceRail";
+import { LookBar } from "./LookBar";
 import { Preview } from "./Preview";
 import { ThemeCards } from "./ThemeCards";
 
@@ -31,6 +32,8 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
   const presentation = useAppStore((s) => s.presentation);
   const typography = useAppStore((s) => s.typography);
   const overrides = useAppStore((s) => s.overrides);
+
+  const theme = themes.find((held) => held.id === themeId) ?? null;
 
   const [editing, setEditing] = useState<string | null>(null);
 
@@ -77,10 +80,11 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
       <div className="grid items-start gap-5 @4xl:grid-cols-[minmax(440px,1.65fr)_minmax(260px,1fr)]">
         <div className="min-w-0 @4xl:sticky @4xl:top-6">
           <Preview />
+          {theme !== null && <LookBar key={theme.id} theme={theme} />}
         </div>
 
         <AppearanceRail
-          theme={themes.find((theme) => theme.id === themeId) ?? null}
+          theme={theme}
           themeId={themeId}
           overrides={overrides}
           density={density}

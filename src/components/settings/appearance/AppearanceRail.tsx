@@ -19,7 +19,6 @@ import {
   TIMELINE_ALIGNS,
   TIMELINE_MEASURES,
   ZOOM_LEVELS,
-  themeableChoices,
   type ClockFormat,
   type ClockSide,
   type ClockEmphasis,
@@ -37,17 +36,14 @@ import {
   selectDensity,
   selectOverrides,
   selectPresentation,
-  adoptThemeLook,
   selectSidebarCompact,
   selectTypography,
 } from "@/lib/theme/session";
-import { useAppStore } from "@/store";
 import { ACCENTS, accentTokens, type Accent } from "./accents";
 
 /**
- * The controls beside the preview, split by what they change. A theme carries
- * its own layout and faces now, so the Style tab says whether the reader's own
- * settings are covering them, and offers the way back.
+ * The controls beside the preview, split by what they change. What the
+ * reader has changed about the theme is said under the preview, by `LookBar`.
  */
 export function AppearanceRail({
   theme,
@@ -86,7 +82,6 @@ export function AppearanceRail({
         {tab === "style" && (
           <>
             {themesPanel}
-            <ThemeLook theme={theme} />
             <AccentRow
               theme={theme}
               themeId={themeId}
@@ -277,42 +272,6 @@ function RailTab({
     >
       {name}
     </button>
-  );
-}
-
-/**
- * Whether the theme's look is the one on screen. The count is of the reader's
- * settings a theme could have supplied — a choice that happens to match the
- * theme still counts, being a choice that will outlast it.
- */
-function ThemeLook({ theme }: { theme: Theme | null }) {
-  const layout = useAppStore((s) => Object.keys(themeableChoices(s.presentationChoices)).length);
-  const faces = useAppStore(
-    (s) => Number(s.typographyChoices.prose !== undefined) + Number(s.typographyChoices.mono !== undefined),
-  );
-  const name = theme?.manifest.name ?? "this theme";
-  const covering = layout + faces;
-
-  return (
-    <Group title="Theme look">
-      {covering === 0 ? (
-        <Note>The timeline layout and faces follow {name}.</Note>
-      ) : (
-        <>
-          <button
-            type="button"
-            onClick={adoptThemeLook}
-            className="self-start rounded-[var(--radius-sm)] border border-[var(--border-default)] px-2 py-1.5 text-[13px] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]"
-          >
-            Use {name}'s layout and faces
-          </button>
-          <Note>
-            {covering === 1 ? "One of your settings covers" : `${covering} of your settings cover`} the
-            theme's own. Text size, nick colours, mIRC formatting and scale stay yours either way.
-          </Note>
-        </>
-      )}
-    </Group>
   );
 }
 

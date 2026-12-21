@@ -19,6 +19,14 @@ pub async fn install_theme(app: tauri::AppHandle, source: String) -> Result<Stri
     crate::themes::install(&directory, std::path::Path::new(&source))
 }
 
+/// A theme the reader made in the window, written beside the installed ones.
+/// Answers with the id it was saved under.
+#[tauri::command]
+pub async fn save_theme(app: tauri::AppHandle, theme: ThemeSource) -> Result<String, String> {
+    let directory = crate::themes::directory(&app)?;
+    crate::themes::save(&directory, &theme)
+}
+
 /// Where themes live, so the window can offer to open it. A path rather than
 /// the opening itself: the frontend already reaches the opener plugin for
 /// everything else it shows somebody.

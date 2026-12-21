@@ -566,3 +566,26 @@ export function ClassicDay({
     </div>
   );
 }
+
+/** A format drawn inline, with no columns: the composer's prompt. `{target}`
+ * there is the conversation, drawn as a channel is on a line. */
+export function ClassicText({ segments, target }: { segments: Segment[]; target: string }) {
+  return (
+    <>
+      {segments.map((segment, index) => {
+        if (segment.kind === "literal") return <Literal key={index} text={segment.text} />;
+        if (segment.kind === "role")
+          return (
+            <span key={index} style={{ color: ROLE_COLOR[segment.role] }}>
+              {segment.text}
+            </span>
+          );
+        return (
+          <span key={index} style={{ color: "var(--classic-channel)" }}>
+            {target}
+          </span>
+        );
+      })}
+    </>
+  );
+}

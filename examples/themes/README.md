@@ -105,13 +105,25 @@ optional, and a format left out takes the built-in one:
   `"hang-time"` under the nick, `"none"` at the left edge.
 - **`marker`** is how the unread marker is drawn: `"rule"`, `"dashes"` or
   `"label"`. What it says does not change.
+- **`prompt`** is drawn in the composer before the input. Its one field is
+  `{target}`, the conversation: `"[{target}]"` draws `[#ircx]`. Empty by default.
+- **`brackets`**, `true` or `false`, sets each status-bar item in `[ ]`. The
+  items and what they say do not change.
 
 A format carries no colours. Each field and role is drawn in a token, which a
 classic theme's `theme.css` must define on top of everything a modern theme
 does: `--classic-prefix`, `--classic-event`, `--classic-dim`,
-`--classic-bracket`, `--classic-host`, `--classic-channel`, and `--member-op`
-and `--member-voice` for the `@` and `+` in front of a nick. Copy them from
+`--classic-bracket`, `--classic-host`, `--classic-channel`, `--member-op` and
+`--member-voice` for the `@` and `+` in front of a nick, and `--classic-bar` and
+`--classic-bar-text` for a theme that colours its bars. Copy them from
 `src/styles/themes/ircx-classic/theme.css`.
+
+The rest of the window is reached through `ui.css`, as for any theme. Classic
+IRC's shows the way: it rebinds tokens inside `[data-ui="topic-banner"]` and
+`[data-ui="statusbar"]` rather than naming colours, so everything in the bars
+follows, and it sets the member list's headings as `-- operators (2)` through
+`[data-ui="member-group-header"]` and `[data-ui="member-count"]`. The `@` and
+`+` in the member list are `[data-ui="member-sigil"][data-sigil="@"]`.
 
 ## Built-in themes
 

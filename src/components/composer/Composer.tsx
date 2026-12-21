@@ -28,6 +28,7 @@ import {
 import { cycleCompletion, startCompletion, type Completion } from "./completion";
 import { useRecall } from "./recall";
 import { PluginActionButtons, PluginRequests } from "./PluginActions";
+import { ClassicText, useClassic } from "@/components/timeline/Classic";
 
 const MAX_HEIGHT_PX = 180;
 const DRAFT_DEBOUNCE_MS = 400;
@@ -98,6 +99,7 @@ function ComposerFor({
   if (queueSaid !== saidBefore) setSaidBefore(queueSaid);
   useAnnounce(queueSaid);
   const [value, setValue] = useState("");
+  const classic = useClassic();
   // In the store rather than here, keyed by the pane: a change to the layout's
   // shape rebuilds every pane in the window (#308), and the line comes back
   // through the draft while the reason for its refusal would not.
@@ -493,6 +495,17 @@ function ComposerFor({
         className="composer-field flex items-end gap-2 rounded-[var(--radius-md)] border px-3 py-2 transition-[box-shadow]"
         style={{ background: "var(--surface-raised)", borderColor: "var(--border-default)" }}
       >
+        {classic?.prompt != null && (
+          /* Decoration: the textarea's own label already names the
+             conversation, so the prompt is not read out a second time. */
+          <span
+            aria-hidden
+            data-ui="composer-prompt"
+            className="shrink-0 font-[family-name:var(--font-mono)] text-[13px] leading-[1.5] whitespace-nowrap"
+          >
+            <ClassicText segments={classic.prompt} target={target} />
+          </span>
+        )}
         <textarea
           ref={textareaRef}
           value={value}
@@ -500,7 +513,7 @@ function ComposerFor({
           onKeyDown={onKeyDown}
           rows={1}
           spellCheck
-          placeholder={`Message ${target}`}
+          placeholder={classic?.prompt != null ? undefined : `Message ${target}`}
           aria-label={`Message ${target}`}
           className="selectable flex-1 resize-none bg-transparent text-[13px] leading-[1.5] outline-none"
           style={{ color: "var(--text-primary)" }}

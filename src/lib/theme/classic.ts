@@ -51,7 +51,11 @@ export type ClassicRole = (typeof CLASSIC_ROLES)[number];
 /** Which fields mean anything on which line. A field outside its event's set
  * would always print nothing, which is a mistake in the theme worth naming
  * rather than a blank worth drawing. */
-const FIELDS_FOR: Record<ClassicEvent, readonly ClassicField[]> = {
+/** A line format, or the composer's prompt, which is read by the same grammar
+ * and may name only the conversation it is typed into. */
+type FormatKind = ClassicEvent | "prompt";
+
+const FIELDS_FOR: Record<FormatKind, readonly ClassicField[]> = {
   message: ["time", "nick", "mode", "text"],
   action: ["time", "nick", "mode", "text"],
   notice: ["time", "nick", "mode", "text"],
@@ -64,6 +68,7 @@ const FIELDS_FOR: Record<ClassicEvent, readonly ClassicField[]> = {
   kick: ["time", "nick", "channel", "target", "reason"],
   day: ["date"],
   digest: ["time", "text"],
+  prompt: ["target"],
 };
 
 export type Segment =
@@ -85,6 +90,12 @@ export interface ClassicTheme {
   wrap: ClassicWrap;
   marker: ClassicMarker;
   formats: Record<ClassicEvent, Segment[]>;
+  /** Drawn in the composer before the input, `{target}` being the
+   * conversation. Null draws nothing, which is the default. */
+  prompt: Segment[] | null;
+  /** Each status-bar item in `[ ]`. The items, their order and what they say
+   * do not change. */
+  brackets: boolean;
 }
 
 /** irssi's default theme, near enough, and the format every event falls back
@@ -121,7 +132,7 @@ const SEPARATOR_MAX = 3;
  */
 export function parseFormat(
   format: string,
-  event: ClassicEvent,
+  event: FormatKind,
 ): { segments: Segment[] } | { problem: string } {
   const segments: Segment[] = [];
   const allowed = FIELDS_FOR[event];
@@ -218,6 +229,8 @@ export const DEFAULT_CLASSIC: ClassicTheme = {
   wrap: "hang-text",
   marker: "rule",
   formats: defaultFormats(),
+  prompt: null,
+  brackets: false,
 };
 
 export const SERVER_SEGMENTS: Segment[] = (() => {
@@ -251,9 +264,9 @@ export function parseClassic(raw: unknown): {
   }
 
   for (const key of Object.keys(raw)) {
-    if (!["nick", "wrap", "marker", "formats"].includes(key)) {
+    if (!["nick", "wrap", "marker", "formats", "prompt", "brackets"].includes(key)) {
       problems.push(
-        `theme.json has "classic.${key}", which ircx does not read. It takes nick, wrap, marker and formats.`,
+        `theme.json has "classic.${key}", which ircx does not read. It takes nick, wrap, marker, formats, prompt and brackets.`,
       );
     }
   }
@@ -304,6 +317,21 @@ export function parseClassic(raw: unknown): {
     oneOf("marker", raw.marker, ["rule", "dashes", "label"] as const) ??
     classic.marker;
 
+  if (raw.brackets !== undefined) {
+    if (typeof raw.brackets === "boolean") classic.brackets = raw.brackets;
+    else problems.push('theme.json has "classic.brackets" that is not true or false.');
+  }
+
+  if (raw.prompt !== undefined) {
+    if (typeof raw.prompt !== "string") {
+      problems.push('theme.json has "classic.prompt" that is not a string.');
+    } else if (raw.prompt !== "") {
+      const parsed = parseFormat(raw.prompt, "prompt");
+      if ("problem" in parsed) problems.push(`theme.json's "classic.prompt" cannot be read: ${parsed.problem}`);
+      else classic.prompt = parsed.segments;
+    }
+  }
+
   if (raw.formats !== undefined) {
     if (!isRecord(raw.formats)) {
       problems.push('theme.json has "classic.formats" that is not an object.');
@@ -347,6 +375,8 @@ export const CLASSIC_TOKENS: readonly string[] = [
   "--classic-channel",
   "--member-op",
   "--member-voice",
+  "--classic-bar",
+  "--classic-bar-text",
 ];
 
 /** What a role is drawn in. */

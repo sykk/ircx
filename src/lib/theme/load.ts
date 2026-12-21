@@ -7,6 +7,7 @@ import { uiStylesheetProblem } from "./ui-css";
 
 import classicManifest from "@/styles/themes/ircx-classic/theme.json?raw";
 import classicStylesheet from "@/styles/themes/ircx-classic/theme.css?raw";
+import classicUi from "@/styles/themes/ircx-classic/ui.css?raw";
 import readingManifest from "@/styles/themes/ircx-reading/theme.json?raw";
 import readingStylesheet from "@/styles/themes/ircx-reading/theme.css?raw";
 
@@ -35,7 +36,7 @@ export const BUILT_IN_SOURCES: readonly ThemeSource[] = [
     id: CLASSIC_THEME_ID,
     manifest: classicManifest,
     stylesheet: classicStylesheet,
-    uiStylesheet: "",
+    uiStylesheet: classicUi,
   },
 ];
 

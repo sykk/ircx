@@ -17,6 +17,8 @@
     "marker": "rule",
     "formats": {
       "day": "{dim:---} Day changed {date}"
-    }
+    },
+    "prompt": "[{target}]",
+    "brackets": true
   }
 }

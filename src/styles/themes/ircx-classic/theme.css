@@ -115,6 +115,12 @@
   --member-op: #5fd38a;
   --member-voice: #e0c36a;
 
+  /* irssi's blue topic and status bars. ui.css draws both in these two, and
+   * the colours that land inside them — the warning, a lightened danger — were
+   * checked against the blue at 4.5:1. */
+  --classic-bar: #1d3b8f;
+  --classic-bar-text: #ffffff;
+
   --focus-ring-width: 2px;
   --focus-ring-offset: 1px;
 

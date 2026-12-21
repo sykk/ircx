@@ -1,6 +1,16 @@
 /** Mirrors the theme's own key: a preference the backend has no reason to know
- * about lives next to the other window state. */
-const STORAGE_KEY = "ircx.presentation";
+ * about lives next to the other window state.
+ *
+ * The key holds the reader's choices and nothing else — see
+ * `PresentationChoices`. It is a new key rather than a new shape under the old
+ * one, because the old one held a whole `Presentation` and a record that held
+ * every field could not otherwise be told from a reader who had set every
+ * field. */
+const STORAGE_KEY = "ircx.presentation.choices";
+
+/** Where the whole `Presentation` was kept before the choices were. Read once,
+ * converted by `choicesFromWhole`, and removed. */
+const LEGACY_STORAGE_KEY = "ircx.presentation";
 
 export type ClockFormat = "24h" | "24h-seconds" | "12h" | "12h-bare" | "off";
 
@@ -151,71 +161,113 @@ export function readingMeasure(measure: TimelineMeasure): string {
 }
 
 /**
- * A usable setting from anything at all, field by field.
+ * The fields the reader has set, and only those.
+ *
+ * Stored sparse so that a value nobody chose can be told apart from one
+ * somebody did: docs/design/themes.md has a theme supply timeline defaults
+ * beneath the reader's choices, and a whole `Presentation` would state every
+ * field as a choice and leave a theme nothing to say. A choice that happens to
+ * equal the default is still a choice, and is kept.
+ */
+export type PresentationChoices = Partial<Presentation>;
+
+const isBoolean = (value: unknown): value is boolean => typeof value === "boolean";
+const oneOf =
+  <T extends string>(options: readonly { id: T }[]) =>
+  (value: unknown): value is T =>
+    options.some((option) => option.id === value);
+
+/** What each field may hold. Typed over every key, so a field added to
+ * `Presentation` without a rule here does not compile. */
+const FIELD_RULES: { [K in keyof Presentation]: (value: unknown) => value is Presentation[K] } = {
+  spine: isBoolean,
+  clock: oneOf(CLOCK_FORMATS),
+  clockSide: oneOf(CLOCK_SIDES),
+  nickBrackets: isBoolean,
+  nickAtRail: isBoolean,
+  nickEveryLine: isBoolean,
+  align: oneOf(TIMELINE_ALIGNS),
+  compactSingletons: isBoolean,
+  messageSize: oneOf(MESSAGE_SIZES),
+  measure: oneOf(TIMELINE_MEASURES),
+  nickColors: isBoolean,
+  clockEmphasis: oneOf(CLOCK_EMPHASES),
+  ircFormatting: isBoolean,
+};
+
+const FIELDS = Object.keys(FIELD_RULES) as (keyof Presentation)[];
+
+/**
+ * The choices worth keeping, from anything at all.
  *
  * localStorage is a text file the user can edit, so what comes back is
- * untrusted input rather than what was written. Each field falls back on its
- * own: a blob with one unrecognised value keeps its neighbours rather than
- * throwing away a whole setting because part of it was mistyped.
+ * untrusted input rather than what was written. Each field is judged on its
+ * own: a blob with one unrecognised value keeps its neighbours, and the bad
+ * one is dropped rather than replaced, so it falls through to the default
+ * instead of being recorded as a choice nobody made.
  */
-export function sanitisePresentation(raw: unknown): Presentation {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return DEFAULT_PRESENTATION;
+export function sanitiseChoices(raw: unknown): PresentationChoices {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
   const held = raw as Record<string, unknown>;
-  return {
-    spine: typeof held.spine === "boolean" ? held.spine : DEFAULT_PRESENTATION.spine,
-    clock: CLOCK_FORMATS.some((format) => format.id === held.clock)
-      ? (held.clock as ClockFormat)
-      : DEFAULT_PRESENTATION.clock,
-    clockSide: CLOCK_SIDES.some((side) => side.id === held.clockSide)
-      ? (held.clockSide as ClockSide)
-      : DEFAULT_PRESENTATION.clockSide,
-    nickBrackets:
-      typeof held.nickBrackets === "boolean"
-        ? held.nickBrackets
-        : DEFAULT_PRESENTATION.nickBrackets,
-    nickAtRail:
-      typeof held.nickAtRail === "boolean" ? held.nickAtRail : DEFAULT_PRESENTATION.nickAtRail,
-    nickEveryLine:
-      typeof held.nickEveryLine === "boolean"
-        ? held.nickEveryLine
-        : DEFAULT_PRESENTATION.nickEveryLine,
-    align: TIMELINE_ALIGNS.some((alignment) => alignment.id === held.align)
-      ? (held.align as TimelineAlign)
-      : DEFAULT_PRESENTATION.align,
-    compactSingletons:
-      typeof held.compactSingletons === "boolean"
-        ? held.compactSingletons
-        : DEFAULT_PRESENTATION.compactSingletons,
-    messageSize: MESSAGE_SIZES.some((size) => size.id === held.messageSize)
-      ? (held.messageSize as MessageSize)
-      : DEFAULT_PRESENTATION.messageSize,
-    measure: TIMELINE_MEASURES.some((measure) => measure.id === held.measure)
-      ? (held.measure as TimelineMeasure)
-      : DEFAULT_PRESENTATION.measure,
-    nickColors:
-      typeof held.nickColors === "boolean" ? held.nickColors : DEFAULT_PRESENTATION.nickColors,
-    clockEmphasis: CLOCK_EMPHASES.some((emphasis) => emphasis.id === held.clockEmphasis)
-      ? (held.clockEmphasis as ClockEmphasis)
-      : DEFAULT_PRESENTATION.clockEmphasis,
-    ircFormatting:
-      typeof held.ircFormatting === "boolean"
-        ? held.ircFormatting
-        : DEFAULT_PRESENTATION.ircFormatting,
-  };
+  const kept: Record<string, unknown> = {};
+  for (const field of FIELDS) {
+    if (Object.hasOwn(held, field) && FIELD_RULES[field](held[field])) kept[field] = held[field];
+  }
+  return kept as PresentationChoices;
 }
 
-export function storedPresentation(): Presentation {
+/** A whole setting from anything at all: the valid fields, and the default for
+ * every other. */
+export function sanitisePresentation(raw: unknown): Presentation {
+  return { ...DEFAULT_PRESENTATION, ...sanitiseChoices(raw) };
+}
+
+/**
+ * Choices recovered from a whole `Presentation`, written before the choices
+ * were kept apart: the fields that differ from the default.
+ *
+ * Which fields of a whole record were chosen is not written down anywhere, so
+ * this is the one reading that changes nothing on screen — a field equal to
+ * the default resolves to the same value whether it is kept or not. What it
+ * cannot recover is a reader who chose a value that happens to be the default;
+ * once a theme supplies defaults, that field follows the theme instead.
+ */
+export function choicesFromWhole(whole: Presentation): PresentationChoices {
+  const kept: Record<string, unknown> = {};
+  for (const field of FIELDS) {
+    if (whole[field] !== DEFAULT_PRESENTATION[field]) kept[field] = whole[field];
+  }
+  return kept as PresentationChoices;
+}
+
+/** What the timeline draws: the reader's choices over the defaults. */
+export function resolvePresentation(choices: PresentationChoices): Presentation {
+  return { ...DEFAULT_PRESENTATION, ...choices };
+}
+
+/** The reader's choices as the last session left them, converting the old
+ * whole record the first time it is met. */
+export function storedPresentationChoices(): PresentationChoices {
   try {
     const held = localStorage.getItem(STORAGE_KEY);
-    return held === null ? DEFAULT_PRESENTATION : sanitisePresentation(JSON.parse(held));
+    if (held !== null) return sanitiseChoices(JSON.parse(held));
+
+    const legacy = localStorage.getItem(LEGACY_STORAGE_KEY);
+    if (legacy === null) return {};
+    const choices = choicesFromWhole(sanitisePresentation(JSON.parse(legacy)));
+    storePresentationChoices(choices);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    return choices;
   } catch {
-    return DEFAULT_PRESENTATION;
+    /* A blob that will not parse is a blob nobody can use, and losing a few
+     * settings is better than a window that does not open. */
+    return {};
   }
 }
 
-export function storePresentation(next: Presentation): void {
+export function storePresentationChoices(choices: PresentationChoices): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(choices));
   } catch {
     /* A window that cannot remember the setting still renders at it. */
   }

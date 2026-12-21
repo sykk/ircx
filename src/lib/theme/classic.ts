@@ -48,14 +48,14 @@ export type ClassicField = (typeof CLASSIC_FIELDS)[number];
 export const CLASSIC_ROLES = ["prefix", "event", "dim", "bracket"] as const;
 export type ClassicRole = (typeof CLASSIC_ROLES)[number];
 
+/** A line format, or the composer's prompt, which is read by the same grammar
+ * and may name only the conversation it is typed into. */
+export type FormatKind = ClassicEvent | "prompt";
+
 /** Which fields mean anything on which line. A field outside its event's set
  * would always print nothing, which is a mistake in the theme worth naming
  * rather than a blank worth drawing. */
-/** A line format, or the composer's prompt, which is read by the same grammar
- * and may name only the conversation it is typed into. */
-type FormatKind = ClassicEvent | "prompt";
-
-const FIELDS_FOR: Record<FormatKind, readonly ClassicField[]> = {
+export const FIELDS_FOR: Record<FormatKind, readonly ClassicField[]> = {
   message: ["time", "nick", "mode", "text"],
   action: ["time", "nick", "mode", "text"],
   notice: ["time", "nick", "mode", "text"],
@@ -122,8 +122,9 @@ export const SERVER_FORMAT = "{time} {prefix:-!-} {text}";
 
 /** Longest a nick column may be, in characters. Beyond this a column is no
  * longer a column but most of the line. */
-const NICK_COLUMN_MAX = 24;
-const SEPARATOR_MAX = 3;
+export const NICK_COLUMN_MAX = 24;
+export const NICK_COLUMN_MIN = 4;
+export const SEPARATOR_MAX = 3;
 
 /**
  * Splits one format into segments, or says what is wrong with it.
@@ -213,6 +214,22 @@ export function parseFormat(
   return { segments };
 }
 
+/** Writes text so that `parseFormat` reads it back as text. */
+export function escapeLiteral(text: string): string {
+  return text.replaceAll("{", "{{").replaceAll("}", "}}");
+}
+
+/** The format these segments were read from. */
+export function formatText(segments: readonly Segment[]): string {
+  return segments
+    .map((segment) => {
+      if (segment.kind === "literal") return escapeLiteral(segment.text);
+      if (segment.kind === "field") return `{${segment.field}}`;
+      return `{${segment.role}:${segment.text}}`;
+    })
+    .join("");
+}
+
 function defaultFormats(): Record<ClassicEvent, Segment[]> {
   const formats = {} as Record<ClassicEvent, Segment[]>;
   for (const event of CLASSIC_EVENTS) {
@@ -277,9 +294,9 @@ export function parseClassic(raw: unknown): {
     else if (isRecord(nick) && Number.isInteger(nick.column)) {
       const column = nick.column as number;
       const separator = nick.separator ?? "";
-      if (column < 4 || column > NICK_COLUMN_MAX) {
+      if (column < NICK_COLUMN_MIN || column > NICK_COLUMN_MAX) {
         problems.push(
-          `theme.json has "classic.nick.column": ${column}. It must be from 4 to ${NICK_COLUMN_MAX} characters.`,
+          `theme.json has "classic.nick.column": ${column}. It must be from ${NICK_COLUMN_MIN} to ${NICK_COLUMN_MAX} characters.`,
         );
       } else if (
         typeof separator !== "string" ||

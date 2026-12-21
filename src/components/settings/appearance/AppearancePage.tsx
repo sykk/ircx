@@ -14,6 +14,10 @@ const TokenEditor = lazy(() =>
   import("./TokenEditor").then(({ TokenEditor }) => ({ default: TokenEditor })),
 );
 
+const LineBuilder = lazy(() =>
+  import("./LineBuilder").then(({ LineBuilder }) => ({ default: LineBuilder })),
+);
+
 /**
  * The themes on one side, the controls on the other, and between them a sample
  * of the conversation both of them change.
@@ -38,6 +42,7 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
    * spine: going back to the modern one goes back to styling it. */
   const part = picked === "spine" && !modern ? null : picked;
 
+  const [building, setBuilding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
 
   /* A theme deleted from the directory while its editor is open leaves nothing
@@ -51,6 +56,19 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
           <TokenEditor theme={editingTheme} onBack={() => setEditing(null)} />
         </Suspense>
       </div>
+    );
+  }
+
+  if (building && theme !== null && theme.manifest.classic !== null) {
+    return (
+      <Suspense fallback={null}>
+        <LineBuilder
+          key={theme.id}
+          theme={theme}
+          classic={theme.manifest.classic}
+          onBack={() => setBuilding(false)}
+        />
+      </Suspense>
     );
   }
 
@@ -91,6 +109,7 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
           part={part}
           onPart={setPicked}
           onEditTokens={() => setEditing(themeId)}
+          onEditLines={() => setBuilding(true)}
         />
       </div>
     </div>

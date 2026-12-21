@@ -7,6 +7,7 @@ import {
   FALLBACK_THEME_ID,
   type Catalogue,
   type DensityId,
+  type ClassicEditsByTheme,
   type Overrides,
   type Presentation,
   type PresentationChoices,
@@ -209,6 +210,7 @@ export interface AppActions {
    * three places — the window, localStorage and here — and the three have to
    * be given the same thing. */
   setOverrides: (next: Overrides) => void;
+  setClassicEdits: (next: ClassicEditsByTheme) => void;
 }
 
 const initialState: AppState = {
@@ -272,6 +274,7 @@ const initialState: AppState = {
   typography: DEFAULT_TYPOGRAPHY,
   typographyChoices: {},
   overrides: {},
+  classicEdits: {},
 };
 
 /** The presentation the timeline draws and the typography in force: the
@@ -909,6 +912,7 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
       ...appearanceFor(state.themes, state.themeId, state.presentationChoices, choices),
     })),
   setOverrides: (next) => set({ overrides: next }),
+  setClassicEdits: (next) => set({ classicEdits: next }),
 }));
 
 /**

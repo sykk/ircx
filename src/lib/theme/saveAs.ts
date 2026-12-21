@@ -1,4 +1,5 @@
 import type { ThemeSource } from "@/types";
+import { classicChanges, type ClassicEdits } from "./classicEdits";
 import { DEFAULT_DENSITY, densityTokens, type DensityId } from "./density";
 import { loadTheme } from "./load";
 import {
@@ -17,6 +18,8 @@ import type { Theme } from "./types";
 export interface Look {
   /** Token edits to this theme. */
   edits: Readonly<Record<string, string>>;
+  /** Changes to how this theme writes its lines, where it is a classic one. */
+  lines: ClassicEdits;
   choices: PresentationChoices;
   typography: TypographyChoices;
   density: DensityId;
@@ -54,6 +57,8 @@ export function lookChanges(theme: Theme, look: Look): string[] {
     if (ACCENT_TOKENS.includes(token) || token.startsWith("--nick-")) continue;
     changes.push((TOKEN_CATALOGUE[token]?.name ?? token).toLowerCase());
   }
+
+  if (theme.manifest.classic !== null) changes.push(...classicChanges(look.lines));
 
   if (look.density !== DEFAULT_DENSITY) changes.push("density");
 
@@ -131,6 +136,9 @@ export function themeFromLook(
         version: "1.0.0",
         timeline: { ...theme.manifest.timeline, ...themeableChoices(look.choices) },
         faces,
+        ...(theme.manifest.classic === null
+          ? {}
+          : { classic: classicSection(manifest.classic, look.lines) }),
       },
       null,
       2,
@@ -146,6 +154,13 @@ export function themeFromLook(
     throw new Error(`${lost} has a value a theme cannot hold. Finish or reset it, then save again.`);
   }
   return saved;
+}
+
+/** The author's classic section with the reader's lines over it. */
+function classicSection(own: unknown, lines: ClassicEdits): Record<string, unknown> {
+  const section = (own ?? {}) as Record<string, unknown> & { formats?: object };
+  const formats = { ...section.formats, ...lines.formats };
+  return { ...section, ...lines, ...(Object.keys(formats).length > 0 ? { formats } : {}) };
 }
 
 /** ui.css names the theme it belongs to in every selector, so a copy has to

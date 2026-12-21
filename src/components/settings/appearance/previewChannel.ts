@@ -63,6 +63,9 @@ export const PREVIEW_MEMBERS: readonly string[] = [
 /** The reader, so the preview can show a line that names them. */
 export const PREVIEW_OWN_NICK = "sam";
 
+/** The message the unread line is drawn above, where a page asks for one. */
+export const PREVIEW_UNREAD = "preview-5";
+
 interface Line {
   /** Local wall clock, `HH:MM:SS`. Seconds differ so the format that prints
    * them is not a column of `:00`. */

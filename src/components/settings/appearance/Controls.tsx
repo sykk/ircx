@@ -30,6 +30,9 @@ import {
 import { PartPanel } from "./PartPanel";
 import { partsFor, type PartId } from "./parts";
 
+/** The parts of a classic line whose words and order the line builder sets. */
+const WRITTEN: ReadonlySet<PartId> = new Set(["nick", "time", "message", "system"]);
+
 /**
  * The controls beside the preview: the few that change a look the most, then
  * everything else behind Fine-tune. With a part of the preview picked, that
@@ -47,6 +50,7 @@ export function Controls({
   part,
   onPart,
   onEditTokens,
+  onEditLines,
 }: {
   /** The theme in force, or null when the one named is not installed. */
   theme: Theme | null;
@@ -55,6 +59,7 @@ export function Controls({
   part: PartId | null;
   onPart: (part: PartId | null) => void;
   onEditTokens: () => void;
+  onEditLines: () => void;
 }) {
   const [tuning, setTuning] = useState(false);
   const tuningId = useId();
@@ -92,6 +97,9 @@ export function Controls({
       {theme !== null && part !== null ? (
         <>
           <PartPanel key={`${theme.id} ${part}`} theme={theme} part={part} />
+          {!modern && WRITTEN.has(part) && (
+            <SecondaryButton onClick={onEditLines}>Change how lines are written…</SecondaryButton>
+          )}
           <SecondaryButton onClick={() => onPart(null)}>Back to the whole look</SecondaryButton>
         </>
       ) : (
@@ -104,6 +112,7 @@ export function Controls({
           <Timestamps theme={theme} modern={modern} />
 
           <div className="flex flex-col gap-2 border-t border-[var(--border-subtle)] pt-4">
+            {!modern && <SecondaryButton onClick={onEditLines}>Line builder…</SecondaryButton>}
             <SecondaryButton onClick={onEditTokens}>All colours…</SecondaryButton>
             <button
               type="button"

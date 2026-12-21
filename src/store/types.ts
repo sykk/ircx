@@ -1,6 +1,7 @@
 import type {
   BrokenTheme,
   DensityId,
+  ClassicEditsByTheme,
   Overrides,
   Presentation,
   PresentationChoices,
@@ -377,4 +378,7 @@ export interface AppState {
    * every theme rather than only the one in force, so switching away and back
    * returns to the palette they left. */
   overrides: Overrides;
+  /** What the person changed about how each classic theme writes its lines,
+   * keyed by theme id for the same reason. */
+  classicEdits: ClassicEditsByTheme;
 }

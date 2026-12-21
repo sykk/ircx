@@ -4,16 +4,22 @@ import { UPLOADS_PLUGIN } from "@/lib/profileExport";
 import { sanitiseNotifications, storeNotifications, type Notifications } from "@/lib/notifications";
 import {
   DENSITIES,
+  sanitiseClassicEdits,
   sanitiseOverrides,
+  choicesFromWhole,
+  currentThemeId,
   sanitisePresentation,
   sanitiseTypography,
   selectDensity,
+  replaceClassicEdits,
   selectOverrides,
-  selectPresentation,
+  replacePresentationChoices,
   selectSidebarCompact,
   selectTheme,
-  selectTypography,
+  replaceTypographyChoices,
+  typographyChoicesFromWhole,
   type DensityId,
+  type ClassicEditsByTheme,
   type Overrides,
   type Presentation,
   type Typography,
@@ -75,6 +81,7 @@ interface PortableProfile {
     typography: Typography;
     sidebarCompact: boolean;
     themeOverrides: Overrides;
+    classicEdits: ClassicEditsByTheme;
   };
   notifications: {
     desktop: Notifications;
@@ -149,13 +156,14 @@ export function parsePortableProfile(contents: string): PortableProfile {
       portableNetwork(value, index),
     ),
     appearance: {
-      theme: requiredString(appearance.theme, "theme"),
+      theme: currentThemeId(requiredString(appearance.theme, "theme")),
       installedThemes: stringArray(appearance.installedThemes, "installed themes"),
       density,
       presentation: sanitisePresentation(appearance.presentation),
       typography: sanitiseTypography(appearance.typography),
       sidebarCompact: requiredBoolean(appearance.sidebarCompact, "compact sidebar setting"),
       themeOverrides: sanitiseOverrides(appearance.themeOverrides),
+      classicEdits: sanitiseClassicEdits(appearance.classicEdits),
     },
     notifications: {
       desktop: sanitiseNotifications(notifications.desktop),
@@ -297,9 +305,10 @@ export async function applyProfileImport(plan: ProfileImportPlan): Promise<Profi
 
   const appearance = plan.profile.appearance;
   selectOverrides(appearance.themeOverrides);
+  replaceClassicEdits(appearance.classicEdits);
   selectDensity(appearance.density);
-  selectPresentation(appearance.presentation);
-  selectTypography(appearance.typography);
+  replacePresentationChoices(choicesFromWhole(appearance.presentation));
+  replaceTypographyChoices(typographyChoicesFromWhole(appearance.typography));
   selectSidebarCompact(appearance.sidebarCompact);
   if (plan.selectedThemeAvailable) selectTheme(appearance.theme);
   storeNotifications(plan.profile.notifications.desktop);

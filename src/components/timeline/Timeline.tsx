@@ -1,3 +1,4 @@
+import { ClassicBlock, ClassicDay, ClassicSystem, useClassic } from "./Classic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, UIEvent } from "react";
 import { useVirtualizer, type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
@@ -920,11 +921,13 @@ function StickyAuthor({ message }: { message: ChatMessage }) {
           </span>
         ) : (
           <div
+            data-ui="message-head"
             className="flex items-baseline gap-2"
             style={{ gridColumn: layout.contentColumn, gridRow: 1 }}
           >
             {clockSide === "left" && <Clock at={message.timestamp} />}
             <span
+              data-ui="message-nick"
               className="font-[family-name:var(--font-mono)] text-[13px] font-semibold"
               style={{ color: nameColor }}
             >
@@ -1125,9 +1128,24 @@ export function isCatchUpMessage(
  * preview that reimplemented the rows would be a drawing of the settings
  * rather than the settings. */
 export function renderRow(row: TimelineRow, context: RowContext) {
-  if (row.kind === "unread") return <UnreadDivider seam={row.seam} />;
+  return <Row row={row} context={context} />;
+}
+
+/** A component rather than a branch in `renderRow`, so the kind of the theme
+ * in force is read from the store: a classic theme writes the same rows one
+ * line per event. */
+function Row({ row, context }: { row: TimelineRow; context: RowContext }) {
+  const classic = useClassic();
+  if (row.kind === "unread")
+    return <UnreadDivider seam={row.seam} marker={classic === null ? "pill" : classic.marker} />;
   if (row.kind === "history") return <HistoryDivider opens={row.opens} />;
   if (row.kind === "gap") return <GapDivider />;
+  if (classic !== null) {
+    if (row.kind === "date") return <ClassicDay at={row.at} classic={classic} />;
+    if (row.kind === "system")
+      return <ClassicSystem messages={row.messages} classic={classic} ownNick={context.ownNick} />;
+    return <ClassicBlock messages={row.messages} classic={classic} context={context} />;
+  }
   if (row.kind === "date") return <DateSeparator at={row.at} />;
   if (row.kind === "system")
     return <SystemMessage messages={row.messages} ownNick={context.ownNick} />;

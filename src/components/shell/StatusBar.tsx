@@ -1,3 +1,4 @@
+import { useClassic } from "@/components/timeline/Classic";
 import { useEffect, useState, type ReactNode } from "react";
 import { Tooltip } from "@/components/common/Tooltip";
 import { pluginStatus } from "@/components/plugins";
@@ -46,11 +47,15 @@ export function StatusBar() {
     >
       {network ? (
         <span className="flex min-w-0 items-center gap-2">
-          <span
-            className="size-2 shrink-0 rounded-full"
-            style={{ background: connectionColor(network.status) }}
-          />
-          <ConnectionSummary network={network} seconds={seconds} />
+          <Bracketed>
+            <span className="flex min-w-0 items-center gap-2">
+              <span
+                className="size-2 shrink-0 rounded-full"
+                style={{ background: connectionColor(network.status) }}
+              />
+              <ConnectionSummary network={network} seconds={seconds} />
+            </span>
+          </Bracketed>
           <NetworkProblems networks={otherProblems} />
         </span>
       ) : (
@@ -62,17 +67,47 @@ export function StatusBar() {
       <span className="flex shrink-0 items-center gap-3">
         {network && (
           <>
-            <span className="tabular-nums">
-              Lag {network.lagMs === null ? "—" : `${network.lagMs}ms`}
-            </span>
-            <Capabilities caps={network.capsEnabled} />
-            <Sasl status={network.sasl} />
+            <Bracketed>
+              <span className="tabular-nums">
+                Lag {network.lagMs === null ? "—" : `${network.lagMs}ms`}
+              </span>
+            </Bracketed>
+            <Bracketed>
+              <Capabilities caps={network.capsEnabled} />
+            </Bracketed>
+            <Bracketed>
+              <Sasl status={network.sasl} />
+            </Bracketed>
           </>
         )}
-        {dcc && <TransfersStatus />}
-        <Plugins />
+        {dcc && (
+          <Bracketed>
+            <TransfersStatus />
+          </Bracketed>
+        )}
+        <Bracketed>
+          <Plugins />
+        </Bracketed>
       </span>
     </footer>
+  );
+}
+
+/**
+ * One status-bar item, in `[ ]` when a classic theme asks for it. What the item
+ * says is the same either way: the brackets are how irssi set its status bar,
+ * not a different status bar.
+ */
+function Bracketed({ children }: { children: ReactNode }) {
+  const brackets = useClassic()?.brackets ?? false;
+  if (!brackets) return <>{children}</>;
+  // The brackets are drawn by global.css on this element, not as children of
+  // it, so an item that renders nothing leaves the wrapper :empty and it goes
+  // rather than drawing `[]`.
+  return (
+    <span data-ui="status-item" className="flex min-w-0 items-center">
+      {children}
+    </span>
   );
 }
 

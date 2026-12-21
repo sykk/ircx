@@ -3,6 +3,7 @@ export {
   applyOverrides,
   applyTheme,
   applyTypography,
+  currentThemeId,
   storedThemeId,
   storeThemeId,
 } from "./apply";
@@ -18,30 +19,46 @@ export {
   loadTheme,
 } from "./load";
 export type { BrokenTheme, Catalogue } from "./load";
+export {
+  sanitiseClassicEdits,
+  storeClassicEdits,
+  storedClassicEdits,
+  withClassicEdits,
+} from "./classicEdits";
+export type { ClassicEdits, ClassicEditsByTheme } from "./classicEdits";
 export { sanitiseOverrides, storeOverrides, storedOverrides } from "./overrides";
 export type { Overrides } from "./overrides";
 export { parseManifest, parseStylesheet, tokenProblem } from "./parse";
-export { PRESETS } from "./presets";
-export type { Preset } from "./presets";
 export {
   CLOCK_FORMATS,
   CLOCK_SIDES,
   CLOCK_EMPHASES,
+  SPINE_COLORS,
   MESSAGE_SIZES,
   TIMELINE_ALIGNS,
   TIMELINE_MEASURES,
   DEFAULT_PRESENTATION,
-  sanitisePresentation,
+  READER_ONLY_FIELDS,
+  choicesFromWhole,
+  readerOnlyChoices,
+  themeableChoices,
+  parseThemeTimeline,
   readingMeasure,
-  storePresentation,
-  storedPresentation,
+  resolvePresentation,
+  sanitiseChoices,
+  sanitisePresentation,
+  storePresentationChoices,
+  storedPresentationChoices,
 } from "./presentation";
 export type {
   ClockFormat,
   ClockSide,
   ClockEmphasis,
+  SpineColors,
   MessageSize,
   Presentation,
+  PresentationChoices,
+  ThemeTimeline,
   TimelineAlign,
   TimelineMeasure,
 } from "./presentation";
@@ -49,15 +66,22 @@ export { applyUiStylesheet, clearUiStylesheet, uiStylesheetProblem } from "./ui-
 export {
   adoptAppearance,
   applyOpeningTheme,
+  selectClassic,
   selectDensity,
   selectOverrides,
+  replaceClassicEdits,
+  revertLook,
+  saveThemeAs,
+  replacePresentationChoices,
+  replaceTypographyChoices,
   selectPresentation,
-  selectPreset,
   selectSidebarCompact,
   selectTheme,
   selectTypography,
   startThemes,
 } from "./session";
+export { lookChanges, themeFolder, themeFromLook } from "./saveAs";
+export type { Look } from "./saveAs";
 export { storeSidebarCompact, storedSidebarCompact } from "./sidebar";
 export { TOKEN_CATALOGUE, TOKEN_GROUPS } from "./tokens";
 export type { TokenKind, TokenSpec } from "./tokens";
@@ -67,9 +91,13 @@ export {
   PROSE_FACES,
   ZOOM_LEVELS,
   fontTokens,
+  parseThemeFaces,
+  resolveTypography,
   sanitiseTypography,
-  storeTypography,
-  storedTypography,
+  sanitiseTypographyChoices,
+  storeTypographyChoices,
+  storedTypographyChoices,
+  typographyChoicesFromWhole,
 } from "./typography";
-export type { Face, Typography } from "./typography";
-export type { Appearance, Theme, ThemeLoad, ThemeManifest } from "./types";
+export type { Face, ThemeFaces, Typography, TypographyChoices } from "./typography";
+export type { Appearance, Theme, ThemeKind, ThemeLoad, ThemeManifest } from "./types";

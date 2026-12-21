@@ -1,0 +1,26 @@
+/* Inkwell: names set like a byline, in small capitals of the serif, the topic in
+ * italic beneath the channel, and links as underlined text. No colour named. */
+
+[data-theme="inkwell"] [data-ui="message-nick"] {
+  font-family: var(--font-ui);
+  font-variant: small-caps;
+  letter-spacing: 0.05em;
+  font-size: 15px;
+}
+
+[data-theme="inkwell"] [data-ui="topic-banner"] {
+  background: transparent;
+  font-style: italic;
+  font-family: var(--font-ui);
+  --text-secondary: var(--text-muted);
+}
+
+[data-theme="inkwell"] [data-link-url] {
+  --surface-raised: transparent;
+  --border-default: transparent;
+  padding: 0;
+  text-decoration-line: underline;
+  text-underline-offset: 3px;
+  font-family: inherit;
+  --text-muted: var(--accent);
+}

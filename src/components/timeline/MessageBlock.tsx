@@ -104,6 +104,15 @@ export function timelineBlockLayout(
   };
 }
 
+/** How far a continuing block's spine reaches up into the one above: 2px where
+ * the two meet, nothing once the theme's group gap is wider than that. */
+const SPINE_OVERLAP = "min(0px, calc(var(--timeline-group-gap) - 2px))";
+
+/** The part of the block gap a continuing block keeps outside its spine. Capped
+ * at the block gap, so a compact density never sets a group's blocks further
+ * apart than two blocks of different groups. */
+const GROUP_GAP = "min(var(--timeline-group-gap), var(--timeline-block-gap))";
+
 interface BlockProps {
   spine: boolean;
   /** What the spine is drawn in. The default marks a run of speech and no more. */
@@ -167,12 +176,14 @@ export function Block({
         gridTemplateColumns: layout.columns,
         paddingLeft: "var(--timeline-rail-pad)",
         paddingRight: "16px",
-        // The gap between blocks moves onto the content column when a group
-        // continues, so the spine spans the whole row and the two blocks meet
-        // with nothing between them. Cancelling the padding with a negative
-        // margin instead left a hairline of background at every boundary —
-        // arithmetic that was one pixel out, on every author, all the way down.
-        paddingTop: continues ? undefined : "var(--timeline-block-gap)",
+        // When a group continues, the gap between blocks splits: the theme's
+        // `--timeline-group-gap` stays outside the spine and the rest moves onto
+        // the content column, where the spine spans it. At 0 the two blocks
+        // meet with nothing between them. Cancelling the padding with a
+        // negative margin instead left a hairline of background at every
+        // boundary — arithmetic that was one pixel out, on every author, all
+        // the way down.
+        paddingTop: continues ? GROUP_GAP : "var(--timeline-block-gap)",
       }}
     >
       {/* Every child names its own row as well as its column. Two items that
@@ -226,7 +237,10 @@ export function Block({
             // window scale goes to the webview's own zoom (ZOOM_LEVELS bottoms
             // out at 0.8), where -1px buys 0.8 device px and stops closing it:
             // a group's rule came back dashed at one block per author.
-            marginTop: continues ? "-2px" : undefined,
+            //
+            // Only where the blocks meet. A theme that leaves a group gap wants
+            // the break, and -2px would eat into it.
+            marginTop: continues ? SPINE_OVERLAP : undefined,
           }}
         />
       ) : spine && drawn ? (
@@ -238,7 +252,7 @@ export function Block({
             borderLeftWidth: "var(--timeline-spine-width)",
             borderLeftStyle: "solid",
             borderLeftColor: spineTint,
-            marginTop: continues ? "-2px" : undefined,
+            marginTop: continues ? SPINE_OVERLAP : undefined,
           }}
           aria-hidden="true"
         />
@@ -247,7 +261,9 @@ export function Block({
         style={{
           gridColumn: layout.contentColumn,
           gridRow: 1,
-          paddingTop: continues ? "var(--timeline-block-gap)" : undefined,
+          paddingTop: continues
+            ? `calc(var(--timeline-block-gap) - ${GROUP_GAP})`
+            : undefined,
         }}
       >
         {children}
@@ -342,6 +358,7 @@ export function MessageBlock({
   const everyLine = useAppStore((s) => s.presentation.nickEveryLine);
   const compactSingletons = useAppStore((s) => s.presentation.compactSingletons);
   const nickColors = useAppStore((s) => s.presentation.nickColors);
+  const spineColors = useAppStore((s) => s.presentation.spineColors);
   const compactSingleton = compactSingletons && messages.length === 1 && !writesOwnNick(head.kind);
   const addressed = messages.some((message) => isHighlight(message, highlight, present));
   const failures = failureRuns(messages);
@@ -364,13 +381,20 @@ export function MessageBlock({
   // exchange the reader was in and the hue survived only on conversations
   // between other people.
   const groupTint = group === null ? undefined : nickColor(group.opener);
-  const spineTint = groupTint ?? (addressed || raised ? "var(--accent)" : undefined);
+  // Outside a group the spine is neutral, unless the theme or the reader has
+  // asked for every speaker's colour; then the run takes its speaker's, as its
+  // name does. A group still overrides it, so a conversation reads as one hue
+  // down the rail, and a mention still takes the accent.
+  const speakerTint =
+    spineColors === "speakers" && nickColors ? nickColor(head.sender.nick) : undefined;
+  const spineTint = groupTint ?? (addressed || raised ? "var(--accent)" : speakerTint);
 
   const showsHead = !(writesOwnNick(head.kind) || everyLine || compactSingleton);
   const label = brackets ? `<${head.sender.nick}>` : head.sender.nick;
   const nameColor = nickColors ? nickColor(head.sender.nick) : "var(--text-primary)";
   const name = showsHead ? (
     <span
+      data-ui="message-nick"
       className="font-[family-name:var(--font-mono)] text-[13px] font-semibold"
       style={{ color: nameColor }}
     >
@@ -405,6 +429,7 @@ export function MessageBlock({
       >
         {brackets && "<"}
         <span
+          data-part="nick"
           className="inline-block truncate align-bottom"
           style={{ maxWidth: `${NICK_RAIL_CHARS}ch` }}
         >

@@ -9,14 +9,33 @@ import {
   storeThemeId,
   storedThemeId,
 } from "./apply";
+import {
+  type ClassicEdits,
+  type ClassicEditsByTheme,
+  changeClassicEdits,
+  storeClassicEdits,
+  storedClassicEdits,
+} from "./classicEdits";
 import { DEFAULT_DENSITY, type DensityId, storeDensity, storedDensity } from "./density";
-import { FALLBACK_THEME_ID, catalogue } from "./load";
-import type { Preset } from "./presets";
+import { BUILT_IN_SOURCES, FALLBACK_THEME_ID, catalogue } from "./load";
 import { type Overrides, storeOverrides, storedOverrides } from "./overrides";
-import { type Presentation, storePresentation, storedPresentation } from "./presentation";
+import {
+  type Presentation,
+  type PresentationChoices,
+  readerOnlyChoices,
+  storePresentationChoices,
+  storedPresentationChoices,
+} from "./presentation";
 import { storeSidebarCompact, storedSidebarCompact } from "./sidebar";
-import { type Typography, storeTypography, storedTypography } from "./typography";
+import {
+  type Typography,
+  type TypographyChoices,
+  storeTypographyChoices,
+  storedTypographyChoices,
+} from "./typography";
+import type { Theme } from "./types";
 import { rememberInstalled, rememberedInstalled } from "./remembered";
+import { themeFolder, themeFromLook } from "./saveAs";
 
 /** The theme the window opens in, resolved before the first paint: the
  * built-ins, plus the installed theme the last run painted, which is kept in
@@ -52,21 +71,22 @@ export function adoptAppearance(): void {
   const wanted = storedThemeId() ?? FALLBACK_THEME_ID;
   const density = storedDensity() ?? DEFAULT_DENSITY;
   const overrides = storedOverrides();
-  const presentation = storedPresentation();
-  const typography = storedTypography();
+  const presentationChoices = storedPresentationChoices();
+  const typographyChoices = storedTypographyChoices();
   const sidebarCompact = storedSidebarCompact();
 
   useAppStore.setState({
     themeId: wanted,
     density,
     overrides,
-    presentation,
-    typography,
+    classicEdits: storedClassicEdits(),
     sidebarCompact,
   });
+  useAppStore.getState().setPresentationChoices(presentationChoices);
+  useAppStore.getState().setTypographyChoices(typographyChoices);
   applyDensity(density);
-  applyTypography(typography);
-  void setWindowZoom(typography.zoom);
+  applyTypography(typographyChoices);
+  void setWindowZoom(useAppStore.getState().typography.zoom);
   applyOverrides(overrides);
   applyTheme(useAppStore.getState().themes.find((theme) => theme.id === wanted) ?? null);
 }
@@ -103,23 +123,36 @@ export function selectSidebarCompact(compact: boolean): void {
   storeSidebarCompact(compact);
 }
 
-/** One field of the presentation, merged over the rest. There is nothing to
- * paint: none of them is a token, so the components that draw the spine, the
- * clock and the nickname read them from the store. */
+/** One field of the presentation, recorded as the reader's choice and merged
+ * over their others. There is nothing to paint: none of them is a token, so the
+ * components that draw the spine, the clock and the nickname read them from the
+ * store. */
 export function selectPresentation(change: Partial<Presentation>): void {
-  const next = { ...useAppStore.getState().presentation, ...change };
-  useAppStore.getState().setPresentation(next);
-  storePresentation(next);
+  replacePresentationChoices({ ...useAppStore.getState().presentationChoices, ...change });
 }
 
-/** One field of the typography, merged over the rest. The faces are tokens and
- * repaint; the scale is not, and goes to the webview. */
+/** Every choice at once, replacing the ones before: what an imported profile
+ * sets, where a merge would keep choices the profile never made. */
+export function replacePresentationChoices(choices: PresentationChoices): void {
+  useAppStore.getState().setPresentationChoices(choices);
+  storePresentationChoices(choices);
+}
+
+/** One field of the typography, recorded as the reader's choice and merged
+ * over their others. The faces are tokens and repaint; the scale is not, and
+ * goes to the webview. */
 export function selectTypography(change: Partial<Typography>): void {
-  const next = { ...useAppStore.getState().typography, ...change };
-  useAppStore.getState().setTypography(next);
-  applyTypography(next);
-  storeTypography(next);
-  if (change.zoom !== undefined) void setWindowZoom(next.zoom);
+  replaceTypographyChoices({ ...useAppStore.getState().typographyChoices, ...change });
+}
+
+/** Every typography choice at once, replacing the ones before. */
+export function replaceTypographyChoices(choices: TypographyChoices): void {
+  const zoomBefore = useAppStore.getState().typography.zoom;
+  useAppStore.getState().setTypographyChoices(choices);
+  applyTypography(choices);
+  storeTypographyChoices(choices);
+  const zoom = useAppStore.getState().typography.zoom;
+  if (zoom !== zoomBefore) void setWindowZoom(zoom);
 }
 
 /** Every theme's edits, in the one place that paints, remembers and tells the
@@ -132,16 +165,90 @@ export function selectOverrides(next: Overrides): void {
   storeOverrides(next);
 }
 
-/** A palette and the layout that goes with it, in one click. Written through
- * the three functions above rather than around them, so a preset remembers
- * itself exactly as the settings it sets do, and every one of them stays the
- * reader's to change afterwards. It is also what lets a preset stay silent
- * about a setting: `selectPresentation` merges, so a field the preset omits
- * keeps the value the reader gave it. */
-export function selectPreset(preset: Preset): void {
-  selectTheme(preset.theme);
-  selectPresentation(preset.presentation);
-  selectTypography(preset.faces);
+/** Every classic theme's line edits. Nothing to paint: the lines read them from
+ * the store. */
+export function replaceClassicEdits(next: ClassicEditsByTheme): void {
+  useAppStore.getState().setClassicEdits(next);
+  storeClassicEdits(next);
+}
+
+/** One change to how a classic theme writes its lines, over the others made to
+ * that theme. */
+export function selectClassic(theme: Theme, change: ClassicEdits): void {
+  const { classic } = theme.manifest;
+  if (classic === null) return;
+  const { [theme.id]: held, ...others } = useAppStore.getState().classicEdits;
+  const next = changeClassicEdits(classic, held ?? {}, change);
+  replaceClassicEdits(Object.keys(next).length === 0 ? others : { ...others, [theme.id]: next });
+}
+
+/**
+ * The theme in force as its author set it: the reader's edits to it and
+ * to its lines, their density and their layout and face choices all dropped.
+ *
+ * Keeps what no theme can set — the message size, nick colours, mIRC
+ * formatting and the window scale — because clearing those would hand them
+ * to the app's defaults rather than to the theme, which is not what anybody
+ * asking for the theme's look asked for.
+ */
+export function revertLook(): void {
+  const { themeId, overrides, classicEdits, presentationChoices, typographyChoices } =
+    useAppStore.getState();
+  const { [themeId]: _, ...others } = overrides;
+  selectOverrides(others);
+  const { [themeId]: __, ...otherLines } = classicEdits;
+  replaceClassicEdits(otherLines);
+  selectDensity(DEFAULT_DENSITY);
+  replacePresentationChoices(readerOnlyChoices(presentationChoices));
+  replaceTypographyChoices(
+    typographyChoices.zoom === undefined ? {} : { zoom: typographyChoices.zoom },
+  );
+}
+
+/**
+ * Writes the look on screen out as a theme of the reader's own, and chooses it.
+ *
+ * What went into the new theme is then dropped from the reader's settings.
+ * Left there it would go on covering every other theme, the new one included,
+ * and the theme it was made from would never look like itself again.
+ *
+ * Nothing is dropped until the new theme has been read back from disk: a save
+ * that failed has to leave the reader with the look they were trying to keep.
+ */
+export async function saveThemeAs(wanted: string): Promise<void> {
+  const { themes, brokenThemes, themeId, overrides, classicEdits, presentationChoices, typographyChoices, density } =
+    useAppStore.getState();
+  const name = wanted.trim();
+  const theme = themes.find((held) => held.id === themeId);
+  const source = [...BUILT_IN_SOURCES, ...fromDisk].find((held) => held.id === themeId);
+  if (theme === undefined || source === undefined) {
+    throw new Error("The theme in use is no longer installed. Choose another, then save again.");
+  }
+  if (themes.some((held) => held.manifest.name.toLowerCase() === name.toLowerCase())) {
+    throw new Error(`There is already a theme called ${name}. Give this one another name.`);
+  }
+
+  const taken = new Set([...themes, ...brokenThemes].map((held) => held.id));
+  const look = {
+    edits: overrides[themeId] ?? {},
+    lines: classicEdits[themeId] ?? {},
+    choices: presentationChoices,
+    typography: typographyChoices,
+    density,
+  };
+  const id = await ipc.saveTheme(
+    themeFromLook(source, theme, look, name, themeFolder(name, taken)),
+  );
+
+  /* Read now rather than left to the directory watcher, which is up to two
+   * seconds behind: choosing a theme the catalogue does not hold yet paints
+   * the fallback until it does. */
+  publish(await ipc.listThemes());
+  if (!useAppStore.getState().themes.some((held) => held.id === id)) {
+    throw new Error(`${name} was saved but could not be read back. Your settings are unchanged.`);
+  }
+  revertLook();
+  selectTheme(id);
 }
 
 /** The themes directory as the backend last sent it. Held because what has to

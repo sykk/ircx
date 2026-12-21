@@ -240,6 +240,9 @@ export const ipc = {
   /** Copies a theme folder in and answers with the id it landed under. The
    * directory watcher is what puts it in the catalogue. */
   installTheme: (source: string) => invoke<string>("install_theme", { source }),
+  /** Writes a theme made here into the themes directory under its id. Refused
+   * when a theme of that id is already there. */
+  saveTheme: (theme: ThemeSource) => invoke<string>("save_theme", { theme }),
   themesDirectory: () => invoke<string>("themes_directory"),
 
   listPlugins: () => invoke<InstalledPlugin[]>("list_plugins"),

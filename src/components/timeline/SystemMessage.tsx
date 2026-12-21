@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import clsx from "clsx";
 import type { ChatMessage, MessageKind } from "@/types";
 import { stripIrcFormatting } from "@/lib/ircFormat";
@@ -66,10 +66,16 @@ function PresenceIcon({ kind }: { kind: MessageKind }) {
         return <path d="M8 1.8 13 4v3.4c0 3-2 5.5-5 6.8-3-1.3-5-3.8-5-6.8V4zM8 5v4M6 7h4" />;
       case "nick":
         return <path d="M3 5h9M9 2l3 3-3 3M13 11H4M7 8l-3 3 3 3" />;
+      case "topic":
+        return <path d="M2.5 4h11M2.5 8h7M2.5 12h4.5" />;
+      case "kick":
+        return <path d="M4 4l8 8M12 4l-8 8" />;
       default:
         return null;
     }
   })();
+  // Server output and the client's own lines have no event to draw.
+  if (paths === null) return null;
 
   return (
     <svg
@@ -115,9 +121,11 @@ export function SystemMessage({
     timelineBlockLayout(false, clockSide, clock, nickAtRail).clockAtRail,
   );
   // The digest is weather between two stretches of conversation, so it is given
-  // the room a rule is given rather than the room a message is. Console output
-  // is not: a run of it is nothing but these lines, and spacing each one apart
-  // would set a whole `/help` as far apart as the channel it printed into.
+  // room of its own, which the theme sets in `--timeline-digest-gap`: none
+  // beyond the block gap in either built-in theme, a rule's worth in the
+  // cyberpunk example. Console output is not: a run of it is nothing but these
+  // lines, and spacing each one apart would set a whole `/help` as far apart as
+  // the channel it printed into.
   const digest = loud.length > 0 || presence.length > 0;
   const presenceSummary = summarizePresence(presence);
   const presenceSpan = describePresenceSpan(presence);
@@ -125,10 +133,10 @@ export function SystemMessage({
   return (
     <Block spine={false} railClock={<Clock at={messages[0]!.timestamp} column faint />}>
       <div
+        data-part="system"
         className="flex items-start gap-2 text-[12px]"
-        style={digest ? { paddingBlock: "var(--timeline-rule-gap)" } : undefined}
+        style={digest ? { paddingBlock: "var(--timeline-digest-gap)" } : undefined}
       >
-        {!digest && !clockAtRail && <Clock at={messages[0]!.timestamp} />}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {loud.length > 0 && (
             <span
@@ -192,25 +200,36 @@ export function SystemMessage({
               </span>
             </button>
           )}
+          {/* One line each, icon, words and then the time, as the digest is
+              set: the clock leading on a line of its own put the time above
+              what happened instead of beside it. */}
+          {runsOf(plain).map((run, index) => (
+            <div key={run.messages[0]!.id}>
+              {run.via !== null && (
+                <div
+                  className="text-[11px] font-[family-name:var(--font-mono)]"
+                  style={{ color: "var(--text-faint)" }}
+                >
+                  {run.via}
+                </div>
+              )}
+              {run.messages.map((message, at) => (
+                <SystemLine
+                  key={message.id}
+                  message={message}
+                  clock={
+                    !digest && !clockAtRail && index === 0 && at === 0 ? (
+                      <Clock at={message.timestamp} faint />
+                    ) : undefined
+                  }
+                />
+              ))}
+            </div>
+          ))}
         </div>
       </div>
 
       {expanded && presence.map((message) => <SystemLine key={message.id} message={message} />)}
-      {runsOf(plain).map((run) => (
-        <div key={run.messages[0]!.id}>
-          {run.via !== null && (
-            <div
-              className="text-[11px] font-[family-name:var(--font-mono)]"
-              style={{ color: "var(--text-faint)" }}
-            >
-              {run.via}
-            </div>
-          )}
-          {run.messages.map((message) => (
-            <SystemLine key={message.id} message={message} />
-          ))}
-        </div>
-      ))}
     </Block>
   );
 }
@@ -258,18 +277,22 @@ const FACE: Partial<Record<MessageKind, string>> = { client: LAID_OUT, server: L
  * told to go and make. What is drawn here and in that panel is the same
  * component, so the two cannot disagree about one file.
  */
-function SystemLine({ message }: { message: ChatMessage }) {
+function SystemLine({ message, clock }: { message: ChatMessage; clock?: ReactNode }) {
   const transfer = useTransferFor(message.id);
   return (
     <div
       data-msgid={message.id}
-      className={clsx("selectable text-[12px] break-words", FACE[message.kind])}
+      className={clsx("selectable flex items-baseline gap-x-3 text-[12px]", FACE[message.kind])}
       style={{
         maxWidth: "var(--timeline-reading-measure, var(--timeline-measure))",
         color: message.kind === "server" ? "var(--text-faint)" : "var(--text-muted)",
       }}
     >
-      {systemText(message)}
+      <span className="flex min-w-0 items-center gap-1.5 break-words">
+        <PresenceIcon kind={message.kind} />
+        <span className="min-w-0">{systemText(message)}</span>
+      </span>
+      {clock}
       {transfer !== undefined && <TransferControls transfer={transfer} />}
     </div>
   );

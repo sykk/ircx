@@ -1,6 +1,8 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
+import clsx from "clsx";
 import { Icon } from "@/components/common/Icon";
+import { ClassicText, useClassic } from "@/components/timeline/Classic";
 import { renderRow } from "@/components/timeline/Timeline";
 import { assignGroups } from "@/components/timeline/groups";
 import { buildRows } from "@/components/timeline/rows";
@@ -8,11 +10,13 @@ import { nickColor } from "@/lib/nickColor";
 import { readingMeasure } from "@/lib/theme";
 import { useAppStore } from "@/store";
 import type { HighlightRule } from "@/store/selectors";
+import { partAt, type PartId } from "./parts";
 import {
   PREVIEW_MEMBERS,
   PREVIEW_OWN_NICK,
   PREVIEW_TARGET,
   PREVIEW_TOPIC,
+  PREVIEW_UNREAD,
   previewMessages,
 } from "./previewChannel";
 
@@ -32,10 +36,62 @@ import {
  * roster and the composer. Those are store-bound to a real pane in the client,
  * and a preview does not have one.
  */
+/** The part under the pointer, and where to draw the outline round it. */
+interface Pointed {
+  id: PartId;
+  name: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
 /** The nick the sample is written against, with no words beside it. */
 const PREVIEW_HIGHLIGHT: HighlightRule = { nick: PREVIEW_OWN_NICK, words: [], hushed: [] };
 
-export function Preview() {
+export function Preview({
+  modern,
+  onPick,
+  unread = false,
+}: {
+  modern: boolean;
+  /** The reader clicked a part of the sample. */
+  /** Null where the sample is only looked at. */
+  onPick: ((part: PartId) => void) | null;
+  /** Draw the line above what the reader has not read. */
+  unread?: boolean;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [pointed, setPointed] = useState<Pointed | null>(null);
+
+  /* An inert scroller is passed over by the wheel as it is by a click, so the
+   * end of the script could not be reached. Not React's `onWheel`, which is
+   * passive and could not stop the page scrolling along with it. */
+  useEffect(() => {
+    const box = root.current;
+    if (box === null) return;
+    const wheel = (event: WheelEvent) => {
+      const inner = scroller.current;
+      if (inner === null || event.ctrlKey) return;
+      const before = inner.scrollTop;
+      const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1;
+      inner.scrollTop += event.deltaY * unit;
+      if (inner.scrollTop === before) return;
+      event.preventDefault();
+      setPointed(null);
+    };
+    box.addEventListener("wheel", wheel, { passive: false });
+    return () => box.removeEventListener("wheel", wheel);
+  }, []);
+
+  function under(event: { clientX: number; clientY: number }) {
+    return root.current === null || onPick === null
+      ? null
+      : partAt(root.current, event.clientX, event.clientY, modern);
+  }
+
+  const prompt = useClassic()?.prompt ?? null;
   const measure = useAppStore((s) => s.presentation.measure);
   const nickColors = useAppStore((s) => s.presentation.nickColors);
   // Once per mount. The script is dated relative to today, and a preview whose
@@ -45,8 +101,8 @@ export function Preview() {
     const messages = previewMessages();
     const present = new Set(PREVIEW_MEMBERS.map((nick) => nick.toLowerCase()));
     const groups = assignGroups(messages, PREVIEW_MEMBERS);
-    return buildRows(messages, null, PREVIEW_HIGHLIGHT, groups, present);
-  }, []);
+    return buildRows(messages, unread ? PREVIEW_UNREAD : null, PREVIEW_HIGHLIGHT, groups, present);
+  }, [unread]);
 
   const context = useMemo(
     () => ({
@@ -72,11 +128,53 @@ export function Preview() {
 
   return (
     <div
-      className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-base)]"
-      style={{ "--timeline-reading-measure": readingMeasure(measure) } as CSSProperties}
+      ref={root}
+      onClick={(event) => {
+        const hit = under(event);
+        /* The outline is of the sample as it was, and what is picked is often
+         * about to change size. */
+        setPointed(null);
+        if (hit !== null) onPick?.(hit.part.id);
+      }}
+      onMouseMove={(event) => {
+        const hit = under(event);
+        const box = root.current?.getBoundingClientRect();
+        if (hit === null || box === undefined) {
+          setPointed(null);
+          return;
+        }
+        const next: Pointed = {
+          id: hit.part.id,
+          name: hit.part.name,
+          left: hit.box.left - box.left,
+          top: hit.box.top - box.top,
+          width: hit.box.width,
+          height: hit.box.height,
+        };
+        setPointed((held) =>
+          held !== null && held.id === next.id && held.left === next.left && held.top === next.top
+            ? held
+            : next,
+        );
+      }}
+      onMouseLeave={() => setPointed(null)}
+      className={clsx(
+        onPick !== null && "cursor-pointer",
+        "@container relative overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-base)]",
+      )}
+      /* No room kept for hover controls the sample does not have. In a column
+         this narrow it is a third of the text. */
+      style={
+        {
+          "--timeline-reading-measure": readingMeasure(measure),
+          "--timeline-actions-col": "0px",
+          "--timeline-actions-gap": "0px",
+        } as CSSProperties
+      }
     >
       <p className="sr-only">
         A sample conversation, drawn with the appearance settings on this page.
+        {onPick !== null && " Styling, beside it, picks one part of it to change."}
       </p>
 
       {/* Inert, not merely unclickable: the sample holds a channel name, a
@@ -84,7 +182,7 @@ export function Preview() {
           order would put a dozen dead stops between the theme cards and the
           controls beside them. */}
       <div inert>
-        <header className="flex items-baseline gap-3 border-b border-[var(--border-subtle)] px-4 py-2.5">
+        <header data-part="window" className="flex items-baseline gap-3 border-b border-[var(--border-subtle)] px-4 py-2.5">
           <span className="font-[family-name:var(--font-mono)] text-[13px] font-semibold text-[var(--text-primary)]">
             {PREVIEW_TARGET}
           </span>
@@ -95,27 +193,34 @@ export function Preview() {
 
         <div className="flex min-h-0">
           <div className="min-w-0 flex-1">
-            {/* Tall enough for the whole script at the middle density, which
-                is what makes the sample worth its room: the declared group is
-                the last thing in it and the one nothing else demonstrates. It
-                scrolls at Read, which is the density saying what it means. */}
-            <div className="h-[470px] overflow-y-auto px-3 py-2">
+            {/* As tall as leaves the bar beneath it on screen in the window this
+                app opens at. The bar is where a change is counted and kept, and
+                below the fold it would be found by accident. */}
+            <div ref={scroller} data-part="conversation" className="h-[420px] overflow-y-auto px-3 py-2">
               {rows.map((row) => (
                 <div key={row.id}>{renderRow(row, context)}</div>
               ))}
             </div>
 
-            <div className="flex items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-2">
+            <div data-part="window" className="flex items-center gap-2 border-t border-[var(--border-subtle)] px-3 py-2">
               <span className="text-[var(--text-muted)]">
                 <Icon name="plus" />
               </span>
-              <span className="text-[12px] text-[var(--text-faint)]">
-                Message {PREVIEW_TARGET}
-              </span>
+              {prompt === null ? (
+                <span className="text-[12px] text-[var(--text-faint)]">
+                  Message {PREVIEW_TARGET}
+                </span>
+              ) : (
+                <span className="font-[family-name:var(--font-mono)] text-[13px] whitespace-nowrap">
+                  <ClassicText segments={prompt} target={PREVIEW_TARGET} />
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="w-[136px] shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] px-3 py-2">
+          {/* Dropped where it would leave the conversation too narrow to judge:
+              the sample is of how messages read. */}
+          <div data-part="window" className="hidden w-[136px] shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] px-3 py-2 @xl:block">
             <p className="pb-1.5 text-[11px] text-[var(--text-muted)]">
               Members {PREVIEW_MEMBERS.length}
             </p>
@@ -133,6 +238,27 @@ export function Preview() {
           </div>
         </div>
       </div>
+
+      {pointed !== null && (
+        <div
+          aria-hidden
+          className="pointer-events-none absolute rounded-[var(--radius-sm)] outline-2 outline-offset-2 outline-[var(--accent)] outline-dashed"
+          style={{
+            left: pointed.left,
+            top: pointed.top,
+            width: pointed.width,
+            height: pointed.height,
+          }}
+        />
+      )}
+      {pointed !== null && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute right-2 bottom-2 rounded-[var(--radius-sm)] bg-[var(--accent)] px-1.5 py-0.5 text-[11px] text-[var(--text-inverse)]"
+        >
+          {pointed.name}
+        </span>
+      )}
     </div>
   );
 }

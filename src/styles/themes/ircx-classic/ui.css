@@ -1,0 +1,49 @@
+/* Classic IRC: irssi's blue topic and status bars, and Splitline's member list.
+ *
+ * Nothing here names a colour. The bars rebind the tokens their contents are
+ * already drawn in, so everything inside them follows — the status bar's
+ * warning and error text included — and the member list takes its rank
+ * colours from --member-op and --member-voice. Nothing is moved, hidden or
+ * added: the bars are the same bars, and the headings say the same words. */
+
+[data-theme="ircx-classic"] [data-ui="topic-banner"],
+[data-theme="ircx-classic"] [data-ui="statusbar"] {
+  --surface-raised: var(--classic-bar);
+  --surface-sidebar: var(--classic-bar);
+  --surface-hover: color-mix(in srgb, var(--classic-bar-text) 14%, var(--classic-bar));
+  --border-subtle: var(--classic-bar);
+  --text-primary: var(--classic-bar-text);
+  --text-secondary: var(--classic-bar-text);
+  --text-muted: var(--classic-bar-text);
+  --text-faint: color-mix(in srgb, var(--classic-bar-text) 75%, var(--classic-bar));
+  --accent: var(--classic-bar-text);
+  --danger: color-mix(in srgb, var(--danger) 55%, var(--classic-bar-text));
+}
+
+/* -- operators (2), as Splitline set its groups. */
+[data-theme="ircx-classic"] [data-ui="member-group-header"] h3 {
+  text-transform: lowercase;
+  letter-spacing: 0;
+}
+[data-theme="ircx-classic"] [data-ui="member-group-header"] h3::before {
+  content: "-- ";
+}
+[data-theme="ircx-classic"] [data-ui="member-count-separator"] {
+  display: none;
+}
+[data-theme="ircx-classic"] [data-ui="member-count"]::before {
+  content: " (";
+}
+[data-theme="ircx-classic"] [data-ui="member-count"]::after {
+  content: ")";
+}
+
+[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="@"],
+[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="~"],
+[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="&"] {
+  color: var(--member-op);
+}
+[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="+"],
+[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="%"] {
+  color: var(--member-voice);
+}

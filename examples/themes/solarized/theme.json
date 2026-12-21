@@ -1,0 +1,38 @@
+{
+  "name": "Solarized",
+  "author": "ircx",
+  "version": "1.0.0",
+  "appearance": "dark",
+  "kind": "classic",
+  "timeline": {
+    "clock": "24h"
+  },
+  "faces": {
+    "prose": "mono",
+    "mono": "system"
+  },
+  "classic": {
+    "nick": {
+      "column": 12,
+      "separator": "│"
+    },
+    "wrap": "hang-text",
+    "marker": "dashes",
+    "prompt": "{target}›",
+    "brackets": false,
+    "formats": {
+      "message": "{time} {mode}{nick} {text}",
+      "action": "{time} {event:*} {nick} {text}",
+      "notice": "{time} {event:-}{nick}{event:-} {text}",
+      "join": "{time} {prefix:-->} {nick} {dim:(}{userhost}{dim:)} has joined {channel}",
+      "part": "{time} {event:<--} {nick} {dim:(}{userhost}{dim:)} has left {channel} {dim:(}{reason}{dim:)}",
+      "quit": "{time} {event:<--} {nick} {dim:(}{userhost}{dim:)} has quit {dim:(}{reason}{dim:)}",
+      "nick": "{time} {prefix:--} {nick} is now known as {newnick}",
+      "topic": "{time} {prefix:--} {nick} has changed topic for {channel} to “{text}”",
+      "mode": "{time} {prefix:--} Mode {channel} [{modes}] by {nick}",
+      "kick": "{time} {event:<--} {nick} has kicked {target} {dim:(}{reason}{dim:)}",
+      "day": "{dim:--} {date} {dim:--}",
+      "digest": "{time} {prefix:--} {text}"
+    }
+  }
+}

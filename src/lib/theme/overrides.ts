@@ -1,4 +1,5 @@
 import { tokenProblem } from "./parse";
+import { CLASSIC_TOKENS } from "./classic";
 import { REQUIRED_TOKENS } from "./tokens";
 
 /** Mirrors the theme's own key: a preference the backend has no reason to know
@@ -13,7 +14,7 @@ const STORAGE_KEY = "ircx.theme.overrides";
  */
 export type Overrides = Record<string, Record<string, string>>;
 
-const ALLOWED = new Set(REQUIRED_TOKENS);
+const ALLOWED = new Set([...REQUIRED_TOKENS, ...CLASSIC_TOKENS]);
 
 /**
  * The overrides worth painting, from anything at all.

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useLayoutEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import type { Reaction } from "@/types";
 import { Tooltip } from "@/components/common/Tooltip";
@@ -18,6 +18,9 @@ const CHIP = "flex items-center rounded-[var(--radius-sm)] border px-2 py-[3px]"
 
 /** The row's own two, narrow enough together for --timeline-actions-col. */
 const PAIR = "flex items-center rounded-[var(--radius-sm)] border px-1.5 py-[3px]";
+
+/** A reaction: the emoji and who sent it, in a pill as mockup B draws it. */
+const PILL = "flex items-center gap-1.5 rounded-full border px-2.5 py-[3px]";
 
 /** `mb-1`/`mt-1`, as a number, because the room above has to be measured
  * against the same gap the picker is drawn with. */
@@ -61,6 +64,42 @@ export function Reactions({ reactions, ownNick, onToggle }: Props) {
   );
 }
 
+/**
+ * Reactions on a classic line, written after the text the way the rest of the
+ * line is set: `[+1 kip, you]`. The names are the information, so they are
+ * written out rather than counted; the brackets are what a click toggles, as
+ * a chip's border is. Yours are drawn in the accent, the way a chip you are in
+ * is tinted.
+ */
+export function ClassicReactions({ reactions, ownNick, onToggle }: Props) {
+  if (reactions.length === 0) return null;
+  return (
+    <>
+      {reactions.map((reaction) => {
+        const mine = ownNick !== null && reaction.nicks.includes(ownNick);
+        const names = reactorNames(reaction.nicks, ownNick);
+        return (
+          <Fragment key={reaction.emoji}>
+            {" "}
+            <button
+              type="button"
+              data-ui="classic-reaction"
+              aria-disabled={onToggle === null || undefined}
+              aria-pressed={onToggle === null ? undefined : mine}
+              aria-label={`${reaction.emoji} — ${names}`}
+              onClick={onToggle === null ? undefined : () => onToggle(reaction.emoji, !mine)}
+              className={clsx(onToggle !== null && "cursor-pointer hover:underline")}
+              style={{ color: mine ? "var(--accent)" : "var(--classic-dim)" }}
+            >
+              [{reaction.emoji} {names}]
+            </button>
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
 function Chip({
   reaction,
   ownNick,
@@ -84,8 +123,7 @@ function Chip({
         aria-label={`${reaction.emoji} — ${names}`}
         onClick={onToggle === null ? undefined : () => onToggle(reaction.emoji, !mine)}
         className={clsx(
-          CHIP,
-          "gap-1.5",
+          PILL,
           mine ? "border-[var(--accent)] bg-[var(--accent-muted)]" : QUIET,
           onToggle !== null && !mine && "hover:bg-[var(--surface-hover)]",
         )}
@@ -93,11 +131,11 @@ function Chip({
         <span aria-hidden="true" className="text-[14px] leading-none">
           {reaction.emoji}
         </span>
-        <span
-          className="font-[family-name:var(--font-mono)] text-[11px] leading-none tabular-nums"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          {reaction.nicks.length}
+        {/* The names, not a count: READABILITY.md, Reactions and replies. A
+            long list is cut to its first few and how many more, which the
+            tooltip writes out. */}
+        <span className="text-[12px] leading-none" style={{ color: "var(--text-secondary)" }}>
+          · {chipNames(reaction.nicks, ownNick)}
         </span>
       </button>
     </Tooltip>
@@ -298,6 +336,18 @@ function BookmarkButton({
       <Icon name="pin" size={14} />
     </button>
   );
+}
+
+/** As many names as a chip has room for, and how many more. */
+const CHIP_NAMES = 3;
+
+function chipNames(nicks: readonly string[], ownNick: string | null): string {
+  const shown = nicks
+    .slice(0, CHIP_NAMES)
+    .map((nick) => (nick === ownNick ? "you" : nick))
+    .join(", ");
+  const rest = nicks.length - CHIP_NAMES;
+  return rest > 0 ? `${shown} +${rest}` : shown;
 }
 
 /** Arrival order, which is the order the protocol delivered them in. Your own

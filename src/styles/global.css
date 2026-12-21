@@ -1,6 +1,6 @@
 @import "tailwindcss";
 @import "./tokens.css";
-@import "./themes/ircx-dark/theme.css";
+@import "./themes/ircx-reading/theme.css";
 
 html,
 body,
@@ -73,4 +73,17 @@ body {
 
 [data-ui="composer"] .composer-field:focus-within {
   box-shadow: 0 0 12px 2px var(--accent-muted);
+}
+
+/* A status-bar item in a classic theme that asks for brackets. Drawn here as
+ * pseudo-elements so an item with nothing to say leaves its wrapper :empty
+ * and the pair goes with it. StatusBar.tsx. */
+[data-ui="status-item"]::before {
+  content: "[";
+}
+[data-ui="status-item"]::after {
+  content: "]";
+}
+[data-ui="status-item"]:empty {
+  display: none;
 }

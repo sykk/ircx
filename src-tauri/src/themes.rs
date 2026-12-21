@@ -114,6 +114,53 @@ pub fn install(directory: &Path, source: &Path) -> Result<String, String> {
     Ok(id)
 }
 
+/// Writes a theme made in the window as a folder of its own.
+///
+/// The id arrives from the webview and becomes a path, so it is held to plain
+/// letters, digits and dashes. A folder that exists is refused rather than
+/// written over: it is a theme somebody has.
+///
+/// Written under a dotted name and renamed, because the watcher polls this
+/// directory and a theme caught half-written would be reported as broken.
+pub fn save(directory: &Path, theme: &ThemeSource) -> Result<String, String> {
+    let id = theme.id.as_str();
+    let plain = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+    if !plain {
+        return Err(format!(
+            "ircx cannot use {id:?} as a folder name. Use lowercase letters, digits and dashes."
+        ));
+    }
+
+    let target = directory.join(id);
+    if target.exists() {
+        return Err(format!(
+            "There is already a theme in a folder called {id}. Give this one another name."
+        ));
+    }
+
+    let staged = directory.join(format!(".{id}.saving"));
+    let written = write_files(&staged, theme).and_then(|()| std::fs::rename(&staged, &target));
+    if let Err(error) = written {
+        let _ = std::fs::remove_dir_all(&staged);
+        return Err(format!("ircx could not save {}: {error}", target.display()));
+    }
+    Ok(id.to_owned())
+}
+
+fn write_files(folder: &Path, theme: &ThemeSource) -> std::io::Result<()> {
+    std::fs::create_dir_all(folder)?;
+    std::fs::write(folder.join("theme.json"), &theme.manifest)?;
+    std::fs::write(folder.join("theme.css"), &theme.stylesheet)?;
+    if !theme.ui_stylesheet.trim().is_empty() {
+        std::fs::write(folder.join("ui.css"), &theme.ui_stylesheet)?;
+    }
+    Ok(())
+}
+
 /// Whether two paths name the same directory, compared after resolution so a
 /// symlink or a `..` in the picked path is still recognised.
 fn same_place(a: &Path, b: &Path) -> bool {
@@ -179,6 +226,60 @@ fn fingerprint(directory: &Path) -> Vec<(String, u64, Option<std::time::SystemTi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn made(id: &str, ui: &str) -> ThemeSource {
+        ThemeSource {
+            id: id.to_owned(),
+            manifest: "{}".to_owned(),
+            stylesheet: ":root {}".to_owned(),
+            ui_stylesheet: ui.to_owned(),
+        }
+    }
+
+    #[test]
+    fn saves_a_theme_that_reads_back_the_same() {
+        let themes = tempfile::tempdir().unwrap();
+
+        save(themes.path(), &made("my-reading-room", "a {}")).unwrap();
+
+        let held = read(themes.path()).unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!(held[0].id, "my-reading-room");
+        assert_eq!(held[0].manifest, "{}");
+        assert_eq!(held[0].stylesheet, ":root {}");
+        assert_eq!(held[0].ui_stylesheet, "a {}");
+        assert_eq!(std::fs::read_dir(themes.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn leaves_out_a_ui_stylesheet_with_nothing_in_it() {
+        let themes = tempfile::tempdir().unwrap();
+        save(themes.path(), &made("plain", "\n")).unwrap();
+        assert!(!themes.path().join("plain/ui.css").exists());
+    }
+
+    #[test]
+    fn refuses_to_save_over_a_theme() {
+        let themes = tempfile::tempdir().unwrap();
+        source(themes.path(), &["theme.json", "theme.css"]);
+
+        assert!(save(themes.path(), &made("harbour", "")).is_err());
+        assert_eq!(
+            std::fs::read_to_string(themes.path().join("harbour/theme.css")).unwrap(),
+            "theme.css contents"
+        );
+    }
+
+    #[test]
+    fn refuses_an_id_that_is_not_a_plain_folder_name() {
+        let themes = tempfile::tempdir().unwrap();
+        for id in [
+            "", "..", "../out", "/tmp/out", "a/b", "a\\b", ".hidden", "Upper",
+        ] {
+            assert!(save(themes.path(), &made(id, "")).is_err(), "{id:?}");
+        }
+        assert_eq!(std::fs::read_dir(themes.path()).unwrap().count(), 0);
+    }
 
     /// A theme folder with whichever files the test wants in it.
     fn source(at: &Path, files: &[&str]) -> PathBuf {

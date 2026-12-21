@@ -1,0 +1,43 @@
+/* Reading room: a run's head, the header and links as mockup B sets them.
+ *
+ * Nothing here names a colour or moves anything. The topic stays the topic
+ * banner, set under the channel name as its subtitle rather than in a box of
+ * its own; a link stays the link button, written as a link rather than as a
+ * chip. Both rebind tokens their contents are already drawn in. */
+
+/* A run's head as mockup B sets it: the name in the prose face at the size of
+ * the text it heads, and the time small and mono beside it. Every other theme
+ * keeps the name in the mono face, set as an identifier. */
+[data-theme="ircx-reading"] [data-ui="message-nick"] {
+  font-family: var(--font-ui);
+  font-size: 14px;
+}
+[data-theme="ircx-reading"] [data-ui="message-head"] {
+  column-gap: 10px;
+}
+[data-theme="ircx-reading"] [data-ui="message-head"] time {
+  font-size: 11px;
+}
+
+[data-theme="ircx-reading"] [data-ui="topic-banner"] {
+  background: transparent;
+  min-height: 0;
+  padding-top: 0;
+  padding-bottom: 10px;
+  font-size: 12.5px;
+  --text-secondary: var(--text-muted);
+}
+
+/* The host and the path in one colour, underlined, as a link in prose is. */
+[data-theme="ircx-reading"] [data-link-url] {
+  /* The chip is drawn in these two; inside a link they are nothing. */
+  --surface-raised: transparent;
+  --border-default: transparent;
+  padding: 0;
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
+  text-decoration-thickness: from-font;
+  font-family: inherit;
+  font-size: inherit;
+  --text-muted: var(--accent);
+}

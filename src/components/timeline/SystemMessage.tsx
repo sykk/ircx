@@ -133,6 +133,7 @@ export function SystemMessage({
   return (
     <Block spine={false} railClock={<Clock at={messages[0]!.timestamp} column faint />}>
       <div
+        data-part="system"
         className="flex items-start gap-2 text-[12px]"
         style={digest ? { paddingBlock: "var(--timeline-digest-gap)" } : undefined}
       >

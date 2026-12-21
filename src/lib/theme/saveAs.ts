@@ -7,6 +7,7 @@ import {
   type Presentation,
   type PresentationChoices,
 } from "./presentation";
+import { TOKEN_CATALOGUE } from "./tokens";
 import { resolveTypography, type ThemeFaces, type TypographyChoices } from "./typography";
 import type { Theme } from "./types";
 
@@ -40,7 +41,7 @@ const ACCENT_TOKENS = ["--accent", "--accent-hover", "--accent-muted"];
 /** What the reader changed, in words, one entry per thing they would call a
  * change. A choice that matches the theme is left out, because nothing on the
  * screen differs for it; an accent is one change though it writes three
- * tokens. */
+ * tokens, and so is the nickname palette. */
 export function lookChanges(theme: Theme, look: Look): string[] {
   const changes: string[] = [];
 
@@ -48,8 +49,11 @@ export function lookChanges(theme: Theme, look: Look): string[] {
     (token) => look.edits[token] !== theme.tokens[token],
   );
   if (edited.some((token) => ACCENT_TOKENS.includes(token))) changes.push("accent");
-  const others = edited.filter((token) => !ACCENT_TOKENS.includes(token)).length;
-  if (others > 0) changes.push(others === 1 ? "one token" : `${others} tokens`);
+  if (edited.some((token) => token.startsWith("--nick-"))) changes.push("nickname palette");
+  for (const token of edited) {
+    if (ACCENT_TOKENS.includes(token) || token.startsWith("--nick-")) continue;
+    changes.push((TOKEN_CATALOGUE[token]?.name ?? token).toLowerCase());
+  }
 
   if (look.density !== DEFAULT_DENSITY) changes.push("density");
 

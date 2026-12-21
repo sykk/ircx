@@ -81,20 +81,22 @@ export function LookBar({ theme }: { theme: Theme }) {
       ) : changes.length === 0 ? (
         <Note>{themeName}, as its author set it. Change anything and you can save it as your own theme.</Note>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-[12rem] flex-1 text-[12px] text-[var(--text-secondary)]">
+        <div className="flex flex-col gap-2.5">
+          <p className="text-[12px] text-[var(--text-secondary)]">
             <span className="text-[var(--text-primary)]">
               {changes.length === 1 ? "1 change" : `${changes.length} changes`} from {themeName}:
             </span>{" "}
             {named}
             {rest > 0 && ` and ${rest} more`}
           </p>
-          <SecondaryButton label={`Revert to ${themeName}`} onClick={revertLook}>
-            Revert
-          </SecondaryButton>
-          <PrimaryButton type="button" onClick={() => setName(`My ${themeName}`)}>
-            Save as new theme…
-          </PrimaryButton>
+          <div className="flex gap-2">
+            <PrimaryButton type="button" onClick={() => setName(`My ${themeName}`)}>
+              Save as new theme…
+            </PrimaryButton>
+            <SecondaryButton label={`Revert to ${themeName}`} onClick={revertLook}>
+              Revert
+            </SecondaryButton>
+          </div>
         </div>
       )}
     </section>

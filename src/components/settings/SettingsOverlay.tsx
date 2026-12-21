@@ -71,13 +71,13 @@ function Dialog({ section }: { section: SectionId }) {
         onMouseDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
           /* Not from inside a field. Escape there is how a value being typed
-           * is abandoned — the token editor behind Custom… is full of them —
+           * is abandoned — the token editor behind All colours… is full of them —
            * and taking the dialog with it would be a trap. */
           if (event.key !== "Escape" || isTextEntry(event.target)) return;
           event.stopPropagation();
           close();
         }}
-        /* Wide enough that the Appearance rail sits beside its preview on the
+        /* Wide enough that the Appearance controls sit beside its preview on the
            window this app opens at, rather than stacking under it: the panel
            is the container that breakpoint is measured against, and 1024 less
            the section list leaves it the 768 it asks for.

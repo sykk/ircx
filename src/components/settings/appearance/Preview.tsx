@@ -72,8 +72,16 @@ export function Preview() {
 
   return (
     <div
-      className="overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-base)]"
-      style={{ "--timeline-reading-measure": readingMeasure(measure) } as CSSProperties}
+      className="@container overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-base)]"
+      /* No room kept for hover controls the sample does not have. In a column
+         this narrow it is a third of the text. */
+      style={
+        {
+          "--timeline-reading-measure": readingMeasure(measure),
+          "--timeline-actions-col": "0px",
+          "--timeline-actions-gap": "0px",
+        } as CSSProperties
+      }
     >
       <p className="sr-only">
         A sample conversation, drawn with the appearance settings on this page.
@@ -95,11 +103,10 @@ export function Preview() {
 
         <div className="flex min-h-0">
           <div className="min-w-0 flex-1">
-            {/* Tall enough for the whole script at the middle density, which
-                is what makes the sample worth its room: the declared group is
-                the last thing in it and the one nothing else demonstrates. It
-                scrolls at Read, which is the density saying what it means. */}
-            <div className="h-[470px] overflow-y-auto px-3 py-2">
+            {/* As tall as leaves the bar beneath it on screen in the window this
+                app opens at. The bar is where a change is counted and kept, and
+                below the fold it would be found by accident. */}
+            <div className="h-[420px] overflow-y-auto px-3 py-2">
               {rows.map((row) => (
                 <div key={row.id}>{renderRow(row, context)}</div>
               ))}
@@ -115,7 +122,9 @@ export function Preview() {
             </div>
           </div>
 
-          <div className="w-[136px] shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] px-3 py-2">
+          {/* Dropped where it would leave the conversation too narrow to judge:
+              the sample is of how messages read. */}
+          <div className="hidden w-[136px] shrink-0 overflow-y-auto border-l border-[var(--border-subtle)] px-3 py-2 @xl:block">
             <p className="pb-1.5 text-[11px] text-[var(--text-muted)]">
               Members {PREVIEW_MEMBERS.length}
             </p>

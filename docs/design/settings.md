@@ -25,7 +25,7 @@ Escape and a click outside both close it, and both decline while a page has a
 request in flight — `SettingsBusy`, which `Done` is already disabled by:
 closing loses the answer. Escape from inside a field is not a close at all, on
 `isTextEntry`, because that is how a value being typed is abandoned and the
-token editor behind Custom… is nothing but fields.
+token editor behind All colours… is nothing but fields.
 
 The sample channel stays. `previewChannel.ts`, drawn by `buildRows` and
 `renderRow` — the timeline's own — is what the page shows in the middle of the
@@ -35,6 +35,16 @@ under it read the presentation out of the store, so a preview cannot show a
 layout the client would not, and it is scripted for what `groups.ts` makes of
 it: a run, an addressed pair, a declared topic and a message in no group, which
 are the four states a spine has.
+
+The Appearance page is three columns: the themes, the sample, and the controls.
+The controls are the few that change a look the most (layout, density, text
+size, accent, nickname colour, timestamps), and everything else is behind
+Fine-tune. *Layout* and *Nickname and spine colour* each set several fields of
+`Presentation` at once, because no one of those fields is a layout by itself; a
+mix none of the choices describes shows nothing chosen and says where it was
+set. A control is offered only where the theme in force answers to it: a classic
+theme writes its lines from its own formats and reads none of the spine, layout,
+bracket or width settings, so it is not shown them.
 
 The sections are `sections.ts`, and Networks is no longer the gap among them.
 It was one for as long as settings was a window of its own: configuring a
@@ -59,6 +69,6 @@ list, and focus goes back to the dialog with it: a field that unmounts leaves
 focus on `body`, outside the React tree the dialog's own handler listens in.
 
 A page that lays out against the window rather than against what holds it will
-clip; the Appearance rail was found doing exactly that, and asks its container
+clip; the Appearance controls were found doing exactly that, and ask their container
 rather than the viewport for the room to sit beside the preview. The dialog is
 sized so that it has it on the window this app opens at.

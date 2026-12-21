@@ -1,12 +1,35 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { describeDay, describeSpan, type Seam } from "./rows";
+
+/* csstype allows only the literal line styles here, and a var() is a string. */
+const RULE_STYLE =
+  "var(--timeline-rule-style)" as CSSProperties["borderTopStyle"];
 
 /**
  * A break across the pane. It carries its own room rather than borrowing the
  * block gap: a rule set as tightly as the messages either side reads as one
  * more row of conversation, which is the one thing it is not.
+ *
+ * The line is drawn in the theme's `--timeline-rule-style`. A `pill` label sits
+ * in a rounded field of its own tint, for the one rule the reader is meant to
+ * act on.
  */
-function Rule({ tint, children }: { tint: string; children: ReactNode }) {
+function Rule({
+  tint,
+  pill = false,
+  children,
+}: {
+  tint: string;
+  pill?: boolean;
+  children: ReactNode;
+}) {
+  const line = (
+    <span
+      aria-hidden
+      className="flex-1 border-t"
+      style={{ borderColor: tint, borderTopStyle: RULE_STYLE }}
+    />
+  );
   return (
     <div
       className="flex items-center gap-3"
@@ -16,19 +39,26 @@ function Rule({ tint, children }: { tint: string; children: ReactNode }) {
       }}
       role="separator"
     >
+      {line}
       <span
-        aria-hidden
-        className="flex-1 border-t border-dotted"
-        style={{ borderColor: tint }}
-      />
-      <span className="text-[11px] font-medium" style={{ color: tint }}>
+        className={
+          pill
+            ? "rounded-full border px-3 py-0.5 text-[12px]"
+            : "text-[11px] font-medium"
+        }
+        style={
+          pill
+            ? {
+                color: tint,
+                borderColor: `color-mix(in srgb, ${tint} 45%, transparent)`,
+                background: `color-mix(in srgb, ${tint} 12%, transparent)`,
+              }
+            : { color: tint }
+        }
+      >
         {children}
       </span>
-      <span
-        aria-hidden
-        className="flex-1 border-t border-dotted"
-        style={{ borderColor: tint }}
-      />
+      {line}
     </div>
   );
 }
@@ -37,6 +67,7 @@ export function DateSeparator({ at }: { at: string }) {
   return <Rule tint="var(--text-faint)">{describeDay(at)}</Rule>;
 }
 
+/** The whole sentence, for a screen reader and the tooltip. */
 function clauses(seam: Seam): string {
   const size = [
     `${seam.messages} message${seam.messages === 1 ? "" : "s"}`,
@@ -45,6 +76,28 @@ function clauses(seam: Seam): string {
   ].join(", ");
   if (seam.mentions === 0) return size;
   return `${size} · ${seam.mentions} of them mention${seam.mentions === 1 ? "s" : ""} you`;
+}
+
+function shortSpan(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  if (minutes < 1) return "<1 min";
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 48) return `${hours} hr`;
+  return `${Math.round(hours / 24)} days`;
+}
+
+/** The same four counts READABILITY.md asks the seam for, in the fewest
+ * words that still say them: `9 new · 4 people · 21 min · 1 mention`. A seam
+ * is read in passing, and the sentence it replaces wrapped on a narrow pane. */
+function shortClauses(seam: Seam): string {
+  const parts = [
+    `${seam.messages} new`,
+    `${seam.people} ${seam.people === 1 ? "person" : "people"}`,
+    shortSpan(seam.spanMs),
+  ];
+  if (seam.mentions > 0) parts.push(`${seam.mentions} mention${seam.mentions === 1 ? "" : "s"}`);
+  return parts.join(" · ");
 }
 
 /**
@@ -73,14 +126,49 @@ export function HistoryDivider({ opens }: { opens: boolean }) {
  * between are not each other's neighbours.
  */
 export function GapDivider() {
-  return <Rule tint="var(--text-faint)">Messages in between are not shown</Rule>;
+  return (
+    <Rule tint="var(--text-faint)">Messages in between are not shown</Rule>
+  );
 }
 
-/** The size of what is about to be read is the part a skim cannot recover. */
-export function UnreadDivider({ seam }: { seam: Seam }) {
+/** The size of what is about to be read is the part a skim cannot recover.
+ *
+ * A classic theme chooses how the marker is drawn — a plain rule, dashes round
+ * the words, or the words alone — and never what it says. */
+export function UnreadDivider({
+  seam,
+  marker = "pill",
+}: {
+  seam: Seam;
+  marker?: "pill" | "rule" | "dashes" | "label";
+}) {
+  const words =
+    seam.messages === 0 ? (
+      "New messages"
+    ) : (
+      <span title={clauses(seam)}>
+        <span aria-hidden>{shortClauses(seam)}</span>
+        <span className="sr-only">{clauses(seam)}</span>
+      </span>
+    );
+  if (marker === "pill" || marker === "rule") {
+    return (
+      <Rule tint="var(--divider-unread)" pill={marker === "pill"}>
+        {words}
+      </Rule>
+    );
+  }
   return (
-    <Rule tint="var(--divider-unread)">
-      {seam.messages === 0 ? "New messages" : clauses(seam)}
-    </Rule>
+    <div
+      role="separator"
+      className="whitespace-nowrap overflow-hidden text-[12px]"
+      style={{
+        paddingInline: "var(--timeline-rail-pad)",
+        paddingBlock: "var(--timeline-rule-gap)",
+        color: "var(--divider-unread)",
+      }}
+    >
+      {marker === "dashes" ? <>── {words} ──</> : words}
+    </div>
   );
 }

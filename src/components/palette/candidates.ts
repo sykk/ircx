@@ -460,7 +460,7 @@ const STATIC_ACTIONS: readonly { label: string; detail: string; action: Candidat
   },
   {
     label: "Settings",
-    detail: withChord("Themes and presets, the density, the timeline, the faces", "settings.open"),
+    detail: withChord("Themes, the density, the timeline, the faces", "settings.open"),
     action: { type: "settings" },
   },
 ];

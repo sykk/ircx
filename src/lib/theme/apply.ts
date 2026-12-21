@@ -1,6 +1,7 @@
+import { CLASSIC_THEME_ID, FALLBACK_THEME_ID } from "./load";
 import { DEFAULT_DENSITY, densityTokens, type DensityId } from "./density";
 import type { Overrides } from "./overrides";
-import { DEFAULT_TYPOGRAPHY, fontTokens, type Typography } from "./typography";
+import { fontTokens, resolveTypography, type TypographyChoices } from "./typography";
 import type { Theme } from "./types";
 import { applyUiStylesheet } from "./ui-css";
 
@@ -17,10 +18,10 @@ let applied: string[] = [];
 let theme: Theme | null = null;
 let overrides: Overrides = {};
 let density: DensityId = DEFAULT_DENSITY;
-let typography: Typography = DEFAULT_TYPOGRAPHY;
+let typography: TypographyChoices = {};
 
 /** Writes the theme's tokens onto the root element. `null` removes them,
- * which uncovers the built-in dark theme that global.css imports statically —
+ * which uncovers Reading room, the theme global.css imports statically —
  * that stylesheet is the floor, and it is why no failure can leave the window
  * without colours. */
 export function applyTheme(next: Theme | null): void {
@@ -34,11 +35,12 @@ export function applyDensity(next: DensityId): void {
   paint();
 }
 
-/** The faces prose and identifiers are set in. Painted last, so a theme cannot
- * take them back: which font the window uses is the reader's, and a theme is a
- * set of colours. The window scale is not here, being no kind of token —
+/** The reader's face choices. Resolved over the faces of whichever theme is
+ * painted, at the moment it is painted, so a theme previewed from the command
+ * palette shows its own faces, and a face the reader chose still wins over
+ * any theme. The window scale is not painted, being no kind of token —
  * `selectTypography` sends that to the webview itself. */
-export function applyTypography(next: Typography): void {
+export function applyTypography(next: TypographyChoices): void {
   typography = next;
   paint();
 }
@@ -58,7 +60,7 @@ function paint(): void {
    * than keeping one flat set is what stops three separate things going
    * wrong: the palette's live preview shows a theme wearing its own edits
    * instead of the previous theme's; `applyTheme(null)` merges nothing, so a
-   * window whose theme failed to load opens on the plain dark theme rather
+   * window whose theme failed to load opens on plain Reading room rather
    * than with a custom accent painted over it; and an edit made while two
    * themes are in play belongs to exactly one of them. */
   const edits = theme ? overrides[theme.id] : undefined;
@@ -66,7 +68,7 @@ function paint(): void {
     ...(theme?.tokens ?? {}),
     ...edits,
     ...densityTokens(density),
-    ...fontTokens(typography),
+    ...fontTokens(resolveTypography(typography, theme?.manifest.faces)),
   };
 
   for (const name of applied) root.style.removeProperty(name);
@@ -76,13 +78,38 @@ function paint(): void {
   }
 
   root.style.colorScheme = theme?.manifest.appearance ?? "dark";
-  root.dataset.theme = theme?.id ?? "ircx-dark";
+  root.dataset.theme = theme?.id ?? FALLBACK_THEME_ID;
   applyUiStylesheet(theme?.uiStylesheet ?? "");
+}
+
+/* Built-in themes that no longer ship, and the one that took each one's
+ * place. Mapped where the id is read rather than left to fall back, because a
+ * fallback paints the right theme while the store still holds the old id: the
+ * picker then shows nothing chosen. Terminal was the one irssi-shaped look
+ * among them; the rest were variations on the prose timeline. */
+const RETIRED_THEME_IDS: Readonly<Record<string, string>> = {
+  "ircx-dark": FALLBACK_THEME_ID,
+  "ircx-light": FALLBACK_THEME_ID,
+  "ircx-glass": FALLBACK_THEME_ID,
+  "ircx-frost": FALLBACK_THEME_ID,
+  "ircx-violet": FALLBACK_THEME_ID,
+  "ircx-paper": FALLBACK_THEME_ID,
+  "ircx-terminal": CLASSIC_THEME_ID,
+};
+
+/** The id a theme goes by now: the one a retired built-in was replaced by, or
+ * the id itself. Applied wherever an id comes from before this version, which
+ * is localStorage and an exported profile. */
+export function currentThemeId(id: string): string {
+  return RETIRED_THEME_IDS[id] ?? id;
 }
 
 export function storedThemeId(): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    const stored = localStorage.getItem(STORAGE_KEY);
+    const current = stored === null ? null : currentThemeId(stored);
+    if (current !== stored && current !== null) localStorage.setItem(STORAGE_KEY, current);
+    return current;
   } catch {
     return null;
   }

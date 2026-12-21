@@ -22,7 +22,6 @@ area you are changing before changing it:
 - `timeline.md`: grouping and the spine, presentation settings, mIRC colours
   and markdown, faces, presets, panes
 - `settings.md`: the settings dialog, its sections and its Escape rules
-- `themes.md`: one theme system with modern and classic kinds (proposed)
 - `ignore-and-redaction.md`: ignore, mute, redaction, and the ergo probe
 - `dcc.md`: DCC transfers, their three layers, and the HexChat probe
 

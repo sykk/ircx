@@ -1,4 +1,7 @@
-import type { Appearance, ThemeManifest } from "./types";
+import { parseClassic, type ClassicTheme } from "./classic";
+import { parseThemeTimeline } from "./presentation";
+import { parseThemeFaces } from "./typography";
+import type { Appearance, ThemeKind, ThemeManifest } from "./types";
 
 const COMMENT = /\/\*[\s\S]*?\*\//g;
 const DECLARATION = /--([a-zA-Z0-9_-]+)\s*:\s*([^;{}]+)[;}]/g;
@@ -12,7 +15,7 @@ const FETCHES = /(?:^|[^a-z-])(url|image-set|-webkit-image-set|element)\s*\(/i;
  * value is not a `<declaration-value>` is refused there without a word: no
  * throw, no return value, the token simply never lands. An unset token is the
  * failure src/lib/theme/overrides.ts argues against for "" — it uncovers the
- * dark theme global.css imports statically, so ircx-light paints a dark
+ * theme global.css imports statically, so a light theme paints a dark
  * surface — and reaching it is as ordinary as pasting `#0969da;` straight out
  * of a stylesheet.
  *
@@ -131,6 +134,34 @@ export function parseManifest(json: string): {
     );
   }
 
+  let kind: ThemeKind = "modern";
+  if (fields.kind !== undefined) {
+    if (fields.kind === "modern" || fields.kind === "classic") {
+      kind = fields.kind;
+    } else {
+      problems.push(
+        `theme.json has "kind": ${JSON.stringify(fields.kind)}. It must be "modern" or "classic", or left out for "modern".`,
+      );
+    }
+  }
+
+  const timeline = parseThemeTimeline(fields.timeline);
+  problems.push(...timeline.problems);
+
+  const faces = parseThemeFaces(fields.faces);
+  problems.push(...faces.problems);
+
+  let classic: ClassicTheme | null = null;
+  if (kind === "classic") {
+    const parsed = parseClassic(fields.classic);
+    problems.push(...parsed.problems);
+    classic = parsed.classic;
+  } else if (fields.classic !== undefined) {
+    problems.push(
+      'theme.json has "classic" but not "kind": "classic". The line formats are only read by a classic theme.',
+    );
+  }
+
   if (problems.length > 0) return { manifest: null, problems };
 
   return {
@@ -139,6 +170,10 @@ export function parseManifest(json: string): {
       author: author!,
       version: version!,
       appearance: appearance as Appearance,
+      kind,
+      timeline: timeline.timeline,
+      faces: faces.faces,
+      classic,
     },
     problems: [],
   };

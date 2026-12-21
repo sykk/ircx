@@ -1,0 +1,39 @@
+/* Solarized: WeeChat's light title and status bars over the dark buffer, and
+ * the member list set as its nicklist. No colour is named: the bars rebind the
+ * tokens their contents are drawn in. */
+
+[data-theme="solarized"] [data-ui="topic-banner"],
+[data-theme="solarized"] [data-ui="statusbar"] {
+  --surface-raised: var(--classic-bar);
+  --surface-sidebar: var(--classic-bar);
+  --surface-hover: color-mix(in srgb, var(--classic-bar-text) 14%, var(--classic-bar));
+  --border-subtle: var(--classic-bar);
+  --text-primary: var(--classic-bar-text);
+  --text-secondary: var(--classic-bar-text);
+  --text-muted: var(--classic-bar-text);
+  --text-faint: color-mix(in srgb, var(--classic-bar-text) 75%, var(--classic-bar));
+  --accent: var(--classic-bar-text);
+  --success: color-mix(in srgb, var(--success) 45%, var(--classic-bar-text));
+  --warning: color-mix(in srgb, var(--warning) 45%, var(--classic-bar-text));
+  --danger: color-mix(in srgb, var(--danger) 45%, var(--classic-bar-text));
+}
+
+[data-theme="solarized"] [data-ui="member-group-header"] h3 {
+  text-transform: lowercase;
+  letter-spacing: 0;
+}
+[data-theme="solarized"] [data-ui="member-count-separator"] {
+  display: none;
+}
+[data-theme="solarized"] [data-ui="member-count"]::before {
+  content: " [";
+}
+[data-theme="solarized"] [data-ui="member-count"]::after {
+  content: "]";
+}
+[data-theme="solarized"] [data-ui="member-sigil"][data-sigil="@"] {
+  color: var(--member-op);
+}
+[data-theme="solarized"] [data-ui="member-sigil"][data-sigil="+"] {
+  color: var(--member-voice);
+}

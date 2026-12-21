@@ -1,0 +1,87 @@
+/* Solarized: a classic theme after WeeChat on Solarized dark.
+ *
+ * Everything Classic IRC is not, beyond colour: nicknames right-aligned in a
+ * column of their own behind a bar, arrows for comings and goings, a dashed
+ * unread marker, a `#chan›` prompt, square corners, and light bars top and
+ * bottom over the dark buffer. Solarized's accents are lightened along their
+ * own hues until they read on base03; the nick palette is solved against
+ * these surfaces at 4.75:1. */
+
+:root {
+  --surface-base: #002b36;
+  --surface-sidebar: #00232c;
+  --surface-raised: #073642;
+  --surface-overlay: #0a3d4a;
+  --surface-hover: #04313c;
+  --surface-active: #0b4150;
+  --border-subtle: #06343f;
+  --border-default: #0b3d49;
+  --border-strong: #2a5a66;
+  --text-primary: #eee8d5;
+  --text-secondary: #c5ccc8;
+  --text-muted: #a3b0b0;
+  --text-faint: #839496;
+  --text-inverse: #002b36;
+  --accent: #62b2ef;
+  --accent-hover: #8cc6f3;
+  --accent-muted: #268bd240;
+  --success: #a8bd2e;
+  --warning: #d6a828;
+  --danger: #f68a84;
+  --state-connected: #a8bd2e;
+  --state-connecting: #d6a828;
+  --state-disconnected: #839496;
+  --state-error: #f68a84;
+  --badge-bg: #073642;
+  --badge-text: #c5ccc8;
+  --badge-highlight-bg: #62b2ef;
+  --badge-highlight-text: #002b36;
+  --divider-unread: #e3672e;
+  --mention-bg: #268bd224;
+  --nick-1: #3db9c7;
+  --nick-2: #73b1d6;
+  --nick-3: #8eaade;
+  --nick-4: #a0a5e3;
+  --nick-5: #aea1e4;
+  --nick-6: #bd9be2;
+  --nick-7: #ce95e0;
+  --nick-8: #de8edc;
+  --nick-9: #df90c7;
+  --nick-10: #e093b3;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --disabled-opacity: 0.55;
+  --pending-opacity: 0.6;
+  --timeline-row-pad-y: 0px;
+  --timeline-block-gap: 1px;
+  --timeline-body-leading: 1.45;
+  --timeline-rail-pad: 12px;
+  --timeline-spine-width: 3px;
+  --timeline-spine-gap: 18px;
+  --timeline-rule-gap: 6px;
+  --timeline-measure: 1600px;
+  --timeline-actions-col: 60px;
+  --timeline-actions-gap: 16px;
+  --timeline-quote-width: 1px;
+  --timeline-group-gap: 0px;
+  --timeline-digest-gap: 0px;
+  --timeline-rule-style: dashed;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 0px;
+  --scrollbar-size: 8px;
+  --scrollbar-thumb-inset: 0px;
+  --scrim: rgb(0 16 20 / 0.7);
+  --shadow-overlay: 0 8px 24px -8px rgb(0 0 0 / 0.6);
+  --font-smoothing: antialiased;
+  --classic-prefix: #3cc0b5;
+  --classic-event: #a2a6ee;
+  --classic-dim: #97a7a8;
+  --classic-bracket: #7a8c8e;
+  --classic-host: #4cc0d0;
+  --classic-channel: #eee8d5;
+  --member-op: #a8bd2e;
+  --member-voice: #d6a828;
+  --classic-bar: #eee8d5;
+  --classic-bar-text: #073642;
+}

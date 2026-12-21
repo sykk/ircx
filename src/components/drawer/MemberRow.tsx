@@ -42,6 +42,8 @@ export function MemberRow({ member, onSelect, onMenu }: MemberRowProps) {
     >
       <span
         aria-hidden
+        data-ui="member-sigil"
+        data-sigil={sigil ?? ""}
         className="w-3 shrink-0 font-mono text-[var(--text-muted)]"
       >
         {sigil ?? ""}

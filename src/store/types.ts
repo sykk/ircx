@@ -1,8 +1,11 @@
 import type {
   BrokenTheme,
   DensityId,
+  ClassicEditsByTheme,
   Overrides,
   Presentation,
+  PresentationChoices,
+  TypographyChoices,
   Theme,
   Typography,
 } from "@/lib/theme";
@@ -350,7 +353,7 @@ export interface AppState {
   /** Directories that did not load, and why. Listed rather than dropped so the
    * picker can say what is wrong instead of the theme not appearing. */
   brokenThemes: BrokenTheme[];
-  /** The theme in force. Falls back to the built-in dark theme when it names
+  /** The theme in force. Falls back to Reading room, the built-in default, when it names
    * one that is not installed. */
   themeId: string;
   /** The timeline's vertical rhythm. Separate from the theme so changing how
@@ -361,11 +364,21 @@ export interface AppState {
    * what colour it draws it in. Apart from the theme for the density's reason,
    * and not tokens, so the components read it from here. */
   presentation: Presentation;
+  /** The fields of `presentation` the reader set, and only those. What the
+   * reader has not set can come from somewhere else — docs/design/themes.md —
+   * so this is what is stored, and `presentation` is what it resolves to. */
+  presentationChoices: PresentationChoices;
   /** The two faces and the window scale. The faces are painted as tokens after
    * the theme, so a theme cannot take back a font the reader chose. */
   typography: Typography;
+  /** The fields of `typography` the reader set, and only those; the theme in
+   * force supplies faces beneath them. */
+  typographyChoices: TypographyChoices;
   /** What the person changed about each theme, keyed by theme id. Held for
    * every theme rather than only the one in force, so switching away and back
    * returns to the palette they left. */
   overrides: Overrides;
+  /** What the person changed about how each classic theme writes its lines,
+   * keyed by theme id for the same reason. */
+  classicEdits: ClassicEditsByTheme;
 }

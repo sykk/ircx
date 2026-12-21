@@ -115,6 +115,9 @@ Links on a classic line are written out whole, in `--accent`, with
 fetched only when the reader clicks `[preview]`, appears under the text, and
 `[hide]` folds it away again. The `[preview]` is
 `[data-ui="link-preview-offer"]` for a `ui.css` that wants it drawn otherwise.
+Reactions are written after the text the same way, `[+1 kip, you]`, one bracket
+per reaction, in `--classic-dim` or in `--accent` where you are one of them. A
+click toggles yours. They are `[data-ui="classic-reaction"]`.
 
 A format carries no colours. Each field and role is drawn in a token, which a
 classic theme's `theme.css` must define on top of everything a modern theme

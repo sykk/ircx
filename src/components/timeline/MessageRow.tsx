@@ -9,7 +9,7 @@ import { ClassicLinks, ClassicPreviews } from "./ClassicLinks";
 import { Clock } from "./Clock";
 import { bodyText } from "./groups";
 import { IrcText, Markdown } from "./Markdown";
-import { Reactions, RowControls } from "./Reactions";
+import { ClassicReactions, Reactions, RowControls } from "./Reactions";
 import { ReplyQuote } from "./ReplyQuote";
 import { writesOwnNick, type FailureRun } from "./rows";
 import { targetKey } from "@/store/keys";
@@ -45,7 +45,7 @@ interface MessageRowProps {
   /** A classic theme's line, given the body to put where its format says
    * `{text}`. Replaces the sender prefix and the nick an action or notice
    * writes for itself: the format states both. */
-  classicLine?: (body: ReactNode, below: ReactNode) => ReactNode;
+  classicLine?: (body: ReactNode, below: ReactNode, after: ReactNode) => ReactNode;
 }
 
 export function MessageRow({
@@ -147,6 +147,11 @@ export function MessageRow({
                 {classicLine(
                   <Body message={message} highlight={loud ? highlight : null} nickColors={nickColors} bare />,
                   message.attachments.length > 0 ? <ClassicPreviews /> : undefined,
+                  <ClassicReactions
+                    reactions={message.reactions ?? []}
+                    ownNick={ownNick}
+                    onToggle={msgid === null ? null : (emoji, active) => onReact(msgid, emoji, active)}
+                  />,
                 )}
               </ClassicLinks>
             ) : (
@@ -164,15 +169,18 @@ export function MessageRow({
               <AttachmentLine key={attachment.url} attachment={attachment} />
             ))}
 
-          <Reactions
-            reactions={message.reactions ?? []}
-            ownNick={ownNick}
-            onToggle={
-              msgid === null
-                ? null
-                : (emoji, active) => onReact(msgid, emoji, active)
-            }
-          />
+          {/* A classic line writes its reactions at the end of its text. */}
+          {!classicLine && (
+            <Reactions
+              reactions={message.reactions ?? []}
+              ownNick={ownNick}
+              onToggle={
+                msgid === null
+                  ? null
+                  : (emoji, active) => onReact(msgid, emoji, active)
+              }
+            />
+          )}
 
           {(message.annotations ?? []).map((note) => (
             <AnnotationLine key={note.plugin} note={note} />

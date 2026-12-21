@@ -6,6 +6,29 @@ Each theme is a directory with:
 - `theme.css` — CSS custom properties on `:root` (colours, spacing, radii)
 - `ui.css` *(optional)* — animations, transitions, and layout tweaks
 
+## theme.json
+
+```json
+{
+  "name": "Cyberpunk",
+  "author": "you",
+  "version": "1.0.0",
+  "appearance": "dark",
+  "kind": "modern",
+  "timeline": { "spine": false, "clock": "24h-seconds", "clockSide": "left", "nickBrackets": true }
+}
+```
+
+`kind` is optional and `"modern"` when left out. `"classic"` is accepted, but is
+drawn as `"modern"` until the classic timeline exists (`docs/design/themes.md`).
+
+`timeline` is optional. It sets defaults for the timeline settings on the
+**Appearance** page, and any setting the reader has changed there still wins.
+It may set `spine`, `clock`, `clockSide`, `nickBrackets`, `nickAtRail`,
+`nickEveryLine`, `align`, `compactSingletons`, `measure` and `clockEmphasis`.
+`messageSize`, `nickColors` and `ircFormatting` are the reader's alone, and a
+theme that sets them is refused with a message saying so.
+
 Install by copying a folder into ircx's themes directory:
 
 ```

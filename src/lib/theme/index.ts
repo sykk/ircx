@@ -31,7 +31,9 @@ export {
   TIMELINE_ALIGNS,
   TIMELINE_MEASURES,
   DEFAULT_PRESENTATION,
+  READER_ONLY_FIELDS,
   choicesFromWhole,
+  parseThemeTimeline,
   readingMeasure,
   resolvePresentation,
   sanitiseChoices,
@@ -46,6 +48,7 @@ export type {
   MessageSize,
   Presentation,
   PresentationChoices,
+  ThemeTimeline,
   TimelineAlign,
   TimelineMeasure,
 } from "./presentation";
@@ -77,4 +80,4 @@ export {
   storedTypography,
 } from "./typography";
 export type { Face, Typography } from "./typography";
-export type { Appearance, Theme, ThemeLoad, ThemeManifest } from "./types";
+export type { Appearance, Theme, ThemeKind, ThemeLoad, ThemeManifest } from "./types";

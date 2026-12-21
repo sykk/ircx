@@ -20,3 +20,13 @@ __pycache__/
 
 # An example plugin's built component: built from its source, never committed.
 examples/plugins/*/plugin.wasm
+
+# ircx's working notes live in sykk/ircx-tests, which is private, and its
+# scripts/link.sh links each one here. Never committed to this public repo.
+/AGENTS.md
+/CLAUDE.md
+/ircclient.md
+/readability
+/.agents/skills/run-ircx
+/.claude/skills/run-ircx
+/scripts/run-ircx/SKILL.md

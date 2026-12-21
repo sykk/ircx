@@ -134,8 +134,7 @@ Inline `#[cfg(test)]` modules stay here. Integration and UI tests live apart, in
 `scripts/checkout-tests.sh` clones it beside this checkout. ircx does not need it
 to build, check or release.
 
-Architecture notes and contribution rules: [AGENTS.md](AGENTS.md).
-Product direction and scope: [ircclient.md](ircclient.md).
+Why things are the way they are: [docs/design/](docs/design/).
 
 ## License
 

@@ -1,6 +1,8 @@
 #!/bin/sh
-# Clones sykk/ircx-tests, where ircx's integration and UI tests live, and links
-# it to this checkout:
+# Clones sykk/ircx-tests, where ircx's integration and UI tests and its working
+# notes (AGENTS.md, CLAUDE.md, ircclient.md, readability/, the run-ircx skill)
+# live, and links it to this checkout. The repository is private, so the clone
+# needs GitHub credentials (`gh auth setup-git`):
 #
 #   scripts/checkout-tests.sh [dir]     # default ../ircx-tests
 #

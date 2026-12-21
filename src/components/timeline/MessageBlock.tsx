@@ -387,6 +387,7 @@ export function MessageBlock({
   const nameColor = nickColors ? nickColor(head.sender.nick) : "var(--text-primary)";
   const name = showsHead ? (
     <span
+      data-ui="message-nick"
       className="font-[family-name:var(--font-mono)] text-[13px] font-semibold"
       style={{ color: nameColor }}
     >

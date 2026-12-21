@@ -127,6 +127,11 @@ does: `--classic-prefix`, `--classic-event`, `--classic-dim`,
 `--classic-bar-text` for a theme that colours its bars. Copy them from
 `src/styles/themes/ircx-classic/theme.css`.
 
+Reading room's `ui.css` is the smaller example for a modern theme: it sets the
+topic banner as a subtitle and links as underlined text, in both cases by
+rebinding the tokens the element is drawn in (`[data-ui="topic-banner"]`,
+`[data-link-url]`).
+
 The rest of the window is reached through `ui.css`, as for any theme. Classic
 IRC's shows the way: it rebinds tokens inside `[data-ui="topic-banner"]` and
 `[data-ui="statusbar"]` rather than naming colours, so everything in the bars

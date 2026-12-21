@@ -1,27 +1,27 @@
 import { lazy, Suspense, useState } from "react";
 import { Note, SecondaryButton } from "@/components/onboarding/fields";
 import { chooseFolder, ipc, reasonOr, revealFolder } from "@/lib/ipc";
+import type { BrokenTheme } from "@/lib/theme";
 import { selectTheme } from "@/lib/theme/session";
 import { useAppStore } from "@/store";
-import { AppearanceRail } from "./AppearanceRail";
+import { Controls } from "./Controls";
 import { LookBar } from "./LookBar";
 import { Preview } from "./Preview";
-import { ThemeCards } from "./ThemeCards";
+import { ThemeList } from "./ThemeList";
 
 const TokenEditor = lazy(() =>
   import("./TokenEditor").then(({ TokenEditor }) => ({ default: TokenEditor })),
 );
 
 /**
- * The themes that loaded, everything about how the timeline is set, and the
- * themes that did not load — over a sample of the conversation all of it
- * applies to.
+ * The themes on one side, the controls on the other, and between them a sample
+ * of the conversation both of them change.
  *
  * Nothing here is committed or cancelled. Every control writes through
  * src/lib/theme/session.ts the moment it is used, which paints this window and
  * tells the client's, so Done closes the window rather than accepting
  * anything. That is also why the preview is worth its room: with no Apply
- * step, the sample above the controls is the whole of the feedback.
+ * step, the sample beside the controls is the whole of the feedback.
  */
 export function AppearancePage({ onDone }: { onDone: () => void }) {
   const themes = useAppStore((s) => s.themes);
@@ -36,16 +36,6 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
   const theme = themes.find((held) => held.id === themeId) ?? null;
 
   const [editing, setEditing] = useState<string | null>(null);
-
-  /* Only the theme in force is painted, edits and all: src/lib/theme/apply.ts
-   * merges `overrides[theme.id]` and nothing else, which is what stops one
-   * theme's accent landing on another's surfaces. An editor opened on a theme
-   * that is not in force would therefore commit values nobody could see, so
-   * opening it is also choosing the theme. */
-  function edit(id: string) {
-    if (id !== themeId) selectTheme(id);
-    setEditing(id);
-  }
 
   /* A theme deleted from the directory while its editor is open leaves nothing
    * to edit, and the catalogue is re-read whenever the directory changes. Back
@@ -77,13 +67,21 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
         <SecondaryButton onClick={onDone}>Done</SecondaryButton>
       </header>
 
-      <div className="grid items-start gap-5 @4xl:grid-cols-[minmax(440px,1.65fr)_minmax(260px,1fr)]">
-        <div className="min-w-0 @4xl:sticky @4xl:top-6">
+      {/* Three columns where there is room for them. Short of that the list goes
+          across the top, and short of that again everything stacks. */}
+      <div className="grid items-start gap-4 @3xl:grid-cols-[minmax(0,1fr)_260px] @4xl:grid-cols-[168px_minmax(0,1fr)_260px]">
+        <div className="flex min-w-0 flex-col gap-4 @3xl:col-span-2 @4xl:col-span-1">
+          <ThemeList themes={themes} themeId={themeId} overrides={overrides} />
+          <InstallTheme />
+          {broken.length > 0 && <BrokenThemes broken={broken} />}
+        </div>
+
+        <div className="min-w-0 @3xl:sticky @3xl:top-6">
           <Preview />
           {theme !== null && <LookBar key={theme.id} theme={theme} />}
         </div>
 
-        <AppearanceRail
+        <Controls
           theme={theme}
           themeId={themeId}
           overrides={overrides}
@@ -91,58 +89,37 @@ export function AppearancePage({ onDone }: { onDone: () => void }) {
           sidebarCompact={sidebarCompact}
           presentation={presentation}
           typography={typography}
-          onEditTokens={() => edit(themeId)}
-          themesPanel={
-            <div className="flex flex-col gap-4">
-              <section className="flex flex-col gap-3">
-                <h3 className="text-[10px] font-semibold tracking-[0.09em] text-[var(--text-muted)] uppercase">
-                  Theme
-                </h3>
-                <ThemeCards
-                  themes={themes}
-                  themeId={themeId}
-                  overrides={overrides}
-                  onEdit={edit}
-                />
-              </section>
-
-              <InstallTheme />
-
-              {broken.length > 0 && (
-                <section className="flex flex-col gap-3">
-                  <h3 className="text-[10px] font-semibold tracking-[0.09em] text-[var(--text-muted)] uppercase">
-                    Themes that would not load
-                  </h3>
-                  <ul className="flex flex-col gap-3">
-                    {broken.map((theme) => (
-                      <li key={theme.id} className="flex flex-col gap-1">
-                        <h4 className="font-mono text-[12px] text-[var(--text-primary)]">
-                          {theme.id}
-                        </h4>
-                        {theme.problems.map((problem) => (
-                          <p
-                            key={problem}
-                            className="selectable text-[11px] leading-[1.6] text-[var(--danger)]"
-                          >
-                            {problem}
-                          </p>
-                        ))}
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Themes live in <span className="font-mono">&lt;app data&gt;/themes</span>. A
-                theme is a folder holding a theme.json and a theme.css; copy one in and it
-                appears here without a relaunch.
-              </p>
-            </div>
-          }
+          onEditTokens={() => setEditing(themeId)}
         />
       </div>
     </div>
+  );
+}
+
+/** The themes on disk that would not load, and why. Said here rather than left
+ * out of the list, where a broken theme looks like one that was never there. */
+function BrokenThemes({ broken }: { broken: readonly BrokenTheme[] }) {
+  return (
+    <section className="flex flex-col gap-2 px-2">
+      <h3 className="text-[10px] font-semibold tracking-[0.09em] text-[var(--text-muted)] uppercase">
+        Would not load
+      </h3>
+      <ul className="flex flex-col gap-3">
+        {broken.map((theme) => (
+          <li key={theme.id} className="flex flex-col gap-1">
+            <h4 className="font-mono text-[12px] text-[var(--text-primary)]">{theme.id}</h4>
+            {theme.problems.map((problem) => (
+              <p
+                key={problem}
+                className="selectable text-[11px] leading-[1.6] break-words text-[var(--danger)]"
+              >
+                {problem}
+              </p>
+            ))}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -191,15 +168,19 @@ function InstallTheme() {
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center gap-2">
+    <div className="flex flex-col gap-2 px-2">
+      <div className="flex flex-wrap gap-2">
         <SecondaryButton label="Install a theme from a folder" onClick={() => void install()}>
           {busy ? "Installing" : "Install a theme"}
         </SecondaryButton>
-        <SecondaryButton label="Open the themes folder" onClick={() => void reveal()}>
-          Open themes folder
+        <SecondaryButton label="Open folder of installed themes" onClick={() => void reveal()}>
+          Open folder
         </SecondaryButton>
       </div>
+      <Note>
+        A theme is a folder with a theme.json and a theme.css. One copied into the themes folder
+        appears here without a relaunch.
+      </Note>
       {problem && <Note error>{problem}</Note>}
     </div>
   );

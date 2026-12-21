@@ -75,6 +75,23 @@ resources.
 Neon accent palette with fade-in messages, a pulsing typing indicator, and a
 short palette entrance animation. Copy from `examples/themes/cyberpunk/`.
 
+## inkwell
+
+A modern theme that differs from Reading room in more than colour: sepia ink
+on a dark desk, Georgia for what people say, names in small capitals, a
+12-hour clock, the conversation in a narrow centred column with a hairline
+spine, square corners, dashed rules and wide spacing. Its `theme.json` sets
+`timeline` and `faces`; its `ui.css` sets the names, topic and links. Copy from
+`examples/themes/inkwell/`.
+
+## solarized
+
+A classic theme after WeeChat on Solarized dark: nicknames right-aligned in a
+12-character column behind `│`, `-->` and `<--` for comings and goings, a
+dashed unread marker, a `#chan›` prompt, light bars over the dark buffer and a
+nicklist set as `operators [2]`. Every line format is its own, in
+`theme.json`'s `classic.formats`. Copy from `examples/themes/solarized/`.
+
 ## Classic themes
 
 A theme with `"kind": "classic"` may add a `classic` section. Everything in it is

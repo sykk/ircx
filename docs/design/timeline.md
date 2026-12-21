@@ -6,9 +6,11 @@ Moved unedited from `AGENTS.md`; only the headings are new.
 
 The spine carries grouping, and its hue names the group — taken from whoever
 opened it. `src/components/timeline/groups.ts` assigns each message to at most
-one, on the evidence of what people typed: a `[topic]` somebody declared, or a
-leading `nick:` naming somebody in the channel. An addressed group is between
-the two people whose exchange opened it: a third person answering into it opens
+one, on the evidence of what people typed: a `[topic]` somebody declared, a
+leading `nick:` naming somebody in the channel, or a reply, whose tag names the
+message answered and so is an address without the guess. An addressed group is
+between the two people whose exchange opened it: a third person answering into
+it opens
 their own rather than joining, because admitting them chained one pair's rule
 into the next until a group ran down the screen. A declared topic is a fact its
 author typed and still takes anybody. A group keeps the spine even

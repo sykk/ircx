@@ -921,11 +921,13 @@ function StickyAuthor({ message }: { message: ChatMessage }) {
           </span>
         ) : (
           <div
+            data-ui="message-head"
             className="flex items-baseline gap-2"
             style={{ gridColumn: layout.contentColumn, gridRow: 1 }}
           >
             {clockSide === "left" && <Clock at={message.timestamp} />}
             <span
+              data-ui="message-nick"
               className="font-[family-name:var(--font-mono)] text-[13px] font-semibold"
               style={{ color: nameColor }}
             >

@@ -10,6 +10,7 @@ import classicStylesheet from "@/styles/themes/ircx-classic/theme.css?raw";
 import classicUi from "@/styles/themes/ircx-classic/ui.css?raw";
 import readingManifest from "@/styles/themes/ircx-reading/theme.json?raw";
 import readingStylesheet from "@/styles/themes/ircx-reading/theme.css?raw";
+import readingUi from "@/styles/themes/ircx-reading/ui.css?raw";
 
 /* The list is derived in `./tokens`, beside the groups and kinds the editor
  * arranges it by, and re-exported here because this is where every caller has
@@ -31,7 +32,7 @@ export const CLASSIC_THEME_ID = "ircx-classic";
  * IRC, the irssi- and WeeChat-shaped one. Everything else is a theme somebody
  * installs. */
 export const BUILT_IN_SOURCES: readonly ThemeSource[] = [
-  { id: FALLBACK_THEME_ID, manifest: readingManifest, stylesheet: readingStylesheet, uiStylesheet: "" },
+  { id: FALLBACK_THEME_ID, manifest: readingManifest, stylesheet: readingStylesheet, uiStylesheet: readingUi },
   {
     id: CLASSIC_THEME_ID,
     manifest: classicManifest,

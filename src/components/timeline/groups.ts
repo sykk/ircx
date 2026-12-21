@@ -4,8 +4,8 @@ import type { ChatMessage } from "@/types";
  * Which messages belong together, on the evidence of what people typed.
  *
  * A bracketed topic the sender typed is a fact, IRC's `nick:` convention is
- * near-certain, and everything else would be a guess from timing and
- * participants. Only the first two are built.
+ * near-certain, a reply tag is certain, and everything else would be a guess
+ * from timing and participants. Only the first three are built.
  *
  * **The guess is not, and the reason is worth keeping.** It shipped, and a run
  * against a real channel showed what it does: grouping exists to separate
@@ -164,18 +164,26 @@ export function assignGroups(
   // conversation. Declared groups are absent here and so admit anybody, which
   // is the difference between a topic somebody typed and a pair inferred off
   // one colon.
+  //
+  // A reply is an address too, and a surer one: the tag names the message
+  // being answered rather than a word that might be a nick, so it needs no
+  // roster to believe and answers that message rather than whatever its author
+  // said last. It is held to the same reach and the same pair as a colon.
   const between = new Map<Group, Set<string>>();
   const spokeAt = new Map<string, number>();
+  const position = new Map(speech.map((message, index) => [message.id, index]));
   for (let i = 0; i < speech.length; i++) {
     const message = speech[i]!;
-    const spokenTo = ADDRESSED.exec(message.text)?.[1];
-    const answering = spokenTo === undefined ? undefined : spokeAt.get(fold(spokenTo));
+    const replied = message.replyTo === null ? undefined : position.get(message.replyTo);
+    const spokenTo = replied === undefined ? ADDRESSED.exec(message.text)?.[1] : undefined;
+    const answering =
+      replied ?? (spokenTo === undefined ? undefined : spokeAt.get(fold(spokenTo)));
     spokeAt.set(fold(message.sender.nick), i);
 
-    if (spokenTo === undefined || answering === undefined) continue;
+    if (answering === undefined || answering >= i) continue;
     if (groups.has(message.id)) continue;
     // A colon after a word only means an address if the word is somebody here.
-    if (!present.has(fold(spokenTo))) continue;
+    if (spokenTo !== undefined && !present.has(fold(spokenTo))) continue;
     // How much other talk the rule would have to reach over.
     if (i - answering - 1 > ADDRESS_REACH) continue;
 

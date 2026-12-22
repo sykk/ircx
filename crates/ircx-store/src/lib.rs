@@ -253,6 +253,7 @@ mod tests {
             relay_only: true,
             input: Some("alsa:pipewire".into()),
             output: None,
+            camera: Some("0".into()),
         };
         store.save_call_settings(&settings).unwrap();
 
@@ -261,6 +262,7 @@ mod tests {
         assert!(read.relay_only);
         assert_eq!(read.input.as_deref(), Some("alsa:pipewire"));
         assert_eq!(read.output, None);
+        assert_eq!(read.camera.as_deref(), Some("0"));
         assert_eq!(store.turn_password().unwrap().as_deref(), Some("hunter2"));
         let in_sqlite: i64 = store
             .reading()

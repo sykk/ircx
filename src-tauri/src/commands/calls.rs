@@ -23,6 +23,59 @@ pub async fn list_audio_devices() -> Result<AudioDevices, String> {
         .map_err(|_| "The sound devices could not be listed".to_string())
 }
 
+#[tauri::command]
+pub async fn list_cameras() -> Result<Vec<MediaDevice>, String> {
+    tauri::async_runtime::spawn_blocking(ircx_core::cameras)
+        .await
+        .map_err(|_| "The cameras could not be listed".to_string())
+}
+
+#[tauri::command]
+pub async fn set_call_camera(
+    app: State<'_, App>,
+    network: NetworkId,
+    id: String,
+    on: bool,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::SetCallCamera { id, on })
+        .await
+}
+
+/// A call's pictures, each as one message of raw bytes: a byte that is 1 for
+/// this side's camera and 0 for the other side, the width and the height as
+/// two bytes each, big-endian, then the I420 planes. Watching a call again
+/// ends the earlier stream.
+#[tauri::command]
+pub async fn watch_call_video(
+    id: String,
+    on_picture: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+) -> Result<(), String> {
+    let mut pictures = ircx_core::watch_call_video(&id);
+    tauri::async_runtime::spawn(async move {
+        while let Some(picture) = pictures.recv().await {
+            let frame = picture.frame;
+            let mut bytes = Vec::with_capacity(5 + frame.data.len());
+            bytes.push(u8::from(picture.own));
+            bytes.extend((frame.width as u16).to_be_bytes());
+            bytes.extend((frame.height as u16).to_be_bytes());
+            bytes.extend(frame.data);
+            if on_picture
+                .send(tauri::ipc::InvokeResponseBody::Raw(bytes))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn unwatch_call_video(id: String) -> Result<(), String> {
+    ircx_core::stop_watching_call_video(&id);
+    Ok(())
+}
+
 /// Every network's calls, ringing, running or recently ended.
 #[tauri::command]
 pub async fn list_calls(app: State<'_, App>) -> Result<Vec<Call>, String> {

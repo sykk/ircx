@@ -9,16 +9,16 @@ import {
 import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { ipc, reasonOr } from "@/lib/ipc";
-import type { AudioDevice, AudioDevices, CallSettings } from "@/types";
+import type { AudioDevices, CallSettings, MediaDevice } from "@/types";
 
 /** The select's value for "whatever the system uses". */
 const SYSTEM = "";
 
 /** The choices for one device, with a saved one that is not plugged in kept
  * as a choice, so saving the page does not quietly forget it. */
-function deviceOptions(devices: AudioDevice[], chosen: string | null) {
+function deviceOptions(devices: MediaDevice[], chosen: string | null, none = "The system's choice") {
   const options = [
-    { value: SYSTEM, label: "The system's choice" },
+    { value: SYSTEM, label: none },
     ...devices.map((device) => ({ value: device.id, label: device.name })),
   ];
   if (chosen !== null && !devices.some((device) => device.id === chosen)) {
@@ -37,6 +37,7 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
   // Never read back: empty keeps the one saved.
   const [turnPassword, setTurnPassword] = useState("");
   const [devices, setDevices] = useState<AudioDevices | null>(null);
+  const [cameras, setCameras] = useState<MediaDevice[] | null>(null);
   const [busy, setBusyHere] = useState(false);
   const report = useReportBusy();
   const setBusy = useCallback(
@@ -72,6 +73,14 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
       },
       () => {
         if (live) setDevices({ inputs: [], outputs: [] });
+      },
+    );
+    void ipc.listCameras().then(
+      (listed) => {
+        if (live) setCameras(listed);
+      },
+      () => {
+        if (live) setCameras([]);
       },
     );
     return () => {
@@ -113,7 +122,7 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
   return (
     <SettingsPage
       title="Calls"
-      blurb="Voice calls with one person, straight between the two of you. Nobody else carries the sound, and no server is asked anything unless you name one here."
+      blurb="Voice and video calls with one person, straight between the two of you. Nobody else carries the sound or the pictures, and no server is asked anything unless you name one here."
       onDone={() => {
         if (!busy) onDone();
       }}
@@ -151,6 +160,26 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
                   hint="A device that is unplugged when a call starts leaves the call with the system's choice."
                 />
               </>
+            )}
+          </Group>
+
+          <Group title="Camera">
+            {cameras === null ? (
+              <p className="text-[12px] text-[var(--text-muted)]">Looking for cameras…</p>
+            ) : cameras.length === 0 && settings.camera === null ? (
+              <p className="text-[12px] text-[var(--text-muted)]">
+                No camera was found. Video calls still show the other person.
+              </p>
+            ) : (
+              <SelectField
+                label="Camera"
+                value={settings.camera ?? SYSTEM}
+                options={deviceOptions(cameras, settings.camera, "The first one found")}
+                onChange={(camera) =>
+                  setSettings({ ...settings, camera: camera === SYSTEM ? null : camera })
+                }
+                hint="Opened only while a video call has your camera on."
+              />
             )}
           </Group>
 

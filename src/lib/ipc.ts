@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
@@ -11,6 +11,7 @@ import type {
   Attachment,
   Call,
   AudioDevices,
+  MediaDevice,
   CallSettings,
   ChatMessage,
   CommandOutcome,
@@ -179,6 +180,22 @@ export const ipc = {
   callSettings: () => invoke<CallSettings>("call_settings"),
   setCallSettings: (settings: CallSettings) => invoke<void>("set_call_settings", { settings }),
   listAudioDevices: () => invoke<AudioDevices>("list_audio_devices"),
+  listCameras: () => invoke<MediaDevice[]>("list_cameras"),
+  setCallCamera: (network: string, id: string, on: boolean) =>
+    invoke<void>("set_call_camera", { network, id, on }),
+  /** A call's pictures, each handed to `onPicture` as it arrives, until the
+   * returned function is called. */
+  watchCallVideo: (id: string, onPicture: (buffer: ArrayBuffer) => void): (() => void) => {
+    const channel = new Channel<ArrayBuffer>();
+    channel.onmessage = onPicture;
+    invoke<void>("watch_call_video", { id, onPicture: channel }).catch((reason: unknown) => {
+      console.warn("ircx could not watch the call's video", reason);
+    });
+    return () => {
+      channel.onmessage = () => {};
+      invoke<void>("unwatch_call_video", { id }).catch(() => {});
+    };
+  },
   /** Every network's calls, ringing, running or recently ended. */
   listCalls: () => invoke<Call[]>("list_calls"),
   /** Rings one person; a call already running goes on hold. */

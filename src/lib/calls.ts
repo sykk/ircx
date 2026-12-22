@@ -91,8 +91,9 @@ export async function callAction(run: () => Promise<unknown>): Promise<string | 
 }
 
 export const callCommands = {
-  start: (network: string, nick: string) => ipc.startCall(network, nick, false),
-  accept: (call: Call) => ipc.acceptCall(call.network, call.id, false),
+  start: (network: string, nick: string, video = false) => ipc.startCall(network, nick, video),
+  accept: (call: Call, video = false) => ipc.acceptCall(call.network, call.id, video),
+  camera: (call: Call, on: boolean) => ipc.setCallCamera(call.network, call.id, on),
   decline: (call: Call) => ipc.declineCall(call.network, call.id),
   hangUp: (call: Call) => ipc.hangUp(call.network, call.id),
   hold: (call: Call, held: boolean) => ipc.holdCall(call.network, call.id, held),

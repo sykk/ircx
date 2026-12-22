@@ -305,6 +305,17 @@ pub enum SessionCommand {
         id: String,
         muted: bool,
     },
+    #[cfg(feature = "calls")]
+    SetCallCamera {
+        id: String,
+        on: bool,
+    },
+    /// A call's camera would not open.
+    #[cfg(feature = "calls")]
+    CallCameraFailed {
+        id: String,
+        problem: String,
+    },
     Disconnect {
         reason: Option<String>,
     },
@@ -874,6 +885,12 @@ async fn apply(
         SessionCommand::CallFailed { id, problem } => session.call_failed(&id, problem),
         #[cfg(feature = "calls")]
         SessionCommand::SetCallMuted { id, muted } => session.set_call_muted(&id, muted),
+        #[cfg(feature = "calls")]
+        SessionCommand::SetCallCamera { id, on } => session.set_call_camera(&id, on),
+        #[cfg(feature = "calls")]
+        SessionCommand::CallCameraFailed { id, problem } => {
+            session.call_camera_failed(&id, &problem)
+        }
         SessionCommand::RegisterAccount {
             account,
             password,

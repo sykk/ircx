@@ -16,6 +16,7 @@ use tracing::{debug, warn};
 
 use crate::peer::{Peer, PeerOutput};
 use crate::stun;
+use crate::turn::{self, Handled, Turn};
 use crate::voice::{Voice, PACKET};
 use crate::{MediaError, FRAME, RATE};
 
@@ -31,6 +32,10 @@ const MOST_ADDRESSES: usize = 6;
 
 /// How long a STUN server has to answer before the call goes on without it.
 const ASK_STUN_FOR: Duration = Duration::from_millis(1500);
+
+/// How long a TURN server has to hand over a relay. Longer than STUN's: it
+/// takes two round trips, the second signed.
+const ALLOCATE_FOR: Duration = Duration::from_secs(3);
 
 /// How much audio each ring buffer holds: half a second.
 const BUFFERED: usize = RATE as usize / 2;
@@ -54,6 +59,35 @@ pub struct CallSetup {
     /// A `stun:` URL to ask for this side's address beyond a NAT, or `None`
     /// to offer only the interfaces' own.
     pub stun: Option<String>,
+    /// A relay for when the two sides cannot reach each other.
+    pub turn: Option<TurnSetup>,
+    /// Offer only the relay's address, so the other side never learns this
+    /// one. The call fails rather than go without the relay.
+    pub relay_only: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct TurnSetup {
+    /// `turn:host[:port]`, over UDP.
+    pub url: String,
+    pub username: String,
+    pub password: String,
+}
+
+/// A relay in use: the allocation, and the socket that reaches its server.
+struct Relay {
+    turn: Turn,
+    socket: Arc<UdpSocket>,
+    /// That socket's own address.
+    base: SocketAddr,
+    server: SocketAddr,
+    relayed: SocketAddr,
+}
+
+impl Relay {
+    fn to_server(&self, packet: &[u8]) {
+        let _ = self.socket.try_send_to(packet, self.server);
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,6 +104,9 @@ pub enum MediaEvent {
     Failed {
         id: String,
         why: String,
+        /// Why, in words for the person calling, where it is something they
+        /// can act on: a TURN login that was refused, say.
+        problem: Option<String>,
     },
 }
 
@@ -146,9 +183,11 @@ pub fn start(
     tokio::spawn(async move {
         let id = setup.id.clone();
         if let Err(error) = run(setup, audio, commands, &events).await {
+            let problem = matches!(error, MediaError::Relay(_)).then(|| error.to_string());
             let _ = events.send(MediaEvent::Failed {
                 id,
                 why: error.to_string(),
+                problem,
             });
         }
     });
@@ -169,15 +208,47 @@ async fn run(
 ) -> Result<(), MediaError> {
     let id = setup.id;
     let (sockets, mut inbound, _readers) = bind(&setup.addresses).await?;
-    let mut candidates: Vec<Candidate> = sockets
-        .keys()
-        .filter_map(|local| Candidate::host(*local, "udp").ok())
-        .collect();
-    if let Some(server) = &setup.stun {
-        for (public, base) in ask_stun(server, &sockets, &mut inbound).await {
-            if let Ok(candidate) = Candidate::server_reflexive(public, base, "udp") {
-                candidates.push(candidate);
+    let relay_only = setup.relay_only;
+    let mut relay = match &setup.turn {
+        Some(turn) => match allocate(turn, &sockets, &mut inbound).await {
+            Ok(relay) => Some(relay),
+            Err(why) if relay_only => return Err(MediaError::Relay(why)),
+            Err(why) => {
+                warn!(%why, "going on without the TURN server");
+                None
             }
+        },
+        None if relay_only => {
+            return Err(MediaError::Relay(
+                "relaying every call needs a TURN server to relay through".into(),
+            ))
+        }
+        None => None,
+    };
+    let mut candidates: Vec<Candidate> = Vec::new();
+    if !relay_only {
+        candidates.extend(
+            sockets
+                .keys()
+                .filter_map(|local| Candidate::host(*local, "udp").ok()),
+        );
+        if let Some(server) = &setup.stun {
+            for (public, base) in ask_stun(server, &sockets, &mut inbound).await {
+                if let Ok(candidate) = Candidate::server_reflexive(public, base, "udp") {
+                    candidates.push(candidate);
+                }
+            }
+        }
+    }
+    if let Some(relay) = &relay {
+        match Candidate::relayed(relay.relayed, relay.base, "udp") {
+            Ok(candidate) => candidates.push(candidate),
+            Err(_) if relay_only => {
+                return Err(MediaError::Relay(
+                    "the TURN server gave a relay address that cannot be used".into(),
+                ))
+            }
+            Err(_) => {}
         }
     }
     let started = Instant::now();
@@ -202,11 +273,7 @@ async fn run(
         let wake = loop {
             match peer.poll() {
                 PeerOutput::Timeout(at) => break at,
-                PeerOutput::Transmit(transmit) => {
-                    if let Some(socket) = sockets.get(&transmit.source) {
-                        let _ = socket.try_send_to(&transmit.contents, transmit.destination);
-                    }
-                }
+                PeerOutput::Transmit(transmit) => send(&transmit, &sockets, &mut relay),
                 PeerOutput::Connected => {
                     if !connected {
                         connected = true;
@@ -235,7 +302,20 @@ async fn run(
         tokio::select! {
             _ = sleep_until(wake.into()) => peer.tick(Instant::now()),
             Some(packet) = inbound.recv() => {
-                peer.receive(Instant::now(), packet.source, packet.local, &packet.data);
+                let now = Instant::now();
+                let from_server = relay
+                    .as_mut()
+                    .filter(|relay| packet.local == relay.base && packet.source == relay.server);
+                match from_server {
+                    Some(relay) => match relay.turn.handle(now, &packet.data) {
+                        Handled::Data(from, data) => peer.receive(now, from, relay.relayed, &data),
+                        Handled::Send(request) => relay.to_server(&request),
+                        Handled::Refused(why) if relay_only => return Err(MediaError::Relay(why)),
+                        Handled::Refused(why) => warn!(%why, "the TURN server stopped relaying"),
+                        Handled::Allocated { .. } | Handled::Nothing => {}
+                    },
+                    None => peer.receive(now, packet.source, packet.local, &packet.data),
+                }
             }
             _ = clock.tick() => {
                 let now = Instant::now();
@@ -247,6 +327,16 @@ async fn run(
                     if let Some(packet) = voice.capture(&frame) {
                         if connected {
                             peer.send_audio(now, &packet, PACKET);
+                        }
+                    }
+                }
+                if let Some(active) = relay.as_mut() {
+                    match active.turn.tick(now) {
+                        Ok(due) => due.iter().for_each(|packet| active.to_server(packet)),
+                        Err(why) if relay_only => return Err(MediaError::Relay(why)),
+                        Err(why) => {
+                            warn!(%why, "going on without the TURN server");
+                            relay = None;
                         }
                     }
                 }
@@ -266,13 +356,103 @@ async fn run(
                     peer.close();
                     // Let the close go out before the sockets do.
                     while let PeerOutput::Transmit(transmit) = peer.poll() {
-                        if let Some(socket) = sockets.get(&transmit.source) {
-                            let _ = socket.try_send_to(&transmit.contents, transmit.destination);
+                        send(&transmit, &sockets, &mut relay);
+                    }
+                    if let Some(relay) = relay.as_mut() {
+                        if let Some(release) = relay.turn.release(Instant::now()) {
+                            relay.to_server(&release);
                         }
                     }
                     return Ok(());
                 }
             },
+        }
+    }
+}
+
+/// Sends what the connection has to send: from the relay's address, wrapped
+/// for the TURN server; from a socket's, straight out of it.
+fn send(
+    transmit: &str0m::net::Transmit,
+    sockets: &HashMap<SocketAddr, Arc<UdpSocket>>,
+    relay: &mut Option<Relay>,
+) {
+    if let Some(relay) = relay
+        .as_mut()
+        .filter(|relay| transmit.source == relay.relayed)
+    {
+        let now = Instant::now();
+        for packet in relay
+            .turn
+            .send(now, transmit.destination, &transmit.contents)
+        {
+            relay.to_server(&packet);
+        }
+    } else if let Some(socket) = sockets.get(&transmit.source) {
+        let _ = socket.try_send_to(&transmit.contents, transmit.destination);
+    }
+}
+
+/// A relay from the TURN server, through the first socket of the server's
+/// address family, or why there is none.
+async fn allocate(
+    setup: &TurnSetup,
+    sockets: &HashMap<SocketAddr, Arc<UdpSocket>>,
+    inbound: &mut mpsc::Receiver<Inbound>,
+) -> Result<Relay, String> {
+    let Some((host, port)) = turn::server(&setup.url) else {
+        return Err(format!(
+            "\"{}\" is not a TURN server ircx can use",
+            setup.url
+        ));
+    };
+    let deadline = tokio::time::Instant::now() + ALLOCATE_FOR;
+    let found = timeout_at(deadline, tokio::net::lookup_host((host.as_str(), port))).await;
+    let servers: Vec<SocketAddr> = match found {
+        Ok(Ok(found)) => found.collect(),
+        _ => return Err(format!("the TURN server {host} could not be found")),
+    };
+    let Some((base, socket, server)) = sockets.iter().find_map(|(local, socket)| {
+        let server = servers.iter().find(|s| s.is_ipv4() == local.is_ipv4())?;
+        Some((*local, socket.clone(), *server))
+    }) else {
+        return Err(format!(
+            "the TURN server {host} is not reachable from this network"
+        ));
+    };
+    let mut turn = Turn::new(&setup.username, &setup.password);
+    let _ = socket.send_to(&turn.allocate(Instant::now()), server).await;
+    loop {
+        let wait = (tokio::time::Instant::now() + Duration::from_millis(100)).min(deadline);
+        match timeout_at(wait, inbound.recv()).await {
+            Ok(Some(packet)) if packet.local == base && packet.source == server => {
+                match turn.handle(Instant::now(), &packet.data) {
+                    Handled::Send(request) => {
+                        let _ = socket.send_to(&request, server).await;
+                    }
+                    Handled::Allocated { relayed, .. } => {
+                        return Ok(Relay {
+                            turn,
+                            socket,
+                            base,
+                            server,
+                            relayed,
+                        })
+                    }
+                    Handled::Refused(why) => return Err(why),
+                    Handled::Data(..) | Handled::Nothing => {}
+                }
+            }
+            Ok(Some(_)) => {}
+            Ok(None) => return Err("the call stopped".into()),
+            Err(_) if tokio::time::Instant::now() >= deadline => {
+                return Err("the TURN server did not answer".into())
+            }
+            Err(_) => {
+                for packet in turn.tick(Instant::now())? {
+                    let _ = socket.send_to(&packet, server).await;
+                }
+            }
         }
     }
 }
@@ -438,6 +618,8 @@ mod tests {
             offer: None,
             addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
             stun: Some(url),
+            turn: None,
+            relay_only: false,
         };
         let _media = start(setup, AudioPorts::pair().0, events);
         let Some(MediaEvent::Handshake { handshake, .. }) = happened.recv().await else {
@@ -459,6 +641,8 @@ mod tests {
             offer: None,
             addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
             stun: Some(format!("stun:{}", silent.local_addr().unwrap())),
+            turn: None,
+            relay_only: false,
         };
         let asked = Instant::now();
         let _media = start(setup, AudioPorts::pair().0, events);
@@ -468,5 +652,145 @@ mod tests {
         assert!(asked.elapsed() >= ASK_STUN_FOR);
         let sdp = handshake::offer(&handshake).unwrap().to_string();
         assert!(!sdp.contains("srflx") && sdp.contains("typ host"), "{sdp}");
+    }
+
+    /// A TURN server on this machine that really relays: each client gets a
+    /// socket of its own, and what reaches that socket is handed back as a
+    /// Data indication.
+    async fn relaying_server() -> SocketAddr {
+        use crate::turn::tests::FakeServer;
+        let server = Arc::new(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap());
+        let address = server.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut clients: HashMap<SocketAddr, (FakeServer, Arc<UdpSocket>)> = HashMap::new();
+            let mut buffer = vec![0; 2000];
+            while let Ok((read, client)) = server.recv_from(&mut buffer).await {
+                let packet = &buffer[..read];
+                if let std::collections::hash_map::Entry::Vacant(vacant) = clients.entry(client) {
+                    let relay = Arc::new(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap());
+                    let fake = FakeServer::new(relay.local_addr().unwrap());
+                    let (reader, back) = (relay.clone(), server.clone());
+                    tokio::spawn(async move {
+                        let mut buffer = vec![0; 2000];
+                        while let Ok((read, peer)) = reader.recv_from(&mut buffer).await {
+                            let indication = FakeServer::new(reader.local_addr().unwrap())
+                                .indicate(peer, &buffer[..read]);
+                            let _ = back.send_to(&indication, client).await;
+                        }
+                    });
+                    vacant.insert((fake, relay));
+                }
+                let (fake, relay) = clients.get_mut(&client).unwrap();
+                if let Some((peer, data)) = FakeServer::unwrap_send(packet) {
+                    if fake.permitted.contains(&peer.ip()) {
+                        let _ = relay.send_to(&data, peer).await;
+                    }
+                } else if let Some(answer) = fake.answer(packet, client) {
+                    let _ = server.send_to(&answer, client).await;
+                }
+            }
+        });
+        address
+    }
+
+    fn relayed(id: &str, offer: Option<String>, server: SocketAddr, password: &str) -> CallSetup {
+        CallSetup {
+            id: id.into(),
+            offer,
+            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+            stun: None,
+            turn: Some(TurnSetup {
+                url: format!("turn:{server}"),
+                username: "sykk".into(),
+                password: password.into(),
+            }),
+            relay_only: true,
+        }
+    }
+
+    /// Both sides relay-only: neither offers an address of its own, and the
+    /// call connects and carries sound through the relay.
+    #[tokio::test]
+    async fn a_relay_only_call_connects_through_turn() {
+        let server = relaying_server().await;
+        let (ports_a, mut ends_a) = AudioPorts::pair();
+        let (ports_b, mut ends_b) = AudioPorts::pair();
+        let (events_a, mut heard_a) = mpsc::unbounded_channel();
+        let (events_b, mut heard_b) = mpsc::unbounded_channel();
+
+        let media_a = start(relayed("a", None, server, "hunter2"), ports_a, events_a);
+        let Some(MediaEvent::Handshake {
+            handshake: offer, ..
+        }) = heard_a.recv().await
+        else {
+            panic!("no offer");
+        };
+        let sdp = handshake::offer(&offer).unwrap().to_string();
+        assert!(
+            sdp.contains("typ relay") && !sdp.contains("typ host"),
+            "{sdp}"
+        );
+
+        let _media_b = start(
+            relayed("b", Some(offer), server, "hunter2"),
+            ports_b,
+            events_b,
+        );
+        let Some(MediaEvent::Handshake {
+            handshake: answer, ..
+        }) = heard_b.recv().await
+        else {
+            panic!("no answer");
+        };
+        media_a.complete(answer);
+
+        let connected = async {
+            let a = heard_a.recv().await;
+            let b = heard_b.recv().await;
+            (a, b)
+        };
+        let (a, b) = tokio::time::timeout(Duration::from_secs(10), connected)
+            .await
+            .expect("connected in time");
+        assert!(matches!(a, Some(MediaEvent::Connected { .. })), "{a:?}");
+        assert!(matches!(b, Some(MediaEvent::Connected { .. })), "{b:?}");
+
+        // A second of a tone from A, and what reaches B's speaker.
+        let mut heard = 0;
+        for step in 0..100 {
+            let tone: Vec<f32> = (0..FRAME)
+                .map(|n| {
+                    ((step * FRAME + n) as f32 * 440.0 * std::f32::consts::TAU / RATE as f32).sin()
+                        * 0.5
+                })
+                .collect();
+            ends_a.microphone.push_slice(&tone);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            heard += ends_b.speaker.pop_iter().count();
+            ends_a.speaker.pop_iter().count();
+        }
+        assert!(
+            heard > RATE as usize / 2,
+            "only {heard} samples came through the relay"
+        );
+    }
+
+    /// A refused login ends a relay-only call with a reason a person can act on.
+    #[tokio::test]
+    async fn a_relay_only_call_says_the_login_was_refused() {
+        let server = relaying_server().await;
+        let (events, mut heard) = mpsc::unbounded_channel();
+        let _media = start(
+            relayed("a", None, server, "wrong"),
+            AudioPorts::pair().0,
+            events,
+        );
+        match heard.recv().await {
+            Some(MediaEvent::Failed { problem, .. }) => assert_eq!(
+                problem.as_deref(),
+                Some("the TURN server refused the username and password")
+            ),
+            other => panic!("{other:?}"),
+        }
     }
 }

@@ -1,4 +1,4 @@
-//! Settings: mutes, ignores, MONITOR, highlights, transfers, the tray and the idle timer.
+//! Settings: mutes, ignores, MONITOR, highlights, transfers, calls, the tray and the idle timer.
 
 use super::*;
 
@@ -249,6 +249,67 @@ impl Store {
             ],
         )?;
         Ok(())
+    }
+
+    /// Every field empty where nothing has been changed, which is the
+    /// ordinary case: no STUN, no TURN, nothing relayed.
+    pub fn call_settings(&self) -> Result<CallSettings, StoreError> {
+        let row = self
+            .reading()
+            .query_row(
+                "SELECT stun, turn_url, turn_username, relay_only
+                 FROM call_settings WHERE only = 0",
+                [],
+                |row| {
+                    let url: Option<String> = row.get(1)?;
+                    let username: Option<String> = row.get(2)?;
+                    Ok(CallSettings {
+                        stun: row.get(0)?,
+                        turn: url.map(|url| TurnServer {
+                            url,
+                            username: username.unwrap_or_default(),
+                            password: None,
+                        }),
+                        relay_only: row.get::<_, i64>(3)? != 0,
+                    })
+                },
+            )
+            .optional()?;
+        Ok(row.unwrap_or_default())
+    }
+
+    /// The TURN password, for the call that needs it and nobody else.
+    pub fn turn_password(&self) -> Result<Option<String>, StoreError> {
+        self.credentials.get(credentials::TURN_PASSWORD)
+    }
+
+    /// A password of `None` keeps the one already kept, as SASL does; taking
+    /// the TURN server away forgets it.
+    pub fn save_call_settings(&self, settings: &CallSettings) -> Result<(), StoreError> {
+        let turn = settings.turn.as_ref();
+        self.writing().execute(
+            "INSERT INTO call_settings (only, stun, turn_url, turn_username, relay_only)
+             VALUES (0, ?1, ?2, ?3, ?4)
+             ON CONFLICT (only) DO UPDATE SET
+                 stun = excluded.stun,
+                 turn_url = excluded.turn_url,
+                 turn_username = excluded.turn_username,
+                 relay_only = excluded.relay_only",
+            params![
+                settings.stun,
+                turn.map(|turn| &turn.url),
+                turn.map(|turn| &turn.username),
+                settings.relay_only as i64
+            ],
+        )?;
+        match turn {
+            None => self.credentials.delete(credentials::TURN_PASSWORD),
+            Some(TurnServer {
+                password: Some(password),
+                ..
+            }) => self.credentials.set(credentials::TURN_PASSWORD, password),
+            Some(_) => Ok(()),
+        }
     }
 
     /// Whether closing the window hides it rather than ending the session.

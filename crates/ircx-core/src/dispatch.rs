@@ -58,6 +58,13 @@ const HELP: &str = "\
 /disconnect [reason]      disconnect it, leaving its conversations open
 /help                     this list";
 
+/// What `/help` adds in a build with calls.
+#[cfg(feature = "calls")]
+pub(crate) const CALL_HELP: &str = "\
+/call [nick] [video]      ring somebody, or whoever this query is with
+/answer [video]           answer the call that is ringing
+/hangup                   end the call";
+
 impl SessionState {
     /// Composer input: a slash command, or text to say in `target`.
     pub fn submit(
@@ -379,6 +386,12 @@ impl SessionState {
             }
             "raw" | "quote" => self.cmd_raw(args),
             "close" => self.cmd_close_here(target, args),
+            #[cfg(feature = "calls")]
+            "call" => self.cmd_call(target, args),
+            #[cfg(feature = "calls")]
+            "answer" => self.cmd_answer(target, args),
+            #[cfg(feature = "calls")]
+            "hangup" => self.cmd_hangup(target),
             "help" => self.cmd_help(target),
             other => CommandOutcome::Rejected(format!(
                 "`/{other}` is not a command ircx knows. `/help` lists the ones it does."
@@ -589,10 +602,54 @@ fn ban_mask(argument: &str) -> String {
 
 /// The commands ircx answers itself.
 pub(crate) const BUILTIN: &[&str] = &[
-    "join", "j", "part", "leave", "msg", "notice", "ctcp", "react", "unreact", "me", "query",
-    "nick", "topic", "mode", "kick", "invite", "list", "whois", "whowas", "away", "ignore",
-    "unignore", "watch", "quit", "raw", "quote", "close", "help", "back", "verify", "kickban",
-    "redact", "op", "deop", "voice", "devoice", "ban", "unban", "names", "cycle", "knock", "oper",
+    "join",
+    "j",
+    "part",
+    "leave",
+    "msg",
+    "notice",
+    "ctcp",
+    "react",
+    "unreact",
+    "me",
+    "query",
+    "nick",
+    "topic",
+    "mode",
+    "kick",
+    "invite",
+    "list",
+    "whois",
+    "whowas",
+    "away",
+    "ignore",
+    "unignore",
+    "watch",
+    "quit",
+    "raw",
+    "quote",
+    "close",
+    "help",
+    "back",
+    "verify",
+    "kickban",
+    "redact",
+    "op",
+    "deop",
+    "voice",
+    "devoice",
+    "ban",
+    "unban",
+    "names",
+    "cycle",
+    "knock",
+    "oper",
+    #[cfg(feature = "calls")]
+    "call",
+    #[cfg(feature = "calls")]
+    "answer",
+    #[cfg(feature = "calls")]
+    "hangup",
 ];
 
 pub(crate) fn is_builtin(name: &str) -> bool {

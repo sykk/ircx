@@ -63,6 +63,7 @@ enum Lane {
     Members(NetworkId, TargetName),
     Network(NetworkId),
     Transfer(NetworkId, String),
+    Call(NetworkId, String),
 }
 
 #[derive(Default)]
@@ -139,6 +140,8 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
             transfer.network.clone(),
             transfer.id.clone(),
         )),
+        // A call's every update is the whole call too.
+        IrcxEvent::CallUpdated { call } => Some(Lane::Call(call.network.clone(), call.id.clone())),
         IrcxEvent::NetworkUpdated { network } => Some(Lane::Network(network.id.clone())),
         IrcxEvent::NetworkRemoved { network }
         | IrcxEvent::ConnectionChanged { network, .. }
@@ -206,7 +209,8 @@ fn supersedes(held: &IrcxEvent, event: &IrcxEvent) -> bool {
         | (IrcxEvent::SaslChanged { .. }, IrcxEvent::SaslChanged { .. })
         | (IrcxEvent::CapsChanged { .. }, IrcxEvent::CapsChanged { .. })
         | (IrcxEvent::LagChanged { .. }, IrcxEvent::LagChanged { .. })
-        | (IrcxEvent::TransferUpdated { .. }, IrcxEvent::TransferUpdated { .. }) => true,
+        | (IrcxEvent::TransferUpdated { .. }, IrcxEvent::TransferUpdated { .. })
+        | (IrcxEvent::CallUpdated { .. }, IrcxEvent::CallUpdated { .. }) => true,
         _ => false,
     }
 }

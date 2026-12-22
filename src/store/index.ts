@@ -191,6 +191,7 @@ const initialState: AppState = {
   channels: {},
   queries: {},
   transfers: {},
+  calls: {},
   startupFailure: null,
   members: {},
   timelines: {},
@@ -221,7 +222,7 @@ const initialState: AppState = {
   searchOpen: false,
   searchMode: "search",
   setup: null,
-  features: { dcc: true },
+  features: { dcc: true, calls: true },
   channelsOpen: null,
   highlightWords: [],
   awayAfter: null,
@@ -1287,6 +1288,10 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       return {
         transfers: { ...s.transfers, [event.transfer.id]: event.transfer },
       };
+
+    /** Whole every time, as transfers are. */
+    case "callUpdated":
+      return { calls: { ...s.calls, [event.call.id]: event.call } };
 
     case "readMarkerUpdated": {
       const key = targetKey(event.network, event.target);

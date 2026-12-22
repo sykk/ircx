@@ -32,6 +32,7 @@ const MIGRATIONS: &[&str] = &[
     AWAY_SETTINGS,
     REDACTIONS,
     CHANNEL_KEYS,
+    CALL_SETTINGS,
 ];
 
 /// Applies every migration the database has not seen yet.
@@ -393,6 +394,18 @@ CREATE TABLE channel_keys (
     network TEXT NOT NULL,
     channel TEXT NOT NULL,
     PRIMARY KEY (network, channel)
+);
+"#;
+
+/// One row: how calls reach the other side. The TURN password is in the
+/// keyring, never here.
+const CALL_SETTINGS: &str = r#"
+CREATE TABLE call_settings (
+    only          INTEGER PRIMARY KEY CHECK (only = 0),
+    stun          TEXT,
+    turn_url      TEXT,
+    turn_username TEXT,
+    relay_only    INTEGER NOT NULL
 );
 "#;
 

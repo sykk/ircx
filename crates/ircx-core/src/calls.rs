@@ -1,0 +1,1142 @@
+//! What this session does about a voice or video call with one other person.
+//!
+//! Every decision is made here against session state and comes out as
+//! `Action`s, the way transfers are, so a script can drive the protocol in a
+//! test. `crate::call` is the wire format. The media is somebody else's: an
+//! `Action::PrepareCall` asks for this end's handshake and `call_handshake`
+//! brings it back, and `call_connected` or `call_failed` says how it went.
+
+use std::time::{Duration, Instant};
+
+use ircx_ipc::{
+    Call, CallDirection, CallEndReason, CallMedia, CallState, CommandOutcome, IrcxEvent,
+    MessageKind, MessageSource, Sender,
+};
+use ircx_proto::{Message, MessageBuilder};
+use uuid::Uuid;
+
+use crate::call::{self, Signal};
+use crate::message::now;
+use crate::session::{Action, SessionState};
+
+/// How long a call rings before the caller gives up.
+const RING_FOR: Duration = Duration::from_secs(30);
+
+/// How long an incoming call is offered. Longer than `RING_FOR`, so the
+/// caller's hang-up is normally what ends it.
+const OFFER_FOR: Duration = Duration::from_secs(45);
+
+/// How long an answered call may take to connect.
+const CONNECT_FOR: Duration = Duration::from_secs(20);
+
+/// How many ended calls are remembered.
+const REMEMBERED: usize = 50;
+
+pub(crate) struct CallRecord {
+    pub(crate) call: Call,
+    /// The other side's nick, folded, so a line is matched to the person it
+    /// has to have come from.
+    peer: String,
+    /// When the state it is in runs out, for the states that can.
+    deadline: Option<Instant>,
+    connected_at: Option<Instant>,
+    /// The media was asked for, so there is something to tear down.
+    prepared: bool,
+    /// The other end's handshake was handed on, so a repeat is dropped.
+    connecting: bool,
+}
+
+impl CallRecord {
+    fn live(&self) -> bool {
+        self.call.state != CallState::Ended
+    }
+
+    /// Answered and not yet over: the media is the call's, not IRC's.
+    fn connected(&self) -> bool {
+        matches!(
+            self.call.state,
+            CallState::Connecting | CallState::Active | CallState::OnHold
+        )
+    }
+}
+
+impl SessionState {
+    /// Whether a call can travel on this network at all: the tag needs
+    /// `message-tags`, and a server may drop it by name.
+    pub fn calls_available(&self) -> bool {
+        self.registered
+            && self.caps.is_enabled("message-tags")
+            && !self.isupport.denies_client_tag(call::TAG)
+    }
+
+    /// Every call this session remembers.
+    pub fn calls(&self) -> Vec<Call> {
+        self.calls
+            .iter()
+            .map(|record| record.call.clone())
+            .collect()
+    }
+
+    /// Rings somebody. A call already running is put on hold.
+    pub fn start_call(&mut self, nick: &str, video: bool) -> (Result<Call, String>, Vec<Action>) {
+        let rung = self.ring(nick, video);
+        (rung, self.drain())
+    }
+
+    fn ring(&mut self, nick: &str, video: bool) -> Result<Call, String> {
+        self.can_call(nick)?;
+        self.hold_others(None);
+
+        let id = Uuid::new_v4().simple().to_string();
+        let peer = self.canonical_nick(nick);
+        self.touch_query(&peer, None);
+        self.send_signal(
+            &peer,
+            &Signal::Ring {
+                id: id.clone(),
+                version: call::VERSION,
+                video,
+            },
+        );
+        let call = Call {
+            id,
+            network: self.config.network.clone(),
+            peer: peer.clone(),
+            direction: CallDirection::Outgoing,
+            media: media(video),
+            state: CallState::Calling,
+            ended: None,
+            started: now(),
+            connected: None,
+            muted: false,
+            camera: video,
+        };
+        self.calls.push(CallRecord {
+            call: call.clone(),
+            peer: self.fold(nick),
+            deadline: Some(Instant::now() + RING_FOR),
+            connected_at: None,
+            prepared: false,
+            connecting: false,
+        });
+        self.emit_call(self.calls.len() - 1);
+        Ok(call)
+    }
+
+    fn can_call(&self, nick: &str) -> Result<(), String> {
+        if self.isupport.is_channel(nick) {
+            return Err("A call is with one person, not with a channel".into());
+        }
+        if !self.registered {
+            return Err(format!("Not connected to {}", self.network_name()));
+        }
+        if !self.calls_available() {
+            return Err(format!(
+                "{} does not pass on what a call needs, so calls cannot be made there",
+                self.network_name()
+            ));
+        }
+        if self.is_me(nick) {
+            return Err("You cannot call yourself".into());
+        }
+        let peer = self.fold(nick);
+        if self
+            .calls
+            .iter()
+            .any(|record| record.live() && record.peer == peer)
+        {
+            return Err(format!("You are already in a call with {nick}"));
+        }
+        Ok(())
+    }
+
+    /// Answers an incoming call. A call already running is put on hold.
+    pub fn accept_call(&mut self, id: &str, video: bool) -> (Result<(), String>, Vec<Action>) {
+        let answered = self.answer(id, video);
+        (answered, self.drain())
+    }
+
+    fn answer(&mut self, id: &str, video: bool) -> Result<(), String> {
+        let Some(at) = self.call_at(id) else {
+            return Err("That call is no longer there to answer".into());
+        };
+        if self.calls[at].call.state != CallState::Incoming {
+            return Err("That call is no longer ringing".into());
+        }
+        self.hold_others(Some(at));
+
+        let record = &mut self.calls[at];
+        record.call.state = CallState::Connecting;
+        record.call.camera = video;
+        record.deadline = Some(Instant::now() + CONNECT_FOR);
+        record.prepared = true;
+        self.actions.push(Action::PrepareCall {
+            id: id.to_string(),
+            video,
+            remote: None,
+        });
+        self.emit_call(at);
+        Ok(())
+    }
+
+    pub fn decline_call(&mut self, id: &str) -> Vec<Action> {
+        self.decline(id);
+        self.drain()
+    }
+
+    fn decline(&mut self, id: &str) {
+        if let Some(at) = self.call_at(id) {
+            if self.calls[at].call.state == CallState::Incoming {
+                let peer = self.calls[at].call.peer.clone();
+                self.send_signal(&peer, &Signal::Decline { id: id.to_string() });
+                self.end_call(at, CallEndReason::Declined, false);
+            }
+        }
+    }
+
+    /// Ends a call from this side, whatever state it is in.
+    pub fn hang_up(&mut self, id: &str) -> Vec<Action> {
+        self.end_here(id);
+        self.drain()
+    }
+
+    fn end_here(&mut self, id: &str) {
+        match self.call_at(id) {
+            Some(at) if self.calls[at].call.state == CallState::Incoming => self.decline(id),
+            Some(at) => self.end_call(at, CallEndReason::HungUp, true),
+            None => {}
+        }
+    }
+
+    /// Mutes this side's microphone in a call, or unmutes it.
+    pub fn set_call_muted(&mut self, id: &str, muted: bool) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            let record = &mut self.calls[at];
+            if record.call.muted != muted {
+                record.call.muted = muted;
+                if record.prepared {
+                    self.actions.push(Action::MuteCall {
+                        id: id.to_string(),
+                        muted,
+                    });
+                }
+                self.emit_call(at);
+            }
+        }
+        self.drain()
+    }
+
+    /// Puts a connected call on hold, or takes it off. Taking one off holds
+    /// whichever other call was running.
+    pub fn hold_call(&mut self, id: &str, held: bool) -> Vec<Action> {
+        let Some(at) = self.call_at(id) else {
+            return self.drain();
+        };
+        let from = match held {
+            true => CallState::Active,
+            false => CallState::OnHold,
+        };
+        if self.calls[at].call.state != from {
+            return self.drain();
+        }
+        if !held {
+            self.hold_others(Some(at));
+        }
+        self.set_held(at, held);
+        self.drain()
+    }
+
+    /// The media's handshake for this end, ready to send.
+    pub fn call_handshake(&mut self, id: &str, handshake: &str) -> Vec<Action> {
+        let Some(at) = self.call_at(id) else {
+            return self.drain();
+        };
+        if self.calls[at].call.state != CallState::Connecting {
+            return self.drain();
+        }
+        if !call::is_handshake(handshake) {
+            self.end_call(at, CallEndReason::Unreachable, true);
+            return self.drain();
+        }
+        let id = id.to_string();
+        let handshake = handshake.to_string();
+        let signal = match self.calls[at].call.direction {
+            CallDirection::Incoming => Signal::Accept { id, handshake },
+            CallDirection::Outgoing => Signal::Connect { id, handshake },
+        };
+        let peer = self.calls[at].call.peer.clone();
+        self.send_signal(&peer, &signal);
+        self.drain()
+    }
+
+    /// The media reached the other end.
+    pub fn call_connected(&mut self, id: &str) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            let record = &mut self.calls[at];
+            if record.call.state == CallState::Connecting {
+                record.call.state = CallState::Active;
+                record.call.connected = Some(now());
+                record.connected_at = Some(Instant::now());
+                record.deadline = None;
+                self.emit_call(at);
+            }
+        }
+        self.drain()
+    }
+
+    /// The media found no way to the other end, or lost it. `problem` is a
+    /// sentence for the user when the trouble was on this side, such as a
+    /// microphone that would not open.
+    pub fn call_failed(&mut self, id: &str, problem: Option<String>) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            let reason = match self.calls[at].connected_at {
+                Some(_) => CallEndReason::Disconnected,
+                None => CallEndReason::Unreachable,
+            };
+            self.end_call_noting(at, reason, true, problem);
+        }
+        self.drain()
+    }
+
+    /// Ends every call whose state has run out by `now`.
+    pub fn expire_calls(&mut self, now: Instant) -> Vec<Action> {
+        let due: Vec<usize> = self
+            .calls
+            .iter()
+            .enumerate()
+            .filter(|(_, record)| record.live() && record.deadline.is_some_and(|at| at <= now))
+            .map(|(at, _)| at)
+            .collect();
+        // From the back, so ending one never moves the next.
+        for at in due.into_iter().rev() {
+            match self.calls[at].call.state {
+                CallState::Calling | CallState::Ringing => {
+                    self.end_call(at, CallEndReason::NoAnswer, true)
+                }
+                // The caller gives up first, so this is a caller that went
+                // quiet: there is nobody to tell.
+                CallState::Incoming => self.end_call(at, CallEndReason::NoAnswer, false),
+                _ => self.end_call(at, CallEndReason::Unreachable, true),
+            }
+        }
+        self.drain()
+    }
+
+    /// A call line from somebody, already past ignore.
+    pub(crate) fn handle_call_signal(&mut self, message: &Message, sender: &Sender, value: &str) {
+        // `echo-message` hands our own lines back, and a server that stores
+        // them would replay a ring from last week.
+        if sender.is_self || self.in_history(message) {
+            return;
+        }
+        let Some(signal) = call::parse(value) else {
+            return;
+        };
+        let peer = self.fold(&sender.nick);
+        if let Signal::Ring { id, version, video } = signal {
+            self.rung(sender, &peer, id, version, video);
+            return;
+        }
+        let Some(at) = self.calls.iter().position(|record| {
+            record.live() && record.call.id == signal.id() && record.peer == peer
+        }) else {
+            return;
+        };
+        let state = self.calls[at].call.state;
+        let outgoing = self.calls[at].call.direction == CallDirection::Outgoing;
+        match signal {
+            Signal::Ringing { .. } if outgoing && state == CallState::Calling => {
+                self.calls[at].call.state = CallState::Ringing;
+                self.emit_call(at);
+            }
+            Signal::Accept { id, handshake }
+                if outgoing && matches!(state, CallState::Calling | CallState::Ringing) =>
+            {
+                let record = &mut self.calls[at];
+                record.call.state = CallState::Connecting;
+                record.deadline = Some(Instant::now() + CONNECT_FOR);
+                record.prepared = true;
+                record.connecting = true;
+                let video = record.call.media == CallMedia::AudioVideo;
+                self.actions.push(Action::PrepareCall {
+                    id,
+                    video,
+                    remote: Some(handshake),
+                });
+                self.emit_call(at);
+            }
+            Signal::Decline { .. }
+                if outgoing && matches!(state, CallState::Calling | CallState::Ringing) =>
+            {
+                self.end_call(at, CallEndReason::Declined, false);
+            }
+            Signal::Connect { id, handshake }
+                if !outgoing && state == CallState::Connecting && !self.calls[at].connecting =>
+            {
+                self.calls[at].connecting = true;
+                self.actions.push(Action::ConnectCall {
+                    id,
+                    remote: handshake,
+                });
+            }
+            Signal::Hangup { .. } => self.end_call(at, CallEndReason::HungUp, false),
+            _ => {}
+        }
+    }
+
+    fn rung(&mut self, sender: &Sender, peer: &str, id: String, version: u32, video: bool) {
+        if version != call::VERSION || self.calls.iter().any(|record| record.call.id == id) {
+            return;
+        }
+        if let Some(at) = self
+            .calls
+            .iter()
+            .position(|record| record.live() && record.peer == peer)
+        {
+            // Both rang at once. Each side keeps the call whose id sorts
+            // first, so both keep the same one without a word about it.
+            let ours = &self.calls[at];
+            let glare = ours.call.direction == CallDirection::Outgoing
+                && matches!(ours.call.state, CallState::Calling | CallState::Ringing);
+            if !glare || ours.call.id < id {
+                return;
+            }
+            self.calls[at].call.state = CallState::Ended;
+            self.calls[at].call.ended = Some(CallEndReason::HungUp);
+            self.calls[at].deadline = None;
+            self.emit_call(at);
+        }
+
+        self.touch_query(&sender.nick, sender.account.clone());
+        self.send_signal(&sender.nick, &Signal::Ringing { id: id.clone() });
+        self.calls.push(CallRecord {
+            call: Call {
+                id,
+                network: self.config.network.clone(),
+                peer: sender.nick.clone(),
+                direction: CallDirection::Incoming,
+                media: media(video),
+                state: CallState::Incoming,
+                ended: None,
+                started: now(),
+                connected: None,
+                muted: false,
+                camera: false,
+            },
+            peer: peer.to_string(),
+            deadline: Some(Instant::now() + OFFER_FOR),
+            connected_at: None,
+            prepared: false,
+            connecting: false,
+        });
+        self.emit_call(self.calls.len() - 1);
+    }
+
+    /// Somebody left the network. A call they had answered runs on its own
+    /// connection, so only one still being arranged over IRC ends.
+    pub(crate) fn calls_peer_left(&mut self, nick: &str) {
+        let peer = self.fold(nick);
+        for at in (0..self.calls.len()).rev() {
+            let record = &self.calls[at];
+            if record.live() && !record.connected() && record.peer == peer {
+                self.end_call(at, CallEndReason::PeerLeft, false);
+            }
+        }
+    }
+
+    pub(crate) fn calls_peer_renamed(&mut self, old: &str, new: &str) {
+        let old = self.fold(old);
+        let folded = self.fold(new);
+        let mut moved = Vec::new();
+        for (at, record) in self.calls.iter_mut().enumerate() {
+            if record.live() && record.peer == old {
+                record.peer = folded.clone();
+                record.call.peer = new.to_string();
+                moved.push(at);
+            }
+        }
+        for at in moved {
+            self.emit_call(at);
+        }
+    }
+
+    /// This end lost the network. Calls still being arranged over it end;
+    /// connected ones run on their own connection.
+    pub(crate) fn calls_disconnected(&mut self) {
+        for at in (0..self.calls.len()).rev() {
+            let record = &self.calls[at];
+            if record.live() && !record.connected() {
+                self.end_call(at, CallEndReason::Disconnected, false);
+            }
+        }
+    }
+
+    /// `/call [nick] [video]`: rings the nick, or the person this query is
+    /// with.
+    pub(crate) fn cmd_call(&mut self, target: &str, args: &str) -> CommandOutcome {
+        let mut words = args.split_whitespace();
+        let (nick, video) = match (words.next(), words.next(), words.next()) {
+            (None, _, _) => (target, false),
+            (Some("video"), None, _) => (target, true),
+            (Some(nick), None, _) => (nick, false),
+            (Some(nick), Some("video"), None) => (nick, true),
+            _ => return CommandOutcome::Rejected("/call [nick] [video]".into()),
+        };
+        match self.ring(nick, video) {
+            Ok(_) => CommandOutcome::Handled,
+            Err(why) => CommandOutcome::Rejected(why),
+        }
+    }
+
+    /// `/answer [video]`: answers the call ringing in this query, or the only
+    /// one ringing.
+    pub(crate) fn cmd_answer(&mut self, target: &str, args: &str) -> CommandOutcome {
+        let video = match args {
+            "" => false,
+            "video" => true,
+            _ => return CommandOutcome::Rejected("/answer [video]".into()),
+        };
+        let Some(id) = self.call_here(target, |state| state == CallState::Incoming) else {
+            return CommandOutcome::Rejected("No call is ringing".into());
+        };
+        match self.answer(&id, video) {
+            Ok(()) => CommandOutcome::Handled,
+            Err(why) => CommandOutcome::Rejected(why),
+        }
+    }
+
+    /// `/hangup`: ends the call in this query, or the only call there is.
+    pub(crate) fn cmd_hangup(&mut self, target: &str) -> CommandOutcome {
+        let Some(id) = self.call_here(target, |_| true) else {
+            return CommandOutcome::Rejected("There is no call to hang up".into());
+        };
+        self.end_here(&id);
+        CommandOutcome::Handled
+    }
+
+    /// The live call with whoever `target` is, or else the only live call in
+    /// a state `wanted` takes.
+    fn call_here(&self, target: &str, wanted: impl Fn(CallState) -> bool) -> Option<String> {
+        let peer = self.fold(target);
+        let live = || {
+            self.calls
+                .iter()
+                .filter(|record| record.live() && wanted(record.call.state))
+        };
+        if let Some(record) = live().find(|record| record.peer == peer) {
+            return Some(record.call.id.clone());
+        }
+        let mut all = live();
+        match (all.next(), all.next()) {
+            (Some(only), None) => Some(only.call.id.clone()),
+            _ => None,
+        }
+    }
+
+    fn call_at(&self, id: &str) -> Option<usize> {
+        self.calls
+            .iter()
+            .position(|record| record.live() && record.call.id == id)
+    }
+
+    /// Puts every running call but `except` on hold.
+    fn hold_others(&mut self, except: Option<usize>) {
+        let running: Vec<usize> = self
+            .calls
+            .iter()
+            .enumerate()
+            .filter(|(at, record)| Some(*at) != except && record.call.state == CallState::Active)
+            .map(|(at, _)| at)
+            .collect();
+        for at in running {
+            self.set_held(at, true);
+        }
+    }
+
+    fn set_held(&mut self, at: usize, held: bool) {
+        self.calls[at].call.state = match held {
+            true => CallState::OnHold,
+            false => CallState::Active,
+        };
+        self.actions.push(Action::HoldCall {
+            id: self.calls[at].call.id.clone(),
+            held,
+        });
+        self.emit_call(at);
+    }
+
+    fn end_call(&mut self, at: usize, reason: CallEndReason, tell_peer: bool) {
+        self.end_call_noting(at, reason, tell_peer, None);
+    }
+
+    fn end_call_noting(
+        &mut self,
+        at: usize,
+        reason: CallEndReason,
+        tell_peer: bool,
+        problem: Option<String>,
+    ) {
+        let record = &mut self.calls[at];
+        record.call.state = CallState::Ended;
+        record.call.ended = Some(reason);
+        record.deadline = None;
+        let id = record.call.id.clone();
+        let peer = record.call.peer.clone();
+        let lasted = record.connected_at.map(|at| at.elapsed());
+        let direction = record.call.direction;
+        if record.prepared {
+            self.actions.push(Action::EndCall { id: id.clone() });
+        }
+        if tell_peer {
+            self.send_signal(&peer, &Signal::Hangup { id });
+        }
+
+        let target = self.canonical(&peer);
+        let text = match problem {
+            Some(problem) => format!("The call with {peer} ended: {problem}"),
+            None => ended_line(&peer, direction, reason, lasted),
+        };
+        let note = self.local_message(&target, MessageKind::Client, text);
+        self.append(note);
+        self.emit_call(at);
+        self.forget_old_calls();
+    }
+
+    fn forget_old_calls(&mut self) {
+        let ended = self.calls.iter().filter(|record| !record.live()).count();
+        let mut extra = ended.saturating_sub(REMEMBERED);
+        self.calls.retain(|record| {
+            if extra > 0 && !record.live() {
+                extra -= 1;
+                return false;
+            }
+            true
+        });
+    }
+
+    fn send_signal(&mut self, nick: &str, signal: &Signal) {
+        if let Ok(line) = MessageBuilder::new("TAGMSG")
+            .tag(call::TAG, Some(signal.to_value()))
+            .param(nick)
+            .build()
+        {
+            self.send_line(line.to_line());
+        }
+    }
+
+    fn emit_call(&mut self, at: usize) {
+        let call = Box::new(self.calls[at].call.clone());
+        self.emit(IrcxEvent::CallUpdated { call });
+    }
+
+    fn in_history(&self, message: &Message) -> bool {
+        message
+            .tag("batch")
+            .and_then(|reference| self.batches.get(reference))
+            .is_some_and(|batch| batch.source != MessageSource::Live)
+    }
+}
+
+fn media(video: bool) -> CallMedia {
+    match video {
+        true => CallMedia::AudioVideo,
+        false => CallMedia::Audio,
+    }
+}
+
+/// The line a call leaves in the conversation once it is over.
+fn ended_line(
+    peer: &str,
+    direction: CallDirection,
+    reason: CallEndReason,
+    lasted: Option<Duration>,
+) -> String {
+    if let Some(lasted) = lasted {
+        return format!("Call with {peer} · {}", clock(lasted));
+    }
+    let incoming = direction == CallDirection::Incoming;
+    match reason {
+        CallEndReason::Unreachable => format!(
+            "Couldn't reach {peer} directly. A STUN or TURN server in Settings → Calls can help."
+        ),
+        CallEndReason::Disconnected => {
+            format!("The call with {peer} ended when the connection dropped")
+        }
+        CallEndReason::PeerLeft => format!("{peer} left before the call connected"),
+        CallEndReason::Declined if incoming => format!("Declined a call from {peer}"),
+        CallEndReason::Declined => format!("{peer} declined the call"),
+        CallEndReason::NoAnswer | CallEndReason::HungUp if incoming => {
+            format!("Missed call from {peer}")
+        }
+        CallEndReason::NoAnswer => format!("{peer} didn't answer"),
+        CallEndReason::HungUp => format!("Call to {peer} ended before it connected"),
+    }
+}
+
+/// `4:12`, or `1:04:12` past the hour.
+fn clock(lasted: Duration) -> String {
+    let seconds = lasted.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    match hours {
+        0 => format!("{minutes}:{seconds:02}"),
+        _ => format!("{hours}:{minutes:02}:{seconds:02}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ircx_ipc::{CallEndReason, CallState, IrcxEvent};
+
+    use super::*;
+    use crate::session::SessionConfig;
+
+    const HANDSHAKE: &str = "eyJ1ZnJhZyI6ImFiY2QifQ==";
+
+    fn session() -> SessionState {
+        let mut session = SessionState::new(SessionConfig {
+            network: "ergo".into(),
+            name: "ergo".into(),
+            host: "127.0.0.1".into(),
+            port: 6667,
+            tls: false,
+            tls_verify: true,
+            socks5_proxy: None,
+            client_certificate: None,
+            nick: "me".into(),
+            alt_nicks: Vec::new(),
+            username: "me".into(),
+            realname: "me".into(),
+            sasl: None,
+            connect_commands: Vec::new(),
+            autojoin: Vec::new(),
+            quit_message: None,
+            part_message: None,
+            away_message: None,
+        });
+        session.registered = true;
+        session.caps.record_available("message-tags batch");
+        session.caps.ack("message-tags batch");
+        session
+    }
+
+    /// A call line from `nick`, as the server relays it.
+    fn from(nick: &str, value: &str) -> String {
+        format!(
+            "@{}={} :{nick}!u@host TAGMSG me",
+            call::TAG,
+            value.replace(' ', "\\s")
+        )
+    }
+
+    /// The call signals among `actions`, in order.
+    fn signals(actions: &[Action]) -> Vec<Signal> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Send { line, .. } => Message::parse(line).ok(),
+                _ => None,
+            })
+            .filter_map(|message| message.tag(call::TAG).and_then(call::parse))
+            .collect()
+    }
+
+    /// The lines a call left in the conversation.
+    fn notes(actions: &[Action]) -> Vec<String> {
+        actions
+            .iter()
+            .filter_map(|action| match action {
+                Action::Emit(event) => match event.as_ref() {
+                    IrcxEvent::MessagesAppended { messages, .. } => Some(messages.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .flatten()
+            .map(|message| message.text)
+            .collect()
+    }
+
+    fn only(session: &SessionState) -> Call {
+        let calls = session.calls();
+        assert_eq!(calls.len(), 1, "{calls:?}");
+        calls[0].clone()
+    }
+
+    fn ring(session: &mut SessionState, nick: &str, id: &str) -> Vec<Action> {
+        session.on_line(&from(nick, &format!("ring {id} 1 audio")))
+    }
+
+    #[test]
+    fn a_call_out_goes_from_ring_to_connected_to_over() {
+        let mut session = session();
+        let (call, actions) = session.start_call("sable", false);
+        let call = call.unwrap();
+        assert_eq!(call.state, CallState::Calling);
+        assert_eq!(
+            signals(&actions),
+            [Signal::Ring {
+                id: call.id.clone(),
+                version: call::VERSION,
+                video: false
+            }]
+        );
+
+        session.on_line(&from("sable", &format!("ringing {}", call.id)));
+        assert_eq!(only(&session).state, CallState::Ringing);
+
+        let actions = session.on_line(&from("sable", &format!("accept {} {HANDSHAKE}", call.id)));
+        assert_eq!(only(&session).state, CallState::Connecting);
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::PrepareCall { id, video: false, remote: Some(remote) }
+                if *id == call.id && remote == HANDSHAKE
+        )));
+
+        let actions = session.call_handshake(&call.id, "b3Vycw==");
+        assert_eq!(
+            signals(&actions),
+            [Signal::Connect {
+                id: call.id.clone(),
+                handshake: "b3Vycw==".into()
+            }]
+        );
+
+        session.call_connected(&call.id);
+        let active = only(&session);
+        assert_eq!(active.state, CallState::Active);
+        assert!(active.connected.is_some());
+
+        let actions = session.hang_up(&call.id);
+        assert_eq!(
+            signals(&actions),
+            [Signal::Hangup {
+                id: call.id.clone()
+            }]
+        );
+        assert!(actions
+            .iter()
+            .any(|action| matches!(action, Action::EndCall { id } if *id == call.id)));
+        assert_eq!(notes(&actions), ["Call with sable · 0:00"]);
+        assert_eq!(only(&session).ended, Some(CallEndReason::HungUp));
+    }
+
+    #[test]
+    fn a_call_in_is_answered_and_connected() {
+        let mut session = session();
+        let actions = ring(&mut session, "sable", "abc");
+        assert_eq!(signals(&actions), [Signal::Ringing { id: "abc".into() }]);
+        let incoming = only(&session);
+        assert_eq!(incoming.state, CallState::Incoming);
+        assert_eq!(incoming.direction, CallDirection::Incoming);
+        assert_eq!(incoming.peer, "sable");
+
+        let (accepted, actions) = session.accept_call("abc", true);
+        accepted.unwrap();
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::PrepareCall { id, video: true, remote: None } if id == "abc"
+        )));
+        // Nothing with an address in it goes out until the media has one.
+        assert!(signals(&actions).is_empty());
+
+        let actions = session.call_handshake("abc", HANDSHAKE);
+        assert_eq!(
+            signals(&actions),
+            [Signal::Accept {
+                id: "abc".into(),
+                handshake: HANDSHAKE.into()
+            }]
+        );
+
+        let actions = session.on_line(&from("sable", "connect abc b3Vycw=="));
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::ConnectCall { id, remote } if id == "abc" && remote == "b3Vycw=="
+        )));
+        // Said twice, it is handed on once.
+        let again = session.on_line(&from("sable", "connect abc b3Vycw=="));
+        assert!(!again
+            .iter()
+            .any(|action| matches!(action, Action::ConnectCall { .. })));
+
+        session.call_connected("abc");
+        assert_eq!(only(&session).state, CallState::Active);
+
+        let actions = session.on_line(&from("sable", "hangup abc"));
+        assert!(signals(&actions).is_empty());
+        assert_eq!(only(&session).ended, Some(CallEndReason::HungUp));
+    }
+
+    #[test]
+    fn nobody_answering_ends_both_sides_with_a_line() {
+        let mut session = session();
+        let (call, _) = session.start_call("sable", false);
+        let id = call.unwrap().id;
+        let later = Instant::now() + RING_FOR + Duration::from_secs(1);
+        let actions = session.expire_calls(later);
+        assert_eq!(signals(&actions), [Signal::Hangup { id }]);
+        assert_eq!(notes(&actions), ["sable didn't answer"]);
+        assert_eq!(only(&session).ended, Some(CallEndReason::NoAnswer));
+
+        let mut session = self::session();
+        ring(&mut session, "sable", "abc");
+        let actions = session.expire_calls(Instant::now() + OFFER_FOR + Duration::from_secs(1));
+        assert!(signals(&actions).is_empty());
+        assert_eq!(notes(&actions), ["Missed call from sable"]);
+    }
+
+    #[test]
+    fn an_answer_that_never_connects_is_unreachable() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", false).0.unwrap();
+        let actions = session.expire_calls(Instant::now() + CONNECT_FOR + Duration::from_secs(1));
+        assert_eq!(signals(&actions), [Signal::Hangup { id: "abc".into() }]);
+        assert!(actions
+            .iter()
+            .any(|action| matches!(action, Action::EndCall { .. })));
+        assert_eq!(only(&session).ended, Some(CallEndReason::Unreachable));
+        assert!(notes(&actions)[0].starts_with("Couldn't reach sable directly"));
+    }
+
+    #[test]
+    fn declining_tells_the_caller() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        let actions = session.decline_call("abc");
+        assert_eq!(signals(&actions), [Signal::Decline { id: "abc".into() }]);
+        assert_eq!(notes(&actions), ["Declined a call from sable"]);
+
+        let mut session = self::session();
+        let id = session.start_call("sable", false).0.unwrap().id;
+        let actions = session.on_line(&from("sable", &format!("decline {id}")));
+        assert_eq!(notes(&actions), ["sable declined the call"]);
+        assert_eq!(only(&session).ended, Some(CallEndReason::Declined));
+    }
+
+    #[test]
+    fn an_ignored_nick_cannot_ring() {
+        let mut session = session();
+        session.set_ignored(vec!["sable".into()]);
+        let actions = ring(&mut session, "sable", "abc");
+        assert!(signals(&actions).is_empty());
+        assert!(session.calls().is_empty());
+    }
+
+    #[test]
+    fn a_ring_from_history_is_not_a_ring() {
+        let mut session = session();
+        session.on_line(":ergo.test BATCH +h1 chathistory sable");
+        let line = format!("@batch=h1;{}", &from("sable", "ring abc 1 audio")[1..]);
+        let actions = session.on_line(&line);
+        session.on_line(":ergo.test BATCH -h1");
+        assert!(signals(&actions).is_empty());
+        assert!(session.calls().is_empty());
+    }
+
+    #[test]
+    fn drops_what_is_not_this_persons_call() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        // Somebody else cannot hang up sable's call.
+        session.on_line(&from("cinder", "hangup abc"));
+        assert_eq!(only(&session).state, CallState::Incoming);
+        // A call line to a channel is nobody's call.
+        session.on_line(&format!(
+            "@{}=ring\\sxyz\\s1\\saudio :cinder!u@host TAGMSG #ircx",
+            call::TAG
+        ));
+        // A version this one does not speak goes unanswered.
+        let actions = session.on_line(&from("cinder", "ring v2 2 audio"));
+        assert!(signals(&actions).is_empty());
+        assert_eq!(session.calls().len(), 1);
+        // A second ring from somebody already ringing is dropped.
+        let actions = ring(&mut session, "sable", "again");
+        assert!(signals(&actions).is_empty());
+        assert_eq!(session.calls().len(), 1);
+    }
+
+    #[test]
+    fn when_both_ring_at_once_both_keep_the_same_call() {
+        let mut session = session();
+        let ours = session.start_call("sable", false).0.unwrap().id;
+        // Their id sorts after ours: ours stands, theirs is dropped.
+        let later = format!("{ours}z");
+        let actions = session.on_line(&from("sable", &format!("ring {later} 1 audio")));
+        assert!(signals(&actions).is_empty());
+        assert_eq!(only(&session).id, ours);
+
+        let mut session = self::session();
+        session.start_call("sable", false).0.unwrap();
+        // Theirs sorts first: ours gives way and theirs rings here.
+        let actions = ring(&mut session, "sable", "0");
+        assert_eq!(signals(&actions), [Signal::Ringing { id: "0".into() }]);
+        let live: Vec<Call> = session
+            .calls()
+            .into_iter()
+            .filter(|call| call.state != CallState::Ended)
+            .collect();
+        assert_eq!(live.len(), 1);
+        assert_eq!(live[0].id, "0");
+    }
+
+    #[test]
+    fn answering_puts_the_running_call_on_hold() {
+        let mut session = session();
+        ring(&mut session, "sable", "first");
+        session.accept_call("first", false).0.unwrap();
+        session.call_connected("first");
+
+        ring(&mut session, "cinder", "second");
+        let (accepted, actions) = session.accept_call("second", false);
+        accepted.unwrap();
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::HoldCall { id, held: true } if id == "first"
+        )));
+        session.call_connected("second");
+
+        // Taking the first off hold holds the second.
+        let actions = session.hold_call("first", false);
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::HoldCall { id, held: true } if id == "second"
+        )));
+        let states: Vec<(String, CallState)> = session
+            .calls()
+            .into_iter()
+            .map(|call| (call.id, call.state))
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ("first".to_string(), CallState::Active),
+                ("second".to_string(), CallState::OnHold)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_server_that_will_not_carry_the_tag_gets_no_calls() {
+        let mut session = session();
+        session
+            .isupport
+            .apply(&["CLIENTTAGDENY=*,-typing".to_string()]);
+        assert!(!session.calls_available());
+        let (started, actions) = session.start_call("sable", false);
+        assert!(started.is_err());
+        assert!(signals(&actions).is_empty());
+
+        let mut session = self::session();
+        session.caps.forget_all();
+        assert!(!session.calls_available());
+        assert!(session.start_call("sable", false).0.is_err());
+        assert!(session.start_call("#ircx", false).0.is_err());
+    }
+
+    #[test]
+    fn leaving_ends_a_ring_but_not_a_connected_call() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        let actions = session.on_line(":sable!u@host QUIT :bye");
+        assert_eq!(notes(&actions), ["sable left before the call connected"]);
+        assert_eq!(only(&session).ended, Some(CallEndReason::PeerLeft));
+
+        let mut session = self::session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", false).0.unwrap();
+        session.call_connected("abc");
+        session.on_line(":sable!u@host QUIT :bye");
+        assert_eq!(only(&session).state, CallState::Active);
+        session.on_disconnected("the connection ended");
+        assert_eq!(only(&session).state, CallState::Active);
+    }
+
+    #[test]
+    fn a_rename_follows_the_call() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        session.on_line(":sable!u@host NICK sable_");
+        assert_eq!(only(&session).peer, "sable_");
+        session.on_line(&from("sable_", "hangup abc"));
+        assert_eq!(only(&session).ended, Some(CallEndReason::HungUp));
+    }
+
+    #[test]
+    fn the_composer_rings_answers_and_hangs_up() {
+        let mut session = session();
+        assert!(matches!(
+            session.dispatch("sable", "/call", None),
+            CommandOutcome::Handled
+        ));
+        let call = only(&session);
+        assert_eq!(
+            (call.peer.as_str(), call.media),
+            ("sable", CallMedia::Audio)
+        );
+        assert!(matches!(
+            session.dispatch("sable", "/hangup", None),
+            CommandOutcome::Handled
+        ));
+        assert_eq!(only(&session).ended, Some(CallEndReason::HungUp));
+
+        let mut session = self::session();
+        session.dispatch("#ircx", "/call cinder video", None);
+        assert_eq!(only(&session).media, CallMedia::AudioVideo);
+        assert!(matches!(
+            session.dispatch("#ircx", "/call", None),
+            CommandOutcome::Rejected(_)
+        ));
+
+        let mut session = self::session();
+        assert!(matches!(
+            session.dispatch("#ircx", "/answer", None),
+            CommandOutcome::Rejected(_)
+        ));
+        ring(&mut session, "sable", "abc");
+        // From anywhere, when only one call is ringing.
+        assert!(matches!(
+            session.dispatch("#ircx", "/answer", None),
+            CommandOutcome::Handled
+        ));
+        assert_eq!(only(&session).state, CallState::Connecting);
+    }
+
+    #[test]
+    fn muting_reaches_the_media_once_there_is_some() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        // Not answered yet: nothing to mute but the record.
+        let actions = session.set_call_muted("abc", true);
+        assert!(!actions
+            .iter()
+            .any(|action| matches!(action, Action::MuteCall { .. })));
+        assert!(only(&session).muted);
+        session.accept_call("abc", false).0.unwrap();
+        let actions = session.set_call_muted("abc", false);
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::MuteCall { id, muted: false } if id == "abc"
+        )));
+    }
+
+    #[test]
+    fn a_device_that_will_not_open_says_so() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", false).0.unwrap();
+        let actions = session.call_failed("abc", Some("No microphone was found".into()));
+        assert_eq!(
+            notes(&actions),
+            ["The call with sable ended: No microphone was found"]
+        );
+        assert_eq!(signals(&actions), [Signal::Hangup { id: "abc".into() }]);
+    }
+
+    #[test]
+    fn a_call_says_how_long_it_lasted() {
+        assert_eq!(clock(Duration::from_secs(252)), "4:12");
+        assert_eq!(clock(Duration::from_secs(3852)), "1:04:12");
+        assert_eq!(clock(Duration::from_secs(5)), "0:05");
+    }
+}

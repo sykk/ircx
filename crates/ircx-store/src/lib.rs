@@ -19,8 +19,8 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ircx_ipc::{
-    ChatMessage, HistoryRequest, NetworkConfig, NetworkId, SaslConfig, SearchHit, SearchRequest,
-    TargetName, TransferSettings,
+    CallSettings, ChatMessage, HistoryRequest, NetworkConfig, NetworkId, SaslConfig, SearchHit,
+    SearchRequest, TargetName, TransferSettings, TurnServer,
 };
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::de::DeserializeOwned;
@@ -234,6 +234,48 @@ mod tests {
         assert_eq!(saved[0].realname, "Sykk, of ircx");
         assert_eq!(saved[0].nick, "sykk");
         assert_eq!(saved[0].autojoin, vec!["#ircx".to_string()]);
+    }
+
+    #[test]
+    fn call_settings_keep_the_turn_password_in_the_keyring() {
+        let store = Store::open_in_memory().unwrap();
+        assert_eq!(store.call_settings().unwrap(), CallSettings::default());
+
+        let turn = |password: Option<&str>| TurnServer {
+            url: "turns:turn.example.org:5349".into(),
+            username: "sykk".into(),
+            password: password.map(Into::into),
+        };
+        let mut settings = CallSettings {
+            stun: Some("stun:stun.example.org".into()),
+            turn: Some(turn(Some("hunter2"))),
+            relay_only: true,
+        };
+        store.save_call_settings(&settings).unwrap();
+
+        let read = store.call_settings().unwrap();
+        assert_eq!(read.turn, Some(turn(None)));
+        assert!(read.relay_only);
+        assert_eq!(store.turn_password().unwrap().as_deref(), Some("hunter2"));
+        let in_sqlite: i64 = store
+            .reading()
+            .query_row(
+                "SELECT count(*) FROM call_settings WHERE turn_username LIKE '%hunter2%'
+                 OR turn_url LIKE '%hunter2%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(in_sqlite, 0);
+
+        // Saving what was read back, with no password, keeps the one kept.
+        store.save_call_settings(&read).unwrap();
+        assert_eq!(store.turn_password().unwrap().as_deref(), Some("hunter2"));
+
+        settings.turn = None;
+        settings.relay_only = false;
+        store.save_call_settings(&settings).unwrap();
+        assert_eq!(store.turn_password().unwrap(), None);
     }
 
     #[test]

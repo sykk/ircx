@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ircx_core::{spawn_network, NetworkHandle, SessionCommand, SessionConfig};
+#[cfg(feature = "calls")]
+use ircx_ipc::Call;
 #[cfg(feature = "dcc")]
 use ircx_ipc::Transfer;
 use ircx_ipc::{

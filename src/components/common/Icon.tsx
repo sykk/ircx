@@ -31,6 +31,14 @@ const PATHS = {
   // Networks, as the globe: the servers this client dials are somewhere else.
   globe:
     "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11M2.5 8h11M8 2.5c1.5 1.7 2.3 3.5 2.3 5.5S9.5 11.8 8 13.5C6.5 11.8 5.7 10 5.7 8S6.5 4.2 8 2.5",
+  // Calls: the handset, the microphone with and without its stroke, hold as
+  // pause, and the handset put down.
+  phone:
+    "M4 2.5h2l1 3-1.5 1a7 7 0 0 0 3.5 3.5l1-1.5 3 1v2a1.5 1.5 0 0 1-1.5 1.5A10.5 10.5 0 0 1 2.5 4 1.5 1.5 0 0 1 4 2.5",
+  mic: "M6 4a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0zM4 8a4 4 0 0 0 8 0M8 12v2",
+  micOff: "M6 4a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0zM4 8a4 4 0 0 0 8 0M8 12v2M2.5 2.5l11 11",
+  pause: "M6 4v8M10 4v8",
+  hangUp: "M2 9.5c3.5-3 8.5-3 12 0l-1.5 2-2.5-1V9c-1.3-.4-2.7-.4-4 0v1.5l-2.5 1z",
 } as const;
 
 export type IconName = keyof typeof PATHS;

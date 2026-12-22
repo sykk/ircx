@@ -5,6 +5,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[cfg(feature = "calls")]
+use ircx_ipc::Call;
 #[cfg(feature = "dcc")]
 use ircx_ipc::Transfer;
 use ircx_ipc::{
@@ -27,6 +29,8 @@ use crate::session::{Action, PageBack, Restored, SessionConfig, SessionState};
 #[cfg(feature = "dcc")]
 use crate::transfers::{TransferEndpoint, TransferJob};
 
+#[cfg(feature = "calls")]
+mod call;
 mod context;
 #[cfg(feature = "dcc")]
 mod transfer;
@@ -57,6 +61,13 @@ fn enforce_stored_sts(config: &mut SessionConfig, policy: StsPolicy) {
 }
 
 const KEEPALIVE: Duration = Duration::from_secs(120);
+
+/// How often calls are checked for a ring or an answer that ran out. A build
+/// without calls has nothing to check and barely wakes for it.
+const CALL_CLOCK: Duration = match cfg!(feature = "calls") {
+    true => Duration::from_secs(1),
+    false => Duration::from_secs(3600),
+};
 
 /// What the Tauri layer asks of a running network.
 pub enum SessionCommand {
@@ -203,6 +214,58 @@ pub enum SessionCommand {
         at: u64,
         /// `None` where the whole file moved.
         failure: Option<String>,
+    },
+    /// Ring somebody.
+    #[cfg(feature = "calls")]
+    StartCall {
+        nick: String,
+        video: bool,
+        reply: oneshot::Sender<Result<Call, String>>,
+    },
+    /// Answer a call that is ringing here.
+    #[cfg(feature = "calls")]
+    AcceptCall {
+        id: String,
+        video: bool,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    #[cfg(feature = "calls")]
+    DeclineCall {
+        id: String,
+    },
+    #[cfg(feature = "calls")]
+    HangUp {
+        id: String,
+    },
+    #[cfg(feature = "calls")]
+    HoldCall {
+        id: String,
+        held: bool,
+    },
+    #[cfg(feature = "calls")]
+    Calls {
+        reply: oneshot::Sender<Vec<Call>>,
+    },
+    /// The media gathered this end's handshake.
+    #[cfg(feature = "calls")]
+    CallHandshake {
+        id: String,
+        handshake: String,
+    },
+    #[cfg(feature = "calls")]
+    CallConnected {
+        id: String,
+    },
+    #[cfg(feature = "calls")]
+    CallFailed {
+        id: String,
+        /// A sentence for the user when the trouble was on this side.
+        problem: Option<String>,
+    },
+    #[cfg(feature = "calls")]
+    SetCallMuted {
+        id: String,
+        muted: bool,
     },
     Disconnect {
         reason: Option<String>,
@@ -353,6 +416,8 @@ async fn run(
         page_backs: Mutex::default(),
         #[cfg(feature = "dcc")]
         transfers: Mutex::default(),
+        #[cfg(feature = "calls")]
+        calls: Mutex::default(),
     };
 
     drive(
@@ -497,6 +562,7 @@ async fn drive(
         let sender = transport.sender();
         let mut written = transport.written();
         let mut keepalive = interval_at(Instant::now() + KEEPALIVE, KEEPALIVE);
+        let mut call_clock = interval_at(Instant::now() + CALL_CLOCK, CALL_CLOCK);
         let mut stop = false;
         let mut upgraded = false;
         let mut reason = String::from("the connection ended");
@@ -526,6 +592,7 @@ async fn drive(
                     Err(_) => break,
                 },
                 _ = keepalive.tick() => session.keepalive(),
+                _ = call_clock.tick() => expire_calls(&mut session),
             };
 
             match context.deliver(actions, Some(&sender)).await {
@@ -570,6 +637,16 @@ async fn drive(
             return;
         }
     }
+}
+
+#[cfg(feature = "calls")]
+fn expire_calls(session: &mut SessionState) -> Vec<Action> {
+    session.expire_calls(std::time::Instant::now())
+}
+
+#[cfg(not(feature = "calls"))]
+fn expire_calls(_: &mut SessionState) -> Vec<Action> {
+    Vec::new()
 }
 
 /// Counts down to the next attempt while still answering the UI, so a user can
@@ -690,6 +767,37 @@ async fn apply(
             context.forget_transfer(&id);
             session.transfer_finished(&id, at, failure)
         }
+        #[cfg(feature = "calls")]
+        SessionCommand::StartCall { nick, video, reply } => {
+            let (started, actions) = session.start_call(&nick, video);
+            let _ = reply.send(started);
+            actions
+        }
+        #[cfg(feature = "calls")]
+        SessionCommand::AcceptCall { id, video, reply } => {
+            let (accepted, actions) = session.accept_call(&id, video);
+            let _ = reply.send(accepted);
+            actions
+        }
+        #[cfg(feature = "calls")]
+        SessionCommand::DeclineCall { id } => session.decline_call(&id),
+        #[cfg(feature = "calls")]
+        SessionCommand::HangUp { id } => session.hang_up(&id),
+        #[cfg(feature = "calls")]
+        SessionCommand::HoldCall { id, held } => session.hold_call(&id, held),
+        #[cfg(feature = "calls")]
+        SessionCommand::Calls { reply } => {
+            let _ = reply.send(session.calls());
+            Vec::new()
+        }
+        #[cfg(feature = "calls")]
+        SessionCommand::CallHandshake { id, handshake } => session.call_handshake(&id, &handshake),
+        #[cfg(feature = "calls")]
+        SessionCommand::CallConnected { id } => session.call_connected(&id),
+        #[cfg(feature = "calls")]
+        SessionCommand::CallFailed { id, problem } => session.call_failed(&id, problem),
+        #[cfg(feature = "calls")]
+        SessionCommand::SetCallMuted { id, muted } => session.set_call_muted(&id, muted),
         SessionCommand::RegisterAccount {
             account,
             password,
@@ -770,6 +878,9 @@ struct Context {
     /// The file transfers with a task behind them.
     #[cfg(feature = "dcc")]
     transfers: Mutex<HashMap<String, RunningTransfer>>,
+    /// Calls with media behind them, by id: what reaches each call's task.
+    #[cfg(feature = "calls")]
+    calls: Mutex<HashMap<String, mpsc::UnboundedSender<call::CallControl>>>,
 }
 
 #[cfg(feature = "dcc")]
@@ -798,6 +909,8 @@ mod tests {
             page_backs: Mutex::default(),
             #[cfg(feature = "dcc")]
             transfers: Mutex::default(),
+            #[cfg(feature = "calls")]
+            calls: Mutex::default(),
         }
     }
 

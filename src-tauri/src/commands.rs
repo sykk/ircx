@@ -4,16 +4,22 @@ use std::path::{Path, PathBuf};
 
 use ircx_core::SessionCommand;
 use ircx_ipc::{
-    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, ChatMessage,
-    CommandOutcome, HistoryRequest, IgnoredPerson, Member, MutedConversation, NetworkConfig,
-    NetworkId, PageBackOutcome, Query, SaslConfig, SaslMechanism, SearchHit, SearchRequest,
-    TargetName, ThemeSource, Transfer, TransferSettings, TraySettings, WatchedPerson,
+    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, Call, CallSettings,
+    ChatMessage, CommandOutcome, HistoryRequest, IgnoredPerson, Member, MutedConversation,
+    NetworkConfig, NetworkId, PageBackOutcome, Query, SaslConfig, SaslMechanism, SearchHit,
+    SearchRequest, TargetName, ThemeSource, Transfer, TransferSettings, TraySettings,
+    WatchedPerson,
 };
 use ircx_store::{in_words, Store, StoreError};
 use tauri::State;
 
 use crate::state::{describe, App};
 
+#[cfg(feature = "calls")]
+mod calls;
+#[cfg(not(feature = "calls"))]
+#[path = "commands/without_calls.rs"]
+mod calls;
 mod export;
 mod history;
 mod messages;
@@ -25,6 +31,7 @@ mod transfers;
 #[path = "commands/without_dcc.rs"]
 mod transfers;
 
+pub use self::calls::*;
 pub use self::export::*;
 pub use self::history::*;
 pub use self::messages::*;
@@ -43,6 +50,7 @@ pub async fn get_snapshot(app: State<'_, App>) -> Result<AppSnapshot, String> {
 pub async fn build_features() -> Result<BuildFeatures, String> {
     Ok(BuildFeatures {
         dcc: cfg!(feature = "dcc"),
+        calls: cfg!(feature = "calls"),
     })
 }
 

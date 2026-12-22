@@ -43,10 +43,13 @@ gtk = "0.18"
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
 [features]
-default = ["dcc"]
+default = ["dcc", "calls"]
 # DCC file transfers. Off, the transfer commands answer that this build has
 # none, and the window hides everything to do with them.
 dcc = ["ircx-core/dcc", "ircx-net/dcc"]
+# Voice and video calls. Off, the call commands answer that this build has
+# none, and the window hides everything to do with them.
+calls = ["ircx-core/calls"]
 # A walk-only escape from the single-instance lock, so a second ircx on this
 # machine does not make every launch exit 0 and hand off to the first.
 walk = []

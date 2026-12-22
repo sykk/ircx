@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
+import { CallPanel } from "@/components/calls/CallPanel";
 import { Composer } from "@/components/composer/Composer";
 import { ContextPanel } from "@/components/drawer/ContextPanel";
 import { ChannelHeader } from "@/components/header/ChannelHeader";
 import { QueryHeader } from "@/components/header/QueryHeader";
 import { Timeline } from "@/components/timeline/Timeline";
 import { useAppStore } from "@/store";
-import { useChannelForView, useView } from "@/store/selectors";
+import { liveCallWith } from "@/lib/calls";
+import { useChannelForView, useQueryForView, useView } from "@/store/selectors";
 import type { ViewId } from "@/store/types";
 import { SERVER_TARGET } from "@/types";
 import { ServerConsole } from "./ServerConsole";
@@ -15,6 +17,11 @@ import { ServerConsole } from "./ServerConsole";
 export function ChatPane({ view }: { view: ViewId | null }) {
   const pane = useView(view);
   const channel = useChannelForView(view);
+  const query = useQueryForView(view);
+  // A query has no member list, so its column is the call's while there is one.
+  const call = useAppStore((s) =>
+    query === undefined ? undefined : liveCallWith(s.calls, query.network, query.nick),
+  );
   const focusView = useAppStore((s) => s.focusView);
   const split = useAppStore((s) => s.viewOrder.length > 1);
   const active = useAppStore((s) => s.activeViewId === view);
@@ -84,6 +91,11 @@ export function ChatPane({ view }: { view: ViewId | null }) {
           {!hidden && channel !== undefined && (
             <div data-ui="roster-column" className="col-start-2 row-start-1 row-end-5 min-h-0">
               <ContextPanel view={view} />
+            </div>
+          )}
+          {call !== undefined && (
+            <div data-ui="call-column" className="col-start-2 row-start-1 row-end-5 min-h-0">
+              <CallPanel call={call} />
             </div>
           )}
           <div className="col-start-1 row-start-4 min-w-0">

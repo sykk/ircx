@@ -34,6 +34,11 @@ impl std::fmt::Display for TlsInfo {
 /// How the server's own certificate is judged, which both configurations settle
 /// before they differ over what to present in return.
 fn verifying(verify: bool) -> ConfigBuilder<ClientConfig, WantsClientCert> {
+    // rustls 0.23.48 deprecated ring's provider because ring has no
+    // post-quantum key exchange; aws-lc-rs has one. Moving to it builds a C
+    // library and grows the binary, so it is a decision of its own. Until it
+    // is made, connections keep ring's X25519 and P-256, as they always had.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let builder = ClientConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()

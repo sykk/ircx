@@ -5,6 +5,9 @@ use crate::StoreError;
 
 const SERVICE: &str = "ircx";
 
+/// Where the TURN server's password is kept.
+pub(crate) const TURN_PASSWORD: &str = "turn-password";
+
 /// Where a channel's key is kept, under a name no network can take: network
 /// ids are the keyring's other entries.
 pub(crate) fn channel_key(network: &str, channel: &str) -> String {

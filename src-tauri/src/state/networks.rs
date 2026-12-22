@@ -241,6 +241,24 @@ impl App {
         moving
     }
 
+    /// Every running network's calls.
+    #[cfg(feature = "calls")]
+    pub async fn calls(&self) -> Vec<Call> {
+        let senders: Vec<mpsc::Sender<SessionCommand>> =
+            self.guard().values().map(NetworkHandle::commands).collect();
+        let mut calls = Vec::new();
+        for sender in senders {
+            let (reply, answer) = oneshot::channel();
+            if sender.send(SessionCommand::Calls { reply }).await.is_err() {
+                continue;
+            }
+            if let Ok(Ok(held)) = timeout(REPLY_TIMEOUT, answer).await {
+                calls.extend(held);
+            }
+        }
+        calls
+    }
+
     /// The host and port a network's connection goes to, which is what the
     /// address in an offer is worked out against.
     #[cfg(feature = "dcc")]

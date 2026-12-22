@@ -1,6 +1,10 @@
 //! Capability negotiation, SASL, session state, and command dispatch.
 
 mod archive;
+#[cfg(feature = "calls")]
+pub mod call;
+#[cfg(feature = "calls")]
+mod calls;
 mod caps;
 mod casemap;
 mod client;

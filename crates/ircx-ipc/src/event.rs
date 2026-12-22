@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{
-    Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network, Query, SaslStatus,
-    Transfer,
+    Call, Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network, Query,
+    SaslStatus, Transfer,
 };
 use crate::{NetworkId, TargetName};
 
@@ -132,6 +132,10 @@ pub enum IrcxEvent {
         emoji: String,
         /// `false` when the tag was `+draft/unreact`.
         active: bool,
+    },
+    /// A call that started ringing, moved on, or ended.
+    CallUpdated {
+        call: Box<Call>,
     },
     /// A file transfer that started, moved, or stopped.
     TransferUpdated {

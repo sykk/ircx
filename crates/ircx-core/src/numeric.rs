@@ -59,6 +59,13 @@ pub const ERR_NOSUCHNICK: u16 = 401;
 pub const ERR_UNKNOWNCOMMAND: u16 = 421;
 pub const RPL_MONONLINE: u16 = 730;
 pub const RPL_MONOFFLINE: u16 = 731;
+pub const RPL_WHOISKEYVALUE: u16 = 760;
+pub const RPL_KEYVALUE: u16 = 761;
+pub const RPL_KEYNOTSET: u16 = 766;
+pub const RPL_METADATASUBOK: u16 = 770;
+pub const RPL_METADATAUNSUBOK: u16 = 771;
+pub const RPL_METADATASUBS: u16 = 772;
+pub const RPL_METADATASYNCLATER: u16 = 774;
 
 /// A sentence a user can act on, or `None` when the numeric is better rendered
 /// as the server's own words.

@@ -28,6 +28,10 @@ impl SessionState {
             return;
         }
 
+        if self.on_metadata_numeric(code, params) {
+            return;
+        }
+
         match code {
             RPL_WELCOME => self.on_welcome(message),
             RPL_ISUPPORT => {

@@ -15,6 +15,7 @@ import {
   useCallClock,
 } from "@/lib/calls";
 import { nickColor } from "@/lib/nickColor";
+import { joinedRoom } from "@/lib/rooms";
 import { useAppStore } from "@/store";
 import { useNetwork, usePerson } from "@/store/selectors";
 import type { Call } from "@/types";
@@ -31,6 +32,7 @@ export function CallPanel({ call }: { call: Call }) {
     () => liveCalls(calls).find((other) => other !== call && other.state === "active"),
     [calls, call],
   );
+  const inRoom = useAppStore((s) => joinedRoom(s.voiceRooms));
   const elapsed = useCallClock(call);
   const closeCallPanel = useAppStore((s) => s.closeCallPanel);
   const [error, setError] = useState<string | null>(null);
@@ -160,6 +162,11 @@ export function CallPanel({ call }: { call: Call }) {
               {running && (
                 <p className="text-[11px] text-[var(--text-muted)]">
                   Accepting puts your call with {running.peer} on hold.
+                </p>
+              )}
+              {inRoom && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Accepting leaves voice in {inRoom.channel}.
                 </p>
               )}
               <AnswerButtons call={call} run={(action) => void run(action)} />

@@ -1,7 +1,8 @@
 import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { ContextMenu, type ContextMenuState } from "@/components/common/ContextMenu";
 import { useAnnounce } from "@/hooks/useAnnounce";
-import { connectedCallOn } from "@/lib/calls";
+import { connectedCallOn, liveCalls } from "@/lib/calls";
+import { addressNoticeSeen, joinedRoom, markAddressNoticeSeen } from "@/lib/rooms";
 import { ipc } from "@/lib/ipc";
 import { sendFileTo } from "@/lib/transfers";
 import { useAppStore } from "@/store";
@@ -125,10 +126,14 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
     });
     return { room: voiceRoom, people, self };
   }, [voiceRoom, members, self]);
-  const toggleRoom = useCallback(
+  // What joining would change, said before it does: the address shared,
+  // once; a call put on hold; another room left.
+  const [joinAsk, setJoinAsk] = useState<{ notes: string[]; notice: boolean } | null>(null);
+  const changeRoom = useCallback(
     (join: boolean) => {
       if (channel === undefined) return;
       setActionError(null);
+      setJoinAsk(null);
       const run = join
         ? ipc.joinVoiceRoom(channel.network, channel.name)
         : ipc.leaveVoiceRoom(channel.network);
@@ -137,6 +142,32 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
       });
     },
     [channel],
+  );
+  const toggleRoom = useCallback(
+    async (join: boolean) => {
+      if (!join || channel === undefined) return changeRoom(join);
+      const state = useAppStore.getState();
+      const notes: string[] = [];
+      const relayOnly = addressNoticeSeen()
+        ? true
+        : await ipc.callSettings().then(
+            (settings) => settings.relayOnly,
+            () => false,
+          );
+      const notice = !relayOnly;
+      if (notice) {
+        notes.push(
+          "The people in the room can see your IP address. Turn on relay only in Settings › Calls to hide it.",
+        );
+      }
+      const call = liveCalls(state.calls).find((one) => one.state === "active");
+      if (call) notes.push(`Joining puts your call with ${call.peer} on hold.`);
+      const other = joinedRoom(state.voiceRooms);
+      if (other && other.channel !== channel.name) notes.push(`Joining leaves voice in ${other.channel}.`);
+      if (notes.length === 0) return changeRoom(true);
+      setJoinAsk({ notes, notice });
+    },
+    [channel, changeRoom],
   );
 
   const openMemberMenu = useCallback(
@@ -316,7 +347,13 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
             joinedCount={joined.count}
             call={call}
             room={room}
-            onRoom={toggleRoom}
+            onRoom={(join) => void toggleRoom(join)}
+            joinAsk={joinAsk?.notes ?? null}
+            onJoinAnswer={(yes) => {
+              if (!yes) return setJoinAsk(null);
+              if (joinAsk?.notice) markAddressNoticeSeen();
+              changeRoom(true);
+            }}
             onShowCall={showCall}
             now={now}
             onSelect={(member) => {

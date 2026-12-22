@@ -1,9 +1,11 @@
 import { useState } from "react";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { callAction, callCommands, isPanelShown, liveCalls, stateWords, useCallClock } from "@/lib/calls";
+import { ipc } from "@/lib/ipc";
+import { joinedRoom } from "@/lib/rooms";
 import { useAppStore } from "@/store";
 import { useNetwork } from "@/store/selectors";
-import type { Call } from "@/types";
+import type { Call, VoiceRoom } from "@/types";
 import { RoundButton } from "./RoundButton";
 
 /** The call the reader has walked away from, at the foot of the sidebar: whose
@@ -16,7 +18,85 @@ export function CallBar() {
     const running = mine.find((one) => one.state !== "onHold") ?? mine[0];
     return running !== undefined && !isPanelShown(s, running) ? running : undefined;
   });
-  return call === undefined ? null : <Bar key={call.id} call={call} />;
+  const room = useAppStore((s) => (s.features.calls ? joinedRoom(s.voiceRooms) : undefined));
+  return (
+    <>
+      {call !== undefined && <Bar key={call.id} call={call} />}
+      {room !== undefined && <RoomBar room={room} />}
+    </>
+  );
+}
+
+/** The voice room the reader is in, wherever they are reading. */
+function RoomBar({ room }: { room: VoiceRoom }) {
+  const network = useNetwork(room.network);
+  const showTarget = useAppStore((s) => s.showTarget);
+  const [error, setError] = useState<string | null>(null);
+  useAnnounce(error);
+
+  const run = async (action: () => Promise<unknown>) => setError(await callAction(action));
+  const count = room.people.length + 1;
+  const talking = room.people.filter((person) => person.speaking).map((person) => person.nick);
+  const goThere = () => showTarget({ network: room.network, target: room.channel });
+
+  return (
+    <section
+      aria-label={`Voice in ${room.channel}`}
+      data-ui="room-bar"
+      className="mx-2 mb-2 flex flex-col gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] p-2.5"
+    >
+      <button
+        type="button"
+        aria-label={`Go to ${room.channel}`}
+        onClick={goThere}
+        className="flex min-w-0 items-center gap-2 rounded-[var(--radius-sm)] text-left hover:bg-[var(--surface-hover)]"
+      >
+        <span className="size-2 shrink-0 rounded-full bg-[var(--state-connected)]" />
+        <span className="flex min-w-0 flex-col leading-[1.35]">
+          <span className="truncate text-[12px] font-semibold text-[var(--state-connected)]">
+            Voice · {room.channel}
+          </span>
+          <span className="truncate text-[10.5px] text-[var(--text-secondary)]">
+            {[
+              network?.name ?? room.network,
+              talking.length > 0 ? `${talking.join(", ")} talking` : `${count} in voice`,
+            ].join(" · ")}
+          </span>
+        </span>
+      </button>
+
+      <div className="flex flex-wrap justify-between gap-2">
+        <RoundButton
+          large
+          icon={room.muted ? "micOff" : "mic"}
+          label={room.muted ? "Unmute" : "Mute"}
+          tone={room.muted ? "off" : "plain"}
+          onClick={() => void run(() => ipc.setRoomMuted(room.network, !room.muted))}
+        />
+        <RoundButton
+          large
+          icon={room.deafened ? "headphonesOff" : "headphones"}
+          label={room.deafened ? "Undeafen" : "Deafen"}
+          tone={room.deafened ? "off" : "plain"}
+          onClick={() => void run(() => ipc.setRoomDeafened(room.network, !room.deafened))}
+        />
+        <RoundButton large icon="arrowRight" label={`Go to ${room.channel}`} onClick={goThere} />
+        <RoundButton
+          large
+          icon="hangUp"
+          label="Leave voice"
+          tone="danger"
+          onClick={() => void run(() => ipc.leaveVoiceRoom(room.network))}
+        />
+      </div>
+
+      {error !== null && (
+        <p role="alert" className="text-[11px] text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+    </section>
+  );
 }
 
 function Bar({ call }: { call: Call }) {

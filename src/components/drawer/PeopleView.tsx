@@ -24,6 +24,9 @@ interface PeopleViewProps {
    * roster entries. */
   room: { room: VoiceRoom; people: readonly RoomMember[]; self: Member | undefined } | undefined;
   onRoom: (join: boolean) => void;
+  /** What joining would change, while the reader is asked; null otherwise. */
+  joinAsk: readonly string[] | null;
+  onJoinAnswer: (join: boolean) => void;
   now: number;
   onSelect: (member: Member) => void;
   onMenu: (member: Member, x: number, y: number) => void;
@@ -51,6 +54,8 @@ export function PeopleView({
   onBrowse,
   onShowCall,
   onRoom,
+  joinAsk,
+  onJoinAnswer,
 }: PeopleViewProps) {
   const regulars = useMemo(() => regularsOf(members), [members]);
   const named = new Set(
@@ -137,6 +142,34 @@ export function PeopleView({
               />
             ))}
           </div>
+          {joinAsk !== null && (
+            <div
+              role="alertdialog"
+              aria-label="Join voice"
+              className="mx-1 mb-1.5 flex flex-col gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] p-2 text-[11.5px] text-[var(--text-secondary)]"
+            >
+              {joinAsk.map((note) => (
+                <p key={note}>{note}</p>
+              ))}
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  autoFocus
+                  onClick={() => onJoinAnswer(true)}
+                  className="h-6 flex-1 rounded-[var(--radius-sm)] bg-[var(--accent)] font-medium text-[var(--text-inverse)] hover:bg-[var(--accent-hover)]"
+                >
+                  Join
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onJoinAnswer(false)}
+                  className="h-6 flex-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
           {room.people.length === 0 && !room.room.joined && (
             <p className="px-2 pb-1 text-[11px] text-[var(--text-muted)]">Nobody is in voice</p>
           )}

@@ -47,6 +47,9 @@ const PATHS = {
   micOff: "M6 4a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0zM4 8a4 4 0 0 0 8 0M8 12v2M2.5 2.5l11 11",
   pause: "M6 4v8M10 4v8",
   hangUp: "M2 9.5c3.5-3 8.5-3 12 0l-1.5 2-2.5-1V9c-1.3-.4-2.7-.4-4 0v1.5l-2.5 1z",
+  // Hearing the room, as headphones, and struck through when deafened.
+  headphones: "M3 10V8a5 5 0 0 1 10 0v2M3 10h2v3.5H3zM11 10h2v3.5h-2z",
+  headphonesOff: "M3 10V8a5 5 0 0 1 10 0v2M3 10h2v3.5H3zM11 10h2v3.5h-2zM2 2.5l12 11",
   // The camera, as a box with its lens to one side, and struck through.
   video: "M2.5 4.5h8v7h-8zM10.5 7l3-2v6l-3-2",
   videoOff: "M2.5 4.5h8v7h-8zM10.5 7l3-2v6l-3-2M2 2.5l12 11",

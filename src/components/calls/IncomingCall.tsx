@@ -3,6 +3,7 @@ import { Icon } from "@/components/common/Icon";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { callAction, callCommands, isPanelShown, liveCalls } from "@/lib/calls";
 import { nickColor } from "@/lib/nickColor";
+import { joinedRoom } from "@/lib/rooms";
 import { useAppStore } from "@/store";
 import { useNetwork } from "@/store/selectors";
 import type { Call } from "@/types";
@@ -22,6 +23,7 @@ function Prompt({ call }: { call: Call }) {
   const network = useNetwork(call.network);
   const nickColors = useAppStore((s) => s.presentation.nickColors);
   const running = useAppStore((s) => liveCalls(s.calls).find((one) => one.state === "active"));
+  const inRoom = useAppStore((s) => joinedRoom(s.voiceRooms));
   const [error, setError] = useState<string | null>(null);
   useAnnounce(error);
 
@@ -50,6 +52,11 @@ function Prompt({ call }: { call: Call }) {
       {running && (
         <p className="text-[11px] text-[var(--text-muted)]">
           Accepting puts your call with {running.peer} on hold.
+        </p>
+      )}
+      {inRoom && (
+        <p className="text-[11px] text-[var(--text-muted)]">
+          Accepting leaves voice in {inRoom.channel}.
         </p>
       )}
       <AnswerButtons

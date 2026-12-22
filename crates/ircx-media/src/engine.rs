@@ -17,7 +17,7 @@ use tracing::{debug, warn};
 use crate::peer::{Peer, PeerOutput};
 use crate::stun;
 use crate::turn::{self, Handled, Turn};
-use crate::video::{is_keyframe, Decoding, Encoded, Encoding, Frame};
+use crate::video::{is_keyframe, Decoding, Encoded, Encoding, Frame, Shown};
 use crate::voice::{Decoder, Voice, PACKET};
 use crate::{MediaError, FRAME, RATE};
 
@@ -95,13 +95,13 @@ pub struct CallSetup {
     pub video: Option<VideoLink>,
 }
 
-/// A video call's pictures: the camera's frames in, the other side's out.
+/// A video call's pictures: the camera's frames in, everyone else's out.
 pub struct VideoLink {
     /// Frames to send, already the call's size; `None` with the camera off.
     pub camera: Option<std::sync::mpsc::Receiver<Frame>>,
-    /// The other side's frames, decoded. One the window is not ready for is
-    /// dropped, never queued.
-    pub screen: mpsc::Sender<Frame>,
+    /// The other side's frames, decoded, each with whose it is. One the
+    /// window is not ready for is dropped, never queued.
+    pub screen: mpsc::Sender<Shown>,
 }
 
 #[derive(Clone, Debug)]
@@ -303,14 +303,25 @@ struct Member {
     last_packet: Instant,
     lost_since: Option<Instant>,
     asked_for_keyframe: Option<Instant>,
+    pictures: Option<Decoding>,
+    /// A frame only makes sense after the ones before it: after any were
+    /// left out, nothing goes to this peer until the next keyframe.
+    send_from_keyframe: bool,
     /// Decoded sound waiting to be mixed.
     heard: VecDeque<f32>,
     gone: Option<Gone>,
 }
 
 impl Member {
-    fn new(key: String, peer: Peer, now: Instant) -> Result<Self, MediaError> {
+    fn new(
+        key: String,
+        peer: Peer,
+        now: Instant,
+        screen: Option<&mpsc::Sender<Shown>>,
+    ) -> Result<Self, MediaError> {
         Ok(Self {
+            pictures: screen.map(|screen| Decoding::start(key.clone(), screen.clone())),
+            send_from_keyframe: true,
             key,
             peer,
             voice: Decoder::new()?,
@@ -385,24 +396,17 @@ async fn run(
         }
     }
 
-    let video = setup.video.is_some();
-    let (mut encoding, decoding) = match setup.video {
-        Some(link) => (
-            link.camera.map(Encoding::start),
-            Some(Decoding::start(link.screen)),
-        ),
+    let (mut encoding, screen) = match setup.video {
+        Some(link) => (link.camera.map(Encoding::start), Some(link.screen)),
         None => (None, None),
     };
+    let video = screen.is_some();
     let mut voice = Voice::new()?;
     let mut members: Vec<Member> = Vec::new();
     let mut held = false;
     let mut deafened = false;
     let mut speaking = (false, Vec::new());
     let mut microphone_gave = Instant::now();
-    // A frame only makes sense after the ones before it. Whenever some were
-    // left out, nothing is sent until this side's next keyframe, and nothing
-    // shown until the other side's.
-    let mut send_from_keyframe = true;
     let mut frame = [0.0; FRAME];
     let mut clock = interval(Duration::from_millis(10));
     clock.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -453,7 +457,7 @@ async fn run(
                         }
                     }
                     PeerOutput::Video { frame, follows } => {
-                        let Some(decoding) = decoding.as_ref().filter(|_| !held) else {
+                        let Some(pictures) = member.pictures.as_ref().filter(|_| !held) else {
                             continue;
                         };
                         let now = Instant::now();
@@ -464,7 +468,7 @@ async fn run(
                             member.asked_for_keyframe = Some(now);
                         }
                         match member.asked_for_keyframe {
-                            None => decoding.decode(frame),
+                            None => pictures.decode(frame),
                             Some(asked) if now.duration_since(asked) > KEYFRAME_WITHIN => {
                                 member.peer.request_keyframe();
                                 member.asked_for_keyframe = Some(now);
@@ -513,24 +517,29 @@ async fn run(
                 }
             }
             encoded = next_encoded(&mut encoding) => match encoded {
-                Some(encoded) => match members.first_mut().filter(|member| member.connected && !held) {
-                    Some(member) => {
-                        if !send_from_keyframe || is_keyframe(&encoded.data) {
-                            send_from_keyframe = false;
+                Some(encoded) => {
+                    let keyframe = is_keyframe(&encoded.data);
+                    for member in &mut members {
+                        if !member.connected || held {
+                            member.send_from_keyframe = true;
+                        } else if !member.send_from_keyframe || keyframe {
+                            member.send_from_keyframe = false;
                             member.peer.send_video(Instant::now(), &encoded.data, encoded.time);
                         }
                     }
-                    None => send_from_keyframe = true,
-                },
+                }
                 // The camera went: no pictures until another is set.
                 None => encoding = None,
             },
             _ = clock.tick() => {
                 let now = Instant::now();
-                if decoding.as_ref().is_some_and(Decoding::wants_keyframe) {
-                    if let Some(member) = members.first_mut() {
+                for member in &mut members {
+                    if member.pictures.as_ref().is_some_and(Decoding::wants_keyframe) {
                         member.peer.request_keyframe();
                     }
+                }
+                if let Some(encoding) = &encoding {
+                    encoding.set_peers(members.iter().filter(|member| member.connected).count());
                 }
                 let connected = members.iter().any(|member| member.connected);
                 loop {
@@ -608,8 +617,6 @@ async fn run(
                 Some(Control::AddPeer(key, offer)) => {
                     let refused = if members.iter().any(|member| member.key == key) {
                         Some("that peer is in the call already")
-                    } else if video && !members.is_empty() {
-                        Some("a video call has room for one peer only")
                     } else if members.len() >= MOST_PEERS {
                         Some("the call is full")
                     } else {
@@ -623,7 +630,7 @@ async fn run(
                     };
                     match made {
                         Ok((peer, handshake)) => {
-                            members.push(Member::new(key.clone(), peer, now)?);
+                            members.push(Member::new(key.clone(), peer, now, screen.as_ref())?);
                             let _ = events.send(MediaEvent::Handshake {
                                 id: id.clone(),
                                 peer: key,
@@ -662,7 +669,7 @@ async fn run(
                         if let Some(encoding) = &encoding {
                             encoding.want_keyframe();
                         }
-                        if let Some(member) = members.first_mut().filter(|_| decoding.is_some()) {
+                        for member in members.iter_mut().filter(|member| member.pictures.is_some()) {
                             member.peer.request_keyframe();
                             member.asked_for_keyframe = Some(Instant::now());
                         }
@@ -1530,7 +1537,7 @@ mod tests {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         while shown.len() < 24 {
             match tokio::time::timeout_at(deadline, shown_b.recv()).await {
-                Ok(Some(frame)) => shown.push(frame),
+                Ok(Some(picture)) => shown.push(picture.frame),
                 _ => break,
             }
         }
@@ -1553,7 +1560,7 @@ mod tests {
             media.set_held(false);
             let resumed = tokio::time::timeout(Duration::from_millis(1500), shown_b.recv()).await;
             let picture = resumed.expect("pictures again").expect("a picture");
-            assert!(picture.brightness().abs_diff(expected) < 12);
+            assert!(picture.frame.brightness().abs_diff(expected) < 12);
         }
     }
 }

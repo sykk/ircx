@@ -9,6 +9,13 @@ pub const FPS: u32 = 24;
 #[cfg(feature = "video")]
 const KBPS: u32 = 600;
 
+/// A decoded picture, and whose it is.
+#[derive(Debug)]
+pub struct Shown {
+    pub peer: String,
+    pub frame: Frame,
+}
+
 /// One picture, planar I420 and tightly packed: the Y plane, then U, then V,
 /// each chroma plane half the size each way, rounded up.
 #[derive(Clone, PartialEq, Eq)]
@@ -209,7 +216,7 @@ mod threads {
 
     use tokio::sync::mpsc;
 
-    use super::Frame;
+    use super::{Frame, Shown};
 
     pub(crate) struct Encoded {
         pub(crate) data: Vec<u8>,
@@ -229,12 +236,14 @@ mod threads {
         }
 
         pub(crate) fn want_keyframe(&self) {}
+
+        pub(crate) fn set_peers(&self, _peers: usize) {}
     }
 
     pub(crate) struct Decoding;
 
     impl Decoding {
-        pub(crate) fn start(_screen: mpsc::Sender<Frame>) -> Decoding {
+        pub(crate) fn start(_peer: String, _screen: mpsc::Sender<Shown>) -> Decoding {
             Decoding
         }
 
@@ -248,7 +257,7 @@ mod threads {
 
 #[cfg(feature = "video")]
 mod threads {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
     use std::sync::{mpsc as sync, Arc};
     use std::thread;
     use std::time::Instant;
@@ -256,7 +265,7 @@ mod threads {
     use tokio::sync::mpsc;
     use tracing::warn;
 
-    use super::{Frame, FPS, KBPS};
+    use super::{Frame, Shown, FPS, KBPS};
     use crate::vpx::{Decoder, Encoder};
 
     /// One compressed frame, and when it was taken in 90 kHz ticks.
@@ -271,17 +280,35 @@ mod threads {
     pub(crate) struct Encoding {
         pub(crate) packets: mpsc::UnboundedReceiver<Encoded>,
         keyframe: Arc<AtomicBool>,
+        kbps: Arc<AtomicU32>,
     }
+
+    /// What one picture stream may take: the upload is shared between
+    /// everyone it goes to, down to a floor a picture still holds up at.
+    const UPLOAD_KBPS: u32 = 1500;
+    const LEAST_KBPS: u32 = 300;
 
     impl Encoding {
         pub(crate) fn start(camera: sync::Receiver<Frame>) -> Encoding {
             let (out, packets) = mpsc::unbounded_channel();
             let keyframe = Arc::new(AtomicBool::new(true));
-            let wanted = keyframe.clone();
+            let kbps = Arc::new(AtomicU32::new(KBPS));
+            let (wanted, rate) = (keyframe.clone(), kbps.clone());
             let _ = thread::Builder::new()
                 .name("ircx-video-out".into())
-                .spawn(move || encode(camera, out, wanted));
-            Encoding { packets, keyframe }
+                .spawn(move || encode(camera, out, wanted, rate));
+            Encoding {
+                packets,
+                keyframe,
+                kbps,
+            }
+        }
+
+        /// How many the pictures go to, which sets how much each may take.
+        pub(crate) fn set_peers(&self, peers: usize) {
+            let each = UPLOAD_KBPS / peers.max(1) as u32;
+            self.kbps
+                .store(each.clamp(LEAST_KBPS, KBPS), Ordering::Relaxed);
         }
 
         /// The other side lost its place; the next frame starts afresh.
@@ -294,19 +321,21 @@ mod threads {
         camera: sync::Receiver<Frame>,
         out: mpsc::UnboundedSender<Encoded>,
         keyframe: Arc<AtomicBool>,
+        kbps: Arc<AtomicU32>,
     ) {
         let started = Instant::now();
-        let mut encoder: Option<Encoder> = None;
+        let mut encoder: Option<(Encoder, u32)> = None;
         while let Ok(mut frame) = camera.recv() {
             while let Ok(newer) = camera.try_recv() {
                 frame = newer;
             }
-            let fits = encoder
-                .as_ref()
-                .is_some_and(|e| e.width == frame.width && e.height == frame.height);
+            let rate = kbps.load(Ordering::Relaxed);
+            let fits = encoder.as_ref().is_some_and(|(e, at)| {
+                e.width == frame.width && e.height == frame.height && *at == rate
+            });
             if !fits {
-                match Encoder::new(frame.width, frame.height, KBPS, FPS * 3) {
-                    Ok(made) => encoder = Some(made),
+                match Encoder::new(frame.width, frame.height, rate, FPS * 3) {
+                    Ok(made) => encoder = Some((made, rate)),
                     Err(why) => {
                         warn!(%why, "video cannot be sent");
                         return;
@@ -314,7 +343,7 @@ mod threads {
                 }
                 keyframe.store(true, Ordering::Relaxed);
             }
-            let Some(encoder) = encoder.as_mut() else {
+            let Some((encoder, _)) = encoder.as_mut() else {
                 return;
             };
             let time = (started.elapsed().as_micros() * 9 / 100) as u64;
@@ -346,7 +375,7 @@ mod threads {
     }
 
     impl Decoding {
-        pub(crate) fn start(screen: mpsc::Sender<Frame>) -> Decoding {
+        pub(crate) fn start(peer: String, screen: mpsc::Sender<Shown>) -> Decoding {
             let (input, compressed) = sync::channel::<Vec<u8>>();
             let wants_keyframe = Arc::new(AtomicBool::new(false));
             let wants = wants_keyframe.clone();
@@ -366,8 +395,12 @@ mod threads {
                                 for frame in frames {
                                     // A window that is behind skips frames
                                     // rather than queueing them.
+                                    let shown = Shown {
+                                        peer: peer.clone(),
+                                        frame,
+                                    };
                                     if let Err(mpsc::error::TrySendError::Closed(_)) =
-                                        screen.try_send(frame)
+                                        screen.try_send(shown)
                                     {
                                         return;
                                     }

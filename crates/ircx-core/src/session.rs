@@ -125,7 +125,10 @@ pub enum Action {
     #[cfg(feature = "calls")]
     PrepareCall {
         id: String,
+        /// Whether the call carries pictures at all.
         video: bool,
+        /// Whether this side's camera starts on.
+        camera: bool,
         remote: Option<String>,
     },
     /// The other end's handshake, for a call already prepared.
@@ -149,6 +152,11 @@ pub enum Action {
     MuteCall {
         id: String,
         muted: bool,
+    },
+    #[cfg(feature = "calls")]
+    CameraCall {
+        id: String,
+        on: bool,
     },
     /// Close the connection and stop retrying.
     Close,

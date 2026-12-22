@@ -5,6 +5,7 @@ export type SectionId =
   | "appearance"
   | "notifications"
   | "transfers"
+  | "calls"
   | "privacy"
   | "diagnostics"
   | "networks";
@@ -20,6 +21,7 @@ export const SECTIONS: readonly Section[] = [
   { id: "appearance", name: "Appearance", icon: "droplet" },
   { id: "notifications", name: "Notifications", icon: "bell" },
   { id: "transfers", name: "Transfers", icon: "tray" },
+  { id: "calls", name: "Calls", icon: "phone" },
   { id: "privacy", name: "Privacy", icon: "shield" },
   { id: "diagnostics", name: "Diagnostics", icon: "settings" },
   { id: "networks", name: "Networks", icon: "globe" },
@@ -28,5 +30,6 @@ export const SECTIONS: readonly Section[] = [
 /** Whether this build has a section at all. */
 export function hasSection(id: SectionId, features: BuildFeatures): boolean {
   if (id === "transfers") return features.dcc;
+  if (id === "calls") return features.calls;
   return true;
 }

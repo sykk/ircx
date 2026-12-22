@@ -14,6 +14,41 @@ pub async fn set_call_settings() -> Result<(), String> {
     Err(NO_CALLS.into())
 }
 
+#[tauri::command]
+pub async fn list_audio_devices() -> Result<AudioDevices, String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn list_cameras() -> Result<Vec<MediaDevice>, String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn set_call_camera() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn watch_call_video() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn unwatch_call_video() -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn test_microphone() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn stop_microphone_test() -> Result<(), String> {
+    Ok(())
+}
+
 /// No calls to list, which is not an error.
 #[tauri::command]
 pub async fn list_calls() -> Result<Vec<Call>, String> {

@@ -100,6 +100,18 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
               <Icon name="phone" size={16} />
             </HeaderButton>
           )}
+          {calls && !inCall && canCarryCalls(network) && (
+            <HeaderButton
+              label={`Video call ${query.nick}`}
+              onClick={() =>
+                void callAction(() => callCommands.start(query.network, query.nick, true)).then(
+                  setError,
+                )
+              }
+            >
+              <Icon name="video" size={16} />
+            </HeaderButton>
+          )}
           <HeaderButton label={`Search ${query.nick}`} onClick={() => openSearch()}>
             <SearchIcon size={16} />
           </HeaderButton>

@@ -41,10 +41,29 @@ impl Context {
 
     /// Puts a call's media on its own task.
     #[cfg(feature = "calls")]
-    pub(super) fn start_call(&self, id: String, video: bool, remote: Option<String>) {
+    pub(super) fn start_call(&self, id: String, video: bool, camera: bool, remote: Option<String>) {
         let (control, commands) = mpsc::unbounded_channel();
         let inbox = self.own_inbox.clone();
-        tokio::spawn(call::run_call(id.clone(), video, remote, inbox, commands));
+        // Read when the call starts, so a change made during one waits for
+        // the next.
+        let mut settings = self.store.call_settings().unwrap_or_else(|error| {
+            warn!(%error, "could not read the call settings; calling without them");
+            ircx_ipc::CallSettings::default()
+        });
+        if let Some(turn) = settings.turn.as_mut() {
+            turn.password = self.store.turn_password().unwrap_or_else(|error| {
+                warn!(%error, "could not read the TURN password");
+                None
+            });
+        }
+        tokio::spawn(call::run_call(
+            id.clone(),
+            call::Media { video, camera },
+            remote,
+            settings,
+            inbox,
+            commands,
+        ));
         self.running_calls().insert(id, control);
     }
 
@@ -186,7 +205,12 @@ impl Context {
                     }
                 }
                 #[cfg(feature = "calls")]
-                Action::PrepareCall { id, video, remote } => self.start_call(id, video, remote),
+                Action::PrepareCall {
+                    id,
+                    video,
+                    camera,
+                    remote,
+                } => self.start_call(id, video, camera, remote),
                 #[cfg(feature = "calls")]
                 Action::ConnectCall { id, remote } => {
                     self.tell_call(&id, call::CallControl::Complete(remote));
@@ -197,6 +221,8 @@ impl Context {
                 Action::MuteCall { id, muted } => {
                     self.tell_call(&id, call::CallControl::Muted(muted));
                 }
+                #[cfg(feature = "calls")]
+                Action::CameraCall { id, on } => self.tell_call(&id, call::CallControl::Camera(on)),
                 // Dropping the sender ends the call's task, and with it the
                 // connection and the sound devices.
                 #[cfg(feature = "calls")]

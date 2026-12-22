@@ -299,6 +299,44 @@ default features, `main` at 2b0882d against `chore/remove-plugins` at 2c39a5e on
 2026-12-22, one machine, one target directory, the two builds minutes apart.
 That is the wasmtime host and the embedded Uploads plugin together.
 
+### Calls
+
+| | measured | bytes | |
+|---|---|---|---|
+| the application binary, default features | 2026-12-22 | 29,383,064 | 28.02 MiB |
+| the same, without `calls` | 2026-12-22 | 23,805,272 | 22.70 MiB |
+
+**Voice and video calls add 5,577,792 bytes, 5.32 MiB, 23%.** That is
+`ircx-media`: str0m for the connection, `opus-pure`, sonora's echo
+cancellation and noise suppression, cpal, nokhwa for the camera and the
+generated libvpx bindings. It is also the session's call handling and the
+window's call panel, settings page and video drawing. libvpx itself is
+**not** in this figure: on this Linux build it is the system's shared
+library, loaded at run time. Release builds link it statically from vcpkg,
+which will add its own size on top, and that has not been measured.
+
+**Covers:** `npm run tauri build -- --no-bundle`, then
+`npm run tauri build -- --no-bundle --features dcc -- --no-default-features`,
+back to back from one tree (`fe30a48` on `feat/calls-ui-video`) in one target
+directory, which took 372 s and 274 s. Release profile as above, Linux x86-64,
+`stat -c%s` on `target/release/ircx`. **Excludes** packaging. The split
+between audio and video was not measured.
+
+#### What a video frame costs
+
+| at 640×360 | encode | decode |
+|---|---|---|
+| a frame, three runs of 480 | 0.92, 0.93, 0.95 ms | 0.22 ms each time |
+
+A call at 24 frames a second therefore spends about 22 ms a second encoding
+and 5 ms decoding, on one core of an AMD Ryzen 7 5800H: about 3% of one core.
+Measured by `measure_vp8_per_frame` in `crates/ircx-media/src/video.rs`, run as
+`cargo test --release -p ircx-media --lib measure_vp8 -- --ignored --nocapture`,
+on libvpx 1.17 with the call's settings (realtime, CPU-used 10, 600 kbit/s).
+**The pictures are a moving test pattern**, which came out at 130 kbit/s,
+far under the 600 the encoder is allowed. A camera's picture is harder to
+compress and will cost more on both sides; no camera was attached.
+
 ### A build without DCC or uploads
 
 Historical: uploads stopped being a feature when they became a plugin, and DCC
@@ -1419,6 +1457,11 @@ no account.
 ## Not measured
 
 - macOS and Windows. Everything here is Linux x86-64.
+- **What a video call costs the window.** The other side's pictures and the
+  self-view reach the window as raw I420 through a Tauri channel: 345,600
+  bytes a picture, at 24 and 8 a second, about 11 MB/s. What that costs
+  WebKitGTK in CPU and memory, and whether frames are dropped there, needs a
+  running video call and has not been measured. Neither has a call's memory.
 - **When a restored conversation is on screen.** Startup with a populated
   archive and dialling networks is measured above, up to the frame that puts
   ircx on screen. The later frame that puts the messages there is not

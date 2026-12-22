@@ -39,6 +39,9 @@ const PATHS = {
   micOff: "M6 4a2 2 0 0 1 4 0v4a2 2 0 0 1-4 0zM4 8a4 4 0 0 0 8 0M8 12v2M2.5 2.5l11 11",
   pause: "M6 4v8M10 4v8",
   hangUp: "M2 9.5c3.5-3 8.5-3 12 0l-1.5 2-2.5-1V9c-1.3-.4-2.7-.4-4 0v1.5l-2.5 1z",
+  // The camera, as a box with its lens to one side, and struck through.
+  video: "M2.5 4.5h8v7h-8zM10.5 7l3-2v6l-3-2",
+  videoOff: "M2.5 4.5h8v7h-8zM10.5 7l3-2v6l-3-2M2 2.5l12 11",
 } as const;
 
 export type IconName = keyof typeof PATHS;

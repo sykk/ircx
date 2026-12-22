@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 
 use ircx_core::SessionCommand;
 use ircx_ipc::{
-    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, Call, CallSettings,
-    ChatMessage, CommandOutcome, HistoryRequest, IgnoredPerson, Member, MutedConversation,
-    NetworkConfig, NetworkId, PageBackOutcome, Query, SaslConfig, SaslMechanism, SearchHit,
-    SearchRequest, TargetName, ThemeSource, Transfer, TransferSettings, TraySettings,
+    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, AudioDevices, BuildFeatures, Call,
+    CallSettings, ChatMessage, CommandOutcome, HistoryRequest, IgnoredPerson, MediaDevice, Member,
+    MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, Query, SaslConfig, SaslMechanism,
+    SearchHit, SearchRequest, TargetName, ThemeSource, Transfer, TransferSettings, TraySettings,
     WatchedPerson,
 };
 use ircx_store::{in_words, Store, StoreError};

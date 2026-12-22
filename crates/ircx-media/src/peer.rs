@@ -1,14 +1,15 @@
 //! One WebRTC connection, sans-IO: str0m with the call's choices made.
 //!
 //! The side that answers the ring makes the offer, because its handshake is
-//! the first to travel; the caller answers it. Only Opus is offered.
+//! the first to travel; the caller answers it. Only Opus is offered for
+//! sound, and VP8 for pictures in a video call.
 
 use std::net::SocketAddr;
 use std::time::Instant;
 
 use str0m::change::SdpPendingOffer;
 use str0m::format::Codec;
-use str0m::media::{Direction, Frequency, MediaKind, MediaTime, Mid};
+use str0m::media::{Direction, Frequency, KeyframeRequestKind, MediaKind, MediaTime, Mid};
 use str0m::net::{Protocol, Receive, Transmit};
 use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
 
@@ -22,6 +23,10 @@ pub(crate) enum PeerOutput {
     Ice(IceConnectionState),
     /// One Opus packet from the other side.
     Audio(Vec<u8>),
+    /// One VP8 frame from the other side, whole.
+    Video(Vec<u8>),
+    /// The other side lost its place in this side's video.
+    KeyframeWanted,
     Closed,
 }
 
@@ -29,32 +34,35 @@ pub(crate) struct Peer {
     rtc: Rtc,
     pending: Option<SdpPendingOffer>,
     audio: Option<Mid>,
+    video: Option<Mid>,
     /// Samples sent so far: the audio's own clock.
     sent: u64,
 }
 
 impl Peer {
-    fn rtc(now: Instant, addresses: &[SocketAddr]) -> Rtc {
+    fn rtc(now: Instant, candidates: &[Candidate]) -> Rtc {
         let mut rtc = Rtc::builder()
             .clear_codecs()
             .enable_opus(true, false)
+            .enable_vp8(cfg!(feature = "video"))
             .build(now);
-        for address in addresses {
-            if let Ok(candidate) = Candidate::host(*address, "udp") {
-                rtc.add_local_candidate(candidate);
-            }
+        for candidate in candidates {
+            rtc.add_local_candidate(candidate.clone());
         }
         rtc
     }
 
-    /// The answering side's half: an offer, with this end's addresses in it.
+    /// The answering side's half: an offer, with this end's candidates in it.
     pub(crate) fn offer(
         now: Instant,
-        addresses: &[SocketAddr],
+        candidates: &[Candidate],
+        video: bool,
     ) -> Result<(Self, String), MediaError> {
-        let mut rtc = Self::rtc(now, addresses);
+        let mut rtc = Self::rtc(now, candidates);
         let mut change = rtc.sdp_api();
         let audio = change.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
+        let video = (video && cfg!(feature = "video"))
+            .then(|| change.add_media(MediaKind::Video, Direction::SendRecv, None, None, None));
         let (offer, pending) = change
             .apply()
             .ok_or_else(|| MediaError::Setup("nothing to offer".into()))?;
@@ -62,6 +70,7 @@ impl Peer {
             rtc,
             pending: Some(pending),
             audio: Some(audio),
+            video,
             sent: 0,
         };
         Ok((peer, handshake::pack(&offer.to_sdp_string())))
@@ -70,11 +79,11 @@ impl Peer {
     /// The calling side's half: the answer to an offer.
     pub(crate) fn answer(
         now: Instant,
-        addresses: &[SocketAddr],
+        candidates: &[Candidate],
         offer: &str,
     ) -> Result<(Self, String), MediaError> {
         let offer = handshake::offer(offer)?;
-        let mut rtc = Self::rtc(now, addresses);
+        let mut rtc = Self::rtc(now, candidates);
         let answer = rtc
             .sdp_api()
             .accept_offer(offer)
@@ -83,6 +92,7 @@ impl Peer {
             rtc,
             pending: None,
             audio: None,
+            video: None,
             sent: 0,
         };
         Ok((peer, handshake::pack(&answer.to_sdp_string())))
@@ -140,6 +150,29 @@ impl Peer {
         self.sent += samples as u64;
     }
 
+    /// One VP8 frame; `time` in 90 kHz ticks.
+    pub(crate) fn send_video(&mut self, now: Instant, frame: &[u8], time: u64) {
+        let Some(writer) = self.video.and_then(|mid| self.rtc.writer(mid)) else {
+            return;
+        };
+        let Some(pt) = writer
+            .payload_params()
+            .find(|params| params.spec().codec == Codec::Vp8)
+            .map(|params| params.pt())
+        else {
+            return;
+        };
+        let time = MediaTime::new(time, Frequency::NINETY_KHZ);
+        let _ = writer.write(pt, now, time, frame.to_vec());
+    }
+
+    /// Asks the other side to start its video afresh.
+    pub(crate) fn request_keyframe(&mut self) {
+        if let Some(mut writer) = self.video.and_then(|mid| self.rtc.writer(mid)) {
+            let _ = writer.request_keyframe(None, KeyframeRequestKind::Pli);
+        }
+    }
+
     pub(crate) fn poll(&mut self) -> PeerOutput {
         loop {
             let output = match self.rtc.poll_output() {
@@ -155,7 +188,14 @@ impl Peer {
                     Event::MediaAdded(added) if added.kind == MediaKind::Audio => {
                         self.audio = Some(added.mid);
                     }
+                    Event::MediaAdded(added) if added.kind == MediaKind::Video => {
+                        self.video = Some(added.mid);
+                    }
+                    Event::MediaData(data) if Some(data.mid) == self.video => {
+                        return PeerOutput::Video(data.data.to_vec())
+                    }
                     Event::MediaData(data) => return PeerOutput::Audio(data.data.to_vec()),
+                    Event::KeyframeRequest(_) => return PeerOutput::KeyframeWanted,
                     _ => {}
                 },
             }

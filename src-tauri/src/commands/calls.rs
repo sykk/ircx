@@ -16,6 +16,117 @@ pub async fn set_call_settings(app: State<'_, App>, settings: CallSettings) -> R
     app.store().save_call_settings(&settings).map_err(describe)
 }
 
+#[tauri::command]
+pub async fn list_audio_devices() -> Result<AudioDevices, String> {
+    tauri::async_runtime::spawn_blocking(ircx_core::audio_devices)
+        .await
+        .map_err(|_| "The sound devices could not be listed".to_string())
+}
+
+#[tauri::command]
+pub async fn list_cameras() -> Result<Vec<MediaDevice>, String> {
+    tauri::async_runtime::spawn_blocking(ircx_core::cameras)
+        .await
+        .map_err(|_| "The cameras could not be listed".to_string())
+}
+
+#[tauri::command]
+pub async fn set_call_camera(
+    app: State<'_, App>,
+    network: NetworkId,
+    id: String,
+    on: bool,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::SetCallCamera { id, on })
+        .await
+}
+
+/// A call's pictures, each as one message of raw bytes: a byte that is 1 for
+/// this side's camera and 0 for the other side, the width and the height as
+/// two bytes each, big-endian, then the I420 planes. Watching a call again
+/// ends the earlier stream.
+#[tauri::command]
+pub async fn watch_call_video(
+    id: String,
+    on_picture: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+) -> Result<(), String> {
+    let mut pictures = ircx_core::watch_call_video(&id);
+    tauri::async_runtime::spawn(async move {
+        while let Some(picture) = pictures.recv().await {
+            let frame = picture.frame;
+            let mut bytes = Vec::with_capacity(5 + frame.data.len());
+            bytes.push(u8::from(picture.own));
+            bytes.extend((frame.width as u16).to_be_bytes());
+            bytes.extend((frame.height as u16).to_be_bytes());
+            bytes.extend(frame.data);
+            if on_picture
+                .send(tauri::ipc::InvokeResponseBody::Raw(bytes))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn unwatch_call_video(id: String) -> Result<(), String> {
+    ircx_core::stop_watching_call_video(&id);
+    Ok(())
+}
+
+/// The microphone test running now, if any: dropping its sender stops it.
+static MICROPHONE_TEST: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>> =
+    std::sync::Mutex::new(None);
+
+/// How long a microphone test runs if nobody stops it.
+const MICROPHONE_TEST_FOR: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Opens the microphone alone and sends its level, 0 to 1, about 25 times a
+/// second, until `stop_microphone_test`, another test, or 15 seconds. The
+/// channel's last message is -1, so the page knows the test is over.
+#[tauri::command]
+pub async fn test_microphone(
+    input: Option<String>,
+    on_level: tauri::ipc::Channel<f32>,
+) -> Result<(), String> {
+    let listening =
+        tauri::async_runtime::spawn_blocking(move || ircx_core::listen_to_microphone(input))
+            .await
+            .map_err(|_| "The microphone could not be opened".to_string())??;
+    let (stop, mut stopped) = tokio::sync::oneshot::channel();
+    *MICROPHONE_TEST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(stop);
+    tauri::async_runtime::spawn(async move {
+        let until = tokio::time::Instant::now() + MICROPHONE_TEST_FOR;
+        let mut every = tokio::time::interval(std::time::Duration::from_millis(40));
+        loop {
+            tokio::select! {
+                _ = every.tick() => {}
+                _ = &mut stopped => break,
+                _ = tokio::time::sleep_until(until) => break,
+            }
+            if on_level.send(listening.level()).is_err() {
+                break;
+            }
+        }
+        drop(listening);
+        let _ = on_level.send(-1.0);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn stop_microphone_test() -> Result<(), String> {
+    MICROPHONE_TEST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    Ok(())
+}
+
 /// Every network's calls, ringing, running or recently ended.
 #[tauri::command]
 pub async fn list_calls(app: State<'_, App>) -> Result<Vec<Call>, String> {
@@ -94,17 +205,31 @@ pub async fn set_call_muted(
 /// What is wrong with these settings, in words, or `None`.
 fn refuse_save(settings: &CallSettings) -> Option<String> {
     if let Some(stun) = &settings.stun {
-        if !has_scheme(stun, &["stun:", "stuns:"]) {
+        // Asking is one packet over UDP; stuns: would be TLS over TCP.
+        if has_scheme(stun, &["stuns:"]) {
+            return Some(
+                "ircx asks STUN servers over UDP, so it needs a stun: address, not stuns:".into(),
+            );
+        }
+        if !has_scheme(stun, &["stun:"]) {
             return Some(format!(
-                "\"{stun}\" is not a STUN server. It should start with stun: or stuns:"
+                "\"{stun}\" is not a STUN server. It should start with stun:"
             ));
         }
     }
     match &settings.turn {
         Some(turn) => {
-            if !has_scheme(&turn.url, &["turn:", "turns:"]) {
+            // Relaying is over UDP; turns: and transport=tcp would be TLS or TCP.
+            let over_tcp = turn.url.to_ascii_lowercase().contains("transport=tcp");
+            if has_scheme(&turn.url, &["turns:"]) || over_tcp {
+                return Some(
+                    "ircx reaches TURN servers over UDP, so it needs a turn: address without transport=tcp"
+                        .into(),
+                );
+            }
+            if !has_scheme(&turn.url, &["turn:"]) {
                 return Some(format!(
-                    "\"{}\" is not a TURN server. It should start with turn: or turns:",
+                    "\"{}\" is not a TURN server. It should start with turn:",
                     turn.url
                 ));
             }
@@ -156,7 +281,8 @@ mod tests {
             ..CallSettings::default()
         };
         assert_eq!(refuse_save(&stun("stun:stun.example.org:3478")), None);
-        assert_eq!(refuse_save(&stun("STUNS:stun.example.org")), None);
+        assert_eq!(refuse_save(&stun("STUN:stun.example.org")), None);
+        assert!(refuse_save(&stun("stuns:stun.example.org")).is_some());
         assert!(refuse_save(&stun("stun.example.org")).is_some());
         assert!(refuse_save(&stun("stun:")).is_some());
 
@@ -164,7 +290,9 @@ mod tests {
             turn: turn(url, username),
             ..CallSettings::default()
         };
-        assert_eq!(refuse_save(&relay("turns:turn.example.org", "sykk")), None);
+        assert_eq!(refuse_save(&relay("turn:turn.example.org", "sykk")), None);
+        assert!(refuse_save(&relay("turns:turn.example.org", "sykk")).is_some());
+        assert!(refuse_save(&relay("turn:turn.example.org?transport=tcp", "sykk")).is_some());
         assert!(refuse_save(&relay("stun:turn.example.org", "sykk")).is_some());
         assert!(refuse_save(&relay("turn:turn.example.org", " ")).is_some());
     }

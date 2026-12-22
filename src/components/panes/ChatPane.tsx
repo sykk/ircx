@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { CallPanel } from "@/components/calls/CallPanel";
+import { IncomingCall } from "@/components/calls/IncomingCall";
 import { Composer } from "@/components/composer/Composer";
 import { ContextPanel } from "@/components/drawer/ContextPanel";
 import { ChannelHeader } from "@/components/header/ChannelHeader";
 import { QueryHeader } from "@/components/header/QueryHeader";
 import { Timeline } from "@/components/timeline/Timeline";
 import { useAppStore } from "@/store";
-import { liveCallWith } from "@/lib/calls";
+import { isPanelShown, liveCallWith } from "@/lib/calls";
 import { useChannelForView, useQueryForView, useView } from "@/store/selectors";
 import type { ViewId } from "@/store/types";
 import { SERVER_TARGET } from "@/types";
@@ -22,6 +23,7 @@ export function ChatPane({ view }: { view: ViewId | null }) {
   const call = useAppStore((s) =>
     query === undefined ? undefined : liveCallWith(s.calls, query.network, query.nick),
   );
+  const callShown = useAppStore((s) => call !== undefined && isPanelShown(s, call));
   const focusView = useAppStore((s) => s.focusView);
   const split = useAppStore((s) => s.viewOrder.length > 1);
   const active = useAppStore((s) => s.activeViewId === view);
@@ -71,8 +73,9 @@ export function ChatPane({ view }: { view: ViewId | null }) {
       )}
     >
       {consoleFor ? (
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           <ServerConsole view={view} network={consoleFor} />
+          {active && <IncomingCall />}
         </div>
       ) : (
         <div className="grid min-h-0 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] grid-rows-[auto_auto_minmax(0,1fr)_auto]">
@@ -85,15 +88,16 @@ export function ChatPane({ view }: { view: ViewId | null }) {
             onCatchUp={() => setCatchUpFor(catchUp ? null : conversation)}
           />
           <QueryHeader view={view} />
-          <div className="col-start-1 row-start-3 min-h-0 min-w-0">
+          <div className="relative col-start-1 row-start-3 min-h-0 min-w-0">
             <Timeline view={view} catchUp={catchUp} />
+            {active && <IncomingCall />}
           </div>
           {!hidden && channel !== undefined && (
             <div data-ui="roster-column" className="col-start-2 row-start-1 row-end-5 min-h-0">
               <ContextPanel view={view} />
             </div>
           )}
-          {call !== undefined && (
+          {call !== undefined && callShown && (
             <div data-ui="call-column" className="col-start-2 row-start-1 row-end-5 min-h-0">
               <CallPanel call={call} />
             </div>

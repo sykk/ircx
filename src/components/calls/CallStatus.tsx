@@ -12,7 +12,7 @@ export function CallStatus() {
 }
 
 function Segment({ call }: { call: Call }) {
-  const showTarget = useAppStore((s) => s.showTarget);
+  const showCall = useAppStore((s) => s.showCall);
   const elapsed = useCallClock(call);
   const words =
     elapsed !== null && (call.state === "active" || call.state === "onHold")
@@ -24,10 +24,10 @@ function Segment({ call }: { call: Call }) {
     <button
       type="button"
       data-ui="call-status"
-      onClick={() => showTarget({ network: call.network, target: call.peer })}
-      className="flex items-center gap-1.5 text-[var(--accent)] hover:underline"
+      onClick={() => showCall(call)}
+      className="flex items-center gap-[5px] text-[var(--accent)] hover:underline"
     >
-      <Icon name="phone" size={11} />
+      <Icon name="phone" size={12} />
       <span className="tabular-nums">{words}</span>
     </button>
   );

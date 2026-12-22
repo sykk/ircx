@@ -8,7 +8,6 @@ import { loadViewState, saveViewState } from "./viewState";
 
 /** Below this the sidebar becomes an overlay rather than a column. */
 const NARROW_PX = 900;
-const HANDLE_PX = 4;
 
 export function AppShell({ children }: { children?: ReactNode }) {
   const sidebarWidth = useAppStore((s) => s.sidebarWidth);
@@ -62,7 +61,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
     });
   }, [sidebarWidth, rosterWidth, collapsedNetworks, pinnedNetworks, pinnedTargets, layout, views]);
 
-  const columns = narrow ? "1fr" : `${sidebarWidth}px ${HANDLE_PX}px minmax(0, 1fr)`;
+  const columns = narrow ? "1fr" : `${sidebarWidth}px minmax(0, 1fr)`;
 
   return (
     <div className="grid h-full grid-rows-[auto_minmax(0,1fr)_auto] bg-[var(--surface-base)]" data-ui="shell">
@@ -87,9 +86,9 @@ export function AppShell({ children }: { children?: ReactNode }) {
           </div>
         )}
 
-        {!narrow && <SidebarHandle />}
-
         <main className="min-w-0 overflow-hidden" data-ui="main">{children}</main>
+
+        {!narrow && <SidebarHandle />}
       </div>
 
       <StatusBar />
@@ -111,7 +110,9 @@ function SidebarHandle() {
       aria-valuemin={180}
       aria-valuemax={400}
       tabIndex={0}
-      className="cursor-col-resize bg-transparent hover:bg-[var(--accent-muted)]"
+      /* Over the seam rather than beside it, so the panes meet on one line. */
+      className="absolute inset-y-0 z-10 w-1 -translate-x-1/2 cursor-col-resize bg-transparent hover:bg-[var(--accent-muted)]"
+      style={{ left: width }}
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
         setDragging(true);

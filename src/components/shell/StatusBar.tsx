@@ -44,14 +44,14 @@ export function StatusBar() {
     <footer
       aria-label="Connection status"
       data-ui="statusbar"
-      className="flex h-6 shrink-0 items-center justify-between gap-4 border-t border-[var(--border-subtle)] bg-[var(--surface-sidebar)] px-3 text-[10px] text-[var(--text-muted)]"
+      className="flex h-[26px] shrink-0 items-center justify-between gap-3.5 border-t border-[var(--border-subtle)] bg-[var(--surface-sidebar)] px-3.5 text-[11px] text-[var(--text-muted)]"
     >
       {network ? (
         <span className="flex min-w-0 items-center gap-2">
           <Bracketed>
-            <span className="flex min-w-0 items-center gap-2">
+            <span className="flex min-w-0 items-center gap-3.5">
               <span
-                className="size-2 shrink-0 rounded-full"
+                className="size-[7px] shrink-0 rounded-full"
                 style={{ background: connectionColor(network.status) }}
               />
               <ConnectionSummary network={network} seconds={seconds} />
@@ -63,8 +63,7 @@ export function StatusBar() {
         <span className="text-[var(--text-muted)]">No network</span>
       )}
 
-      <span className="flex shrink-0 items-center gap-3">
-        {calls && <CallStatus />}
+      <span className="flex shrink-0 items-center gap-3.5">
         {network && (
           <>
             <Bracketed>
@@ -72,12 +71,13 @@ export function StatusBar() {
                 Lag {network.lagMs === null ? "—" : `${network.lagMs}ms`}
               </span>
             </Bracketed>
-            <Bracketed>
-              <Capabilities caps={network.capsEnabled} />
-            </Bracketed>
-            <Bracketed>
-              <Sasl status={network.sasl} />
-            </Bracketed>
+            {/* Said only when it went wrong; the rest is in the connection's
+                own tooltip. */}
+            {network.sasl.state === "failed" && (
+              <Bracketed>
+                <SignInFailed message={network.sasl.detail.message} />
+              </Bracketed>
+            )}
           </>
         )}
         {dcc && (
@@ -85,6 +85,7 @@ export function StatusBar() {
             <TransfersStatus />
           </Bracketed>
         )}
+        {calls && <CallStatus />}
       </span>
     </footer>
   );
@@ -150,14 +151,16 @@ function ConnectionSummary({
   switch (network.status.state) {
     case "connected":
       return (
-        <span className="truncate">
-          Connected to {where}{" "}
-          {network.tls ? (
-            <span className="text-[var(--text-muted)]">(TLS)</span>
-          ) : (
-            <span className="text-[var(--warning)]">(no TLS)</span>
-          )}
-        </span>
+        <Tooltip label={sessionDetail(network)} placement="top">
+          <span
+            tabIndex={0}
+            aria-label={`Connected to ${where}, ${network.tls ? "TLS" : "no TLS"}. ${sessionDetail(network)}`}
+            className="truncate"
+          >
+            Connected to {where}{" "}
+            {network.tls ? "(TLS)" : <span className="text-[var(--warning)]">(no TLS)</span>}
+          </span>
+        </Tooltip>
       );
     case "connecting":
       return <span className="truncate">Connecting to {where}</span>;
@@ -186,52 +189,39 @@ function ConnectionSummary({
   }
 }
 
-function Capabilities({ caps }: { caps: string[] }) {
-  const detail =
-    caps.length === 0
-      ? "No capabilities negotiated"
-      : [...caps].sort().join(", ");
-
+function SignInFailed({ message }: { message: string }) {
   return (
-    <Tooltip label={detail} placement="top">
-      <span tabIndex={0} aria-label={`Capabilities: ${detail}`} className="tabular-nums">
-        Caps {caps.length}/{SUPPORTED_CAPABILITY_COUNT}
+    <Tooltip label={`SASL failed: ${message}`} placement="top">
+      <span tabIndex={0} aria-label={`SASL failed: ${message}`} className="text-[var(--danger)]">
+        not signed in
       </span>
     </Tooltip>
   );
 }
 
-function Sasl({ status }: { status: SaslStatus }) {
-  const [text, detail] = saslDisplay(status);
-
-  return (
-    <Tooltip label={detail} placement="top">
-      <span tabIndex={0} aria-label={detail}>
-        {text}
-      </span>
-    </Tooltip>
-  );
+/** Who the server has the reader signed in as, and what it can do. */
+function sessionDetail(network: Network): string {
+  const { sasl, capsEnabled: caps } = network;
+  const offered = `${caps.length} of ${SUPPORTED_CAPABILITY_COUNT} capabilities${
+    caps.length === 0 ? "" : `: ${[...caps].sort().join(", ")}`
+  }`;
+  return `${saslWords(sasl)}. ${offered}`;
 }
 
-/** What the indicator says, which is the state rather than the name of the
- * mechanism that produces it. */
-function saslDisplay(status: SaslStatus): [string, string] {
+function saslWords(status: SaslStatus): string {
   switch (status.state) {
     case "authenticated": {
       const { account, refused } = status.detail;
-      return [
-        `signed in as ${account}`,
-        refused === null
-          ? `Authenticated as ${account}`
-          : `Signed in as ${account}. ${refused}`,
-      ];
+      return refused === null
+        ? `Signed in as ${account}`
+        : `Signed in as ${account}. ${refused}`;
     }
     case "inProgress":
-      return ["signing in", "Authenticating"];
+      return "Signing in";
     case "failed":
-      return ["not signed in", `SASL failed: ${status.detail.message}`];
+      return "Not signed in";
     // Nothing failed and nothing is signed in: the user did not ask to be.
     case "notConfigured":
-      return ["no account", "SASL is not configured"];
+      return "No account";
   }
 }

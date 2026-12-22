@@ -1,5 +1,7 @@
 import type { Member } from "@/types";
 import { nickColor } from "@/lib/nickColor";
+import { Away } from "./PeopleView";
+import { Sigil } from "./Section";
 
 interface MemberRowProps {
   member: Member;
@@ -38,40 +40,25 @@ export function MemberRow({ member, onSelect, onMenu }: MemberRowProps) {
         onMenu(member, rect.left + 8, rect.top + 8);
       }}
       title={away ? `Away: ${awayReason}` : undefined}
-      className="flex h-full w-full items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-left hover:bg-[var(--surface-hover)] focus-visible:bg-[var(--surface-hover)] focus-visible:outline-none"
+      className="flex h-full w-full items-center gap-1 rounded-[var(--radius-sm)] px-2 text-left hover:bg-[var(--surface-hover)] focus-visible:bg-[var(--surface-hover)] focus-visible:outline-none"
     >
-      <span
-        aria-hidden
-        data-ui="member-sigil"
-        data-sigil={sigil ?? ""}
-        className="w-3 shrink-0 font-mono text-[var(--text-muted)]"
-      >
-        {sigil ?? ""}
+      {/* A gutter of its own, unlike the people view's rows: this list is
+          scanned down, and the names have to line up. */}
+      <span className="w-2.5 shrink-0 leading-none">
+        <Sigil sigil={sigil} />
       </span>
       {/* The name is on the element that truncates rather than on the row,
        * which already carries the away reason and takes its accessible name
-       * from this text — a title there would be read back as a description
-       * repeating the name. A reader hovering a clipped nick gets the whole of
-       * it; nothing else changes. #352.
-       *
-       * Whether it is clipped at all is decided by CSS: the column is a
-       * `clamp(8rem, <widest>ch + 3.5rem, 13rem)` and only names past the
-       * ceiling lose anything, which is not knowable here. So it is set for
-       * every row rather than for the rows that need it. */}
+       * from this text: a title there would be read back as a description
+       * repeating the name. #352. */}
       <span
         title={member.nick}
-        className="truncate"
+        className={`truncate ${away ? "italic" : ""}`}
         style={{ color: nickColor(member.nick) }}
       >
         {member.nick}
       </span>
-      {away && (
-        <span
-          aria-hidden
-          className="ml-auto size-2 shrink-0 rounded-full border-[1.5px]"
-          style={{ borderColor: nickColor(member.nick) }}
-        />
-      )}
+      {away && <Away />}
     </div>
   );
 }

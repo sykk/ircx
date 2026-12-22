@@ -30,7 +30,7 @@ export function HeaderButton({
       title={title ?? label}
       onClick={onClick}
       className={clsx(
-        "rounded-[var(--radius-md)] p-1.5 hover:bg-[var(--surface-hover)]",
+        "flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] hover:bg-[var(--surface-hover)]",
         pressed === true || expanded === true
           ? "text-[var(--accent)]"
           : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",

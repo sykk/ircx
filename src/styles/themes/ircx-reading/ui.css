@@ -5,6 +5,8 @@
 [data-theme="ircx-reading"] [data-ui="message-nick"] {
   font-family: var(--font-ui);
   font-size: 14px;
+  font-weight: 500;
+  line-height: 18px;
 }
 [data-theme="ircx-reading"] [data-ui="message-head"] {
   column-gap: 10px;

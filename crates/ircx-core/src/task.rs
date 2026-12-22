@@ -246,6 +246,16 @@ pub enum SessionCommand {
     Calls {
         reply: oneshot::Sender<Vec<Call>>,
     },
+    #[cfg(feature = "calls")]
+    VoiceRooms {
+        reply: oneshot::Sender<Vec<ircx_ipc::VoiceRoom>>,
+    },
+    #[cfg(feature = "calls")]
+    SetChannelVoice {
+        channel: String,
+        on: bool,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
     /// The media gathered this end's handshake.
     #[cfg(feature = "calls")]
     CallHandshake {
@@ -829,6 +839,16 @@ async fn apply(
         SessionCommand::Calls { reply } => {
             let _ = reply.send(session.calls());
             Vec::new()
+        }
+        #[cfg(feature = "calls")]
+        SessionCommand::VoiceRooms { reply } => {
+            let _ = reply.send(session.voice_rooms());
+            Vec::new()
+        }
+        #[cfg(feature = "calls")]
+        SessionCommand::SetChannelVoice { channel, on, reply } => {
+            let _ = reply.send(session.set_channel_voice(&channel, on));
+            session.drain()
         }
         #[cfg(feature = "calls")]
         SessionCommand::CallHandshake { id, handshake } => session.call_handshake(&id, &handshake),

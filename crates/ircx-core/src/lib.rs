@@ -21,6 +21,8 @@ mod message;
 mod multiline;
 mod numeric;
 mod read_marker;
+#[cfg(feature = "calls")]
+mod rooms;
 mod sasl;
 mod scram;
 mod session;

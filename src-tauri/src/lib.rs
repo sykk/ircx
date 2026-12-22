@@ -232,6 +232,8 @@ pub fn run() {
             commands::hang_up,
             commands::hold_call,
             commands::set_call_muted,
+            commands::list_voice_rooms,
+            commands::set_channel_voice,
             commands::transfer_settings,
             commands::set_transfer_settings,
             commands::tray_settings,

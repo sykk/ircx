@@ -423,6 +423,8 @@ export const SEED = `
     // \`?call=<state>\` starts the window with a call with sable in that state,
     // so each of the call panel's faces can be walked without a second client.
     list_calls: () => calls,
+    list_voice_rooms: () => [],
+    set_channel_voice: () => null,
     start_call: ({ network, nick }) => call(network, nick, "outgoing", "calling"),
     accept_call: () => null,
     decline_call: () => null,

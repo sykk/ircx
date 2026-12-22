@@ -203,6 +203,7 @@ const initialState: AppState = {
   queries: {},
   transfers: {},
   calls: {},
+  voiceRooms: {},
   callPanelClosed: null,
   disconnectedAt: {},
   startupFailure: null,
@@ -1383,6 +1384,12 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       return {
         calls: { ...s.calls, [callKey(event.call.network, event.call.id)]: event.call },
       };
+
+    case "voiceRoomUpdated": {
+      const key = targetKey(event.network, event.channel);
+      const { [key]: _gone, ...rest } = s.voiceRooms;
+      return { voiceRooms: event.room ? { ...rest, [key]: event.room } : rest };
+    }
 
     case "readMarkerUpdated": {
       const key = targetKey(event.network, event.target);

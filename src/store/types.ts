@@ -19,6 +19,7 @@ import type {
   Network,
   Query,
   Transfer,
+  VoiceRoom,
 } from "@/types";
 import type { SectionId } from "@/components/settings/sections";
 import type { TargetKey } from "./keys";
@@ -138,6 +139,8 @@ export interface AppState {
   transfers: Record<string, Transfer>;
   /** Calls ringing, running or ended, by call id. */
   calls: Record<string, Call>;
+  /** Opted-in channels' voice rooms, by `targetKey`. */
+  voiceRooms: Record<string, VoiceRoom>;
   /** The call whose side panel was closed, by its place in `calls`: it runs
    * on in the sidebar's call bar until the reader goes back to it. */
   callPanelClosed: string | null;

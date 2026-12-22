@@ -10,6 +10,7 @@ import type { Query } from "./Query";
 import type { SaslStatus } from "./SaslStatus";
 import type { Severity } from "./Severity";
 import type { Transfer } from "./Transfer";
+import type { VoiceRoom } from "./VoiceRoom";
 
 /**
  * One channel for every backend push, so the frontend reducer stays a single
@@ -36,4 +37,4 @@ message: string, nick: string, emoji: string,
 /**
  * `false` when the tag was `+draft/unreact`.
  */
-active: boolean, } | { "type": "callUpdated", call: Call, } | { "type": "transferUpdated", transfer: Transfer, } | { "type": "lagChanged", network: string, lagMs: number, } | { "type": "rawLine", network: string, outgoing: boolean, line: string, } | { "type": "notice", network: string | null, severity: Severity, text: string, detail: string | null, };
+active: boolean, } | { "type": "callUpdated", call: Call, } | { "type": "voiceRoomUpdated", network: string, channel: string, room: VoiceRoom | null, } | { "type": "transferUpdated", transfer: Transfer, } | { "type": "lagChanged", network: string, lagMs: number, } | { "type": "rawLine", network: string, outgoing: boolean, line: string, } | { "type": "notice", network: string | null, severity: Severity, text: string, detail: string | null, };

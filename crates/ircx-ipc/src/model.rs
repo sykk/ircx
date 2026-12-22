@@ -448,6 +448,42 @@ pub enum CallEndReason {
     Disconnected,
 }
 
+/// A channel's voice room, which an op opted the channel into. It may be empty.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceRoom {
+    pub network: NetworkId,
+    pub channel: TargetName,
+    /// Everyone else in the room, this end left out.
+    pub people: Vec<RoomPerson>,
+    pub joined: bool,
+    pub muted: bool,
+    pub deafened: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomPerson {
+    pub nick: String,
+    pub link: RoomLink,
+    pub speaking: bool,
+}
+
+/// This end's link to one person in the room.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum RoomLink {
+    /// This end is not in the room.
+    None,
+    Connecting,
+    Connected,
+    /// No path to them was found, or they stopped answering.
+    Unreachable,
+}
+
 /// How calls reach the other side. None of it is per network.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

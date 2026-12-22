@@ -225,6 +225,7 @@ export const ipc = {
   leaveVoiceRoom: (network: string) => invoke<void>("leave_voice_room", { network }),
   setRoomMuted: (network: string, muted: boolean) =>
     invoke<void>("set_room_muted", { network, muted }),
+  setRoomCamera: (network: string, on: boolean) => invoke<void>("set_room_camera", { network, on }),
   setRoomDeafened: (network: string, deafened: boolean) =>
     invoke<void>("set_room_deafened", { network, deafened }),
   /** Gives a channel a voice room or takes it away; the server lets only ops. */

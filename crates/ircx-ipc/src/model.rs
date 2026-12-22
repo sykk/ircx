@@ -460,6 +460,8 @@ pub struct VoiceRoom {
     pub joined: bool,
     pub muted: bool,
     pub deafened: bool,
+    /// This end's camera is on in the room.
+    pub camera: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -469,6 +471,8 @@ pub struct RoomPerson {
     pub nick: String,
     pub link: RoomLink,
     pub speaking: bool,
+    /// What this person's pictures are marked with, while linked.
+    pub video: Option<String>,
 }
 
 /// This end's link to one person in the room.

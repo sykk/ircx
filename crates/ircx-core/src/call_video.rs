@@ -18,6 +18,8 @@ use tokio::sync::mpsc;
 pub struct CallPicture {
     /// This side's camera, for the self-view; otherwise the other side.
     pub own: bool,
+    /// In a voice room, whose picture it is, as their `RoomPerson::video`.
+    pub from: Option<String>,
     pub frame: Frame,
 }
 
@@ -67,12 +69,12 @@ pub fn stop_watching_call_video(number: u32) {
 }
 
 /// Hands a picture to each of the call's watchers that has room.
-pub(crate) fn show(call: &(String, String), own: bool, frame: Frame) {
+pub(crate) fn show(call: &(String, String), own: bool, from: Option<String>, frame: Frame) {
     let mut watchers = watchers();
     let Some(watching) = watchers.calls.get_mut(call) else {
         return;
     };
-    let picture = CallPicture { own, frame };
+    let picture = CallPicture { own, from, frame };
     watching.retain(|watcher| {
         !matches!(
             watcher.pictures.try_send(picture.clone()),
@@ -95,16 +97,16 @@ mod tests {
         let (one, mut first) = watch_call_video("ergo", "tap-test");
         let (_, mut second) = watch_call_video("ergo", "tap-test");
         let (_, mut elsewhere) = watch_call_video("libera", "tap-test");
-        show(&call("ergo"), true, frame());
+        show(&call("ergo"), true, None, frame());
         assert!(first.try_recv().unwrap().own);
         assert!(second.try_recv().unwrap().own);
         assert!(elsewhere.try_recv().is_err(), "another network's call");
 
         // One pane closing leaves the other its pictures.
         stop_watching_call_video(one);
-        show(&call("ergo"), false, frame());
+        show(&call("ergo"), false, None, frame());
         assert!(first.try_recv().is_err());
         assert!(!second.try_recv().unwrap().own);
-        show(&call("nobody-watches"), false, frame());
+        show(&call("nobody-watches"), false, None, frame());
     }
 }

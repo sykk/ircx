@@ -29,6 +29,7 @@ pub(crate) struct RoomRecord {
     muted: bool,
     deafened: bool,
     muted_before_deafened: bool,
+    camera: bool,
     links: Vec<Link>,
 }
 
@@ -76,6 +77,7 @@ impl SessionState {
                         (None, None) => RoomLink::None,
                     },
                     speaking: link.is_some_and(|link| link.speaking),
+                    video: link.map(|link| link.id.clone()),
                 }
             })
             .collect();
@@ -87,6 +89,7 @@ impl SessionState {
             joined: joined.is_some(),
             muted: joined.is_some_and(|room| room.muted),
             deafened: joined.is_some_and(|room| room.deafened),
+            camera: joined.is_some_and(|room| room.camera),
         })
     }
 
@@ -204,7 +207,10 @@ impl SessionState {
 
         let id = Uuid::new_v4().simple().to_string();
         self.set_own_metadata(ROOM_KEY, Some(&name));
-        self.actions.push(Action::OpenRoom { room: id.clone() });
+        self.actions.push(Action::OpenRoom {
+            room: id.clone(),
+            channel: name.clone(),
+        });
         let mut room = RoomRecord {
             id: id.clone(),
             channel: name,
@@ -212,6 +218,7 @@ impl SessionState {
             muted: false,
             deafened: false,
             muted_before_deafened: false,
+            camera: false,
             links: Vec::new(),
         };
         for nick in present {
@@ -268,6 +275,23 @@ impl SessionState {
             }
         }
         self.room_drain()
+    }
+
+    pub fn set_room_camera(&mut self, on: bool) -> Vec<Action> {
+        if let Some(room) = self.room.as_mut().filter(|room| room.camera != on) {
+            room.camera = on;
+            let id = room.id.clone();
+            self.actions.push(Action::RoomCamera { room: id, on });
+        }
+        self.room_drain()
+    }
+
+    /// The camera would not open or stopped; the room goes on without it.
+    pub fn room_camera_failed(&mut self, problem: &str) -> Vec<Action> {
+        if let Some(room) = self.room.as_mut() {
+            room.camera = false;
+        }
+        self.room_note(problem)
     }
 
     /// The media's handshake for one link, ready to send.
@@ -993,6 +1017,27 @@ mod tests {
         }
 
         #[test]
+        fn the_camera_comes_on_once_and_a_failed_one_goes_off() {
+            let mut session = opted_in(&["ann"]);
+            in_room(&mut session);
+            assert!(
+                room(&session).people[0].video.is_some(),
+                "the link marks ann's pictures"
+            );
+            let on = session.set_room_camera(true);
+            assert!(on
+                .iter()
+                .any(|a| matches!(a, Action::RoomCamera { on: true, .. })));
+            assert!(room(&session).camera);
+            assert!(session
+                .set_room_camera(true)
+                .iter()
+                .all(|a| !matches!(a, Action::RoomCamera { .. })));
+            session.room_camera_failed("The camera could not be opened");
+            assert!(!room(&session).camera);
+        }
+
+        #[test]
         fn only_an_opted_in_open_channel_has_a_room_to_join() {
             let mut session = with_rooms();
             assert!(session.join_voice_room("#dev").0.is_err());
@@ -1122,7 +1167,7 @@ mod tests {
                                 _ => {}
                             }
                         }
-                        Action::OpenRoom { room } => {
+                        Action::OpenRoom { room, .. } => {
                             let (events, heard) = mpsc::unbounded_channel();
                             let (ports, ends) = AudioPorts::pair();
                             let setup = CallSetup {

@@ -53,6 +53,9 @@ pub(super) async fn run_call(
             password: turn.password.unwrap_or_default(),
         }),
         relay_only: settings.relay_only,
+        // Pictures reach the window in a later step; until then a video call
+        // carries its sound.
+        video: None,
     };
     let media = ircx_media::start(setup, ports, events);
 

@@ -3,6 +3,8 @@
 //! sound devices. Nothing here knows about IRC. `ircx-core` hands over the
 //! other side's handshake and is told this side's, and whether it connected.
 
+#[cfg(feature = "video")]
+pub mod camera;
 pub mod devices;
 mod engine;
 mod handshake;
@@ -10,10 +12,13 @@ mod peer;
 mod resample;
 mod stun;
 mod turn;
+pub mod video;
 mod voice;
+#[cfg(feature = "video")]
+mod vpx;
 
 pub use engine::{
-    start, Addresses, AudioEnds, AudioPorts, CallMedia, CallSetup, MediaEvent, TurnSetup,
+    start, Addresses, AudioEnds, AudioPorts, CallMedia, CallSetup, MediaEvent, TurnSetup, VideoLink,
 };
 
 /// Samples a second everywhere inside a call: what Opus and echo cancellation

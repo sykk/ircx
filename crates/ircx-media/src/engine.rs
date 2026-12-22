@@ -17,6 +17,7 @@ use tracing::{debug, warn};
 use crate::peer::{Peer, PeerOutput};
 use crate::stun;
 use crate::turn::{self, Handled, Turn};
+use crate::video::{Decoding, Encoded, Encoding, Frame};
 use crate::voice::{Voice, PACKET};
 use crate::{MediaError, FRAME, RATE};
 
@@ -64,6 +65,18 @@ pub struct CallSetup {
     /// Offer only the relay's address, so the other side never learns this
     /// one. The call fails rather than go without the relay.
     pub relay_only: bool,
+    /// Pictures, for a video call. A build without the `video` feature
+    /// carries the sound and leaves these be.
+    pub video: Option<VideoLink>,
+}
+
+/// A video call's pictures: the camera's frames in, the other side's out.
+pub struct VideoLink {
+    /// Frames to send, already the call's size; `None` with the camera off.
+    pub camera: Option<std::sync::mpsc::Receiver<Frame>>,
+    /// The other side's frames, decoded. One the window is not ready for is
+    /// dropped, never queued.
+    pub screen: mpsc::Sender<Frame>,
 }
 
 #[derive(Clone, Debug)]
@@ -140,6 +153,7 @@ impl AudioPorts {
 
 enum Control {
     Complete(String),
+    Camera(Option<std::sync::mpsc::Receiver<Frame>>),
     Muted(bool),
     Held(bool),
     Stop,
@@ -158,6 +172,12 @@ impl CallMedia {
 
     pub fn set_muted(&self, muted: bool) {
         let _ = self.control.send(Control::Muted(muted));
+    }
+
+    /// A camera's frames to send from now on, or `None` to stop sending
+    /// pictures. Nothing in a call that is not a video call.
+    pub fn set_camera(&self, camera: Option<std::sync::mpsc::Receiver<Frame>>) {
+        let _ = self.control.send(Control::Camera(camera));
     }
 
     /// Held, nothing is sent or played; the connection stays up.
@@ -253,7 +273,7 @@ async fn run(
     }
     let started = Instant::now();
     let (mut peer, handshake) = match &setup.offer {
-        None => Peer::offer(started, &candidates)?,
+        None => Peer::offer(started, &candidates, setup.video.is_some())?,
         Some(offer) => Peer::answer(started, &candidates, offer)?,
     };
     let _ = events.send(MediaEvent::Handshake {
@@ -261,6 +281,13 @@ async fn run(
         handshake,
     });
 
+    let (mut encoding, decoding) = match setup.video {
+        Some(link) => (
+            link.camera.map(Encoding::start),
+            Some(Decoding::start(link.screen)),
+        ),
+        None => (None, None),
+    };
     let mut voice = Voice::new()?;
     let mut held = false;
     let mut connected = false;
@@ -293,6 +320,16 @@ async fn run(
                         audio.speaker.push_slice(&decoded);
                     }
                 }
+                PeerOutput::Video(frame) => {
+                    if let (Some(decoding), false) = (&decoding, held) {
+                        decoding.decode(frame);
+                    }
+                }
+                PeerOutput::KeyframeWanted => {
+                    if let Some(encoding) = &encoding {
+                        encoding.want_keyframe();
+                    }
+                }
                 PeerOutput::Closed => {
                     return Err(MediaError::Setup("the connection closed".into()));
                 }
@@ -317,8 +354,19 @@ async fn run(
                     None => peer.receive(now, packet.source, packet.local, &packet.data),
                 }
             }
+            encoded = next_encoded(&mut encoding) => match encoded {
+                Some(encoded) if connected && !held => {
+                    peer.send_video(Instant::now(), &encoded.data, encoded.time);
+                }
+                Some(_) => {}
+                // The camera went: no pictures until another is set.
+                None => encoding = None,
+            },
             _ = clock.tick() => {
                 let now = Instant::now();
+                if decoding.as_ref().is_some_and(Decoding::wants_keyframe) {
+                    peer.request_keyframe();
+                }
                 while audio.microphone.occupied_len() >= FRAME {
                     audio.microphone.pop_slice(&mut frame);
                     if held {
@@ -351,6 +399,7 @@ async fn run(
             command = commands.recv() => match command {
                 Some(Control::Complete(answer)) => peer.complete(&answer)?,
                 Some(Control::Muted(muted)) => voice.muted = muted,
+                Some(Control::Camera(camera)) => encoding = camera.map(Encoding::start),
                 Some(Control::Held(now_held)) => held = now_held,
                 Some(Control::Stop) | None => {
                     peer.close();
@@ -367,6 +416,14 @@ async fn run(
                 }
             },
         }
+    }
+}
+
+/// The next frame the camera's encoder has made, or never without one.
+async fn next_encoded(encoding: &mut Option<Encoding>) -> Option<Encoded> {
+    match encoding {
+        Some(encoding) => encoding.packets.recv().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -620,6 +677,7 @@ mod tests {
             stun: Some(url),
             turn: None,
             relay_only: false,
+            video: None,
         };
         let _media = start(setup, AudioPorts::pair().0, events);
         let Some(MediaEvent::Handshake { handshake, .. }) = happened.recv().await else {
@@ -643,6 +701,7 @@ mod tests {
             stun: Some(format!("stun:{}", silent.local_addr().unwrap())),
             turn: None,
             relay_only: false,
+            video: None,
         };
         let asked = Instant::now();
         let _media = start(setup, AudioPorts::pair().0, events);
@@ -705,6 +764,7 @@ mod tests {
                 password: password.into(),
             }),
             relay_only: true,
+            video: None,
         }
     }
 
@@ -792,5 +852,81 @@ mod tests {
             ),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A video call on this machine: A sends a moving test pattern, and B
+    /// decodes pictures of the call's size that look like it.
+    #[cfg(feature = "video")]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_video_call_carries_pictures() {
+        use crate::video::{test_pattern, FPS, HEIGHT, WIDTH};
+
+        let link = |camera| {
+            let (screen, shown) = mpsc::channel(8);
+            (VideoLink { camera, screen }, shown)
+        };
+        let (camera_in, camera_out) = std::sync::mpsc::sync_channel(2);
+        let (video_a, _shown_a) = link(Some(camera_out));
+        let (video_b, mut shown_b) = link(None);
+        let setup = |id: &str, offer, video| CallSetup {
+            id: id.into(),
+            offer,
+            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+            stun: None,
+            turn: None,
+            relay_only: false,
+            video: Some(video),
+        };
+        let (events_a, mut heard_a) = mpsc::unbounded_channel();
+        let (events_b, mut heard_b) = mpsc::unbounded_channel();
+        let media_a = start(setup("a", None, video_a), AudioPorts::pair().0, events_a);
+        let Some(MediaEvent::Handshake {
+            handshake: offer, ..
+        }) = heard_a.recv().await
+        else {
+            panic!("no offer");
+        };
+        assert!(handshake::offer(&offer)
+            .unwrap()
+            .to_string()
+            .contains("VP8"));
+        let _media_b = start(
+            setup("b", Some(offer), video_b),
+            AudioPorts::pair().0,
+            events_b,
+        );
+        let Some(MediaEvent::Handshake {
+            handshake: answer, ..
+        }) = heard_b.recv().await
+        else {
+            panic!("no answer");
+        };
+        media_a.complete(answer);
+
+        std::thread::spawn(move || {
+            for step in 0.. {
+                if camera_in.send(test_pattern(WIDTH, HEIGHT, step)).is_err() {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(1000 / u64::from(FPS)));
+            }
+        });
+        let mut shown = Vec::new();
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while shown.len() < 24 {
+            match tokio::time::timeout_at(deadline, shown_b.recv()).await {
+                Ok(Some(frame)) => shown.push(frame),
+                _ => break,
+            }
+        }
+        assert!(shown.len() >= 24, "only {} pictures arrived", shown.len());
+        let last = shown.last().unwrap();
+        assert_eq!((last.width, last.height), (WIDTH, HEIGHT));
+        let expected = test_pattern(WIDTH, HEIGHT, 0).brightness();
+        assert!(
+            last.brightness().abs_diff(expected) < 12,
+            "{} against {expected}",
+            last.brightness()
+        );
     }
 }

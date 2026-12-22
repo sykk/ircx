@@ -86,7 +86,6 @@ pub(super) async fn run_call(
     let (events, mut happened) = mpsc::unbounded_channel();
     let setup = CallSetup {
         id: id.clone(),
-        offer,
         addresses: Addresses::Interfaces,
         stun: settings.stun,
         turn: settings.turn.map(|turn| TurnSetup {
@@ -98,6 +97,7 @@ pub(super) async fn run_call(
         video,
     };
     let media = ircx_media::start(setup, ports, events);
+    media.add_peer(id.clone(), offer);
 
     loop {
         tokio::select! {
@@ -111,7 +111,8 @@ pub(super) async fn run_call(
                     Some(MediaEvent::PeerHeld { held, .. }) => {
                         SessionCommand::CallPeerHeld { id: id.clone(), held }
                     }
-                    Some(MediaEvent::Speaking { own, peer, .. }) => {
+                    Some(MediaEvent::Speaking { own, peers, .. }) => {
+                        let peer = !peers.is_empty();
                         SessionCommand::CallSpeaking { id: id.clone(), own, peer }
                     }
                     Some(MediaEvent::Closed { .. }) => {
@@ -141,7 +142,7 @@ pub(super) async fn run_call(
                 }
             }
             control = commands.recv() => match control {
-                Some(CallControl::Complete(answer)) => media.complete(answer),
+                Some(CallControl::Complete(answer)) => media.complete(id.clone(), answer),
                 Some(CallControl::Held(held)) => media.set_held(held),
                 Some(CallControl::Muted(muted)) => media.set_muted(muted),
                 Some(CallControl::Camera(true)) if wanted.video && camera.is_none() => {

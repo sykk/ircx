@@ -1,3 +1,4 @@
+import clsx from "clsx";
 import { ClassicBlock, ClassicDay, ClassicSystem, useClassic } from "./Classic";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, UIEvent } from "react";
@@ -611,63 +612,67 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
           className="h-full overflow-x-hidden overflow-y-auto"
           style={{ overflowAnchor: "none" }}
         >
-          {/* Sticky inside the scroller rather than absolute over it, and of no
-              height so it takes no room in the flow. The band stops passing
-              clicks through to the row it paints over (#584), and a wheel finds
-              the scroller in its own ancestors — over a sibling it found
-              nothing, and the strip the band covers stopped scrolling. */}
-          {stickyAuthor !== null && (
-            <div className="sticky top-0 z-10 h-0">
-              <StickyAuthor message={stickyAuthor} />
-            </div>
-          )}
-          {head !== null && (
-            <div
-              ref={headRef}
-              data-testid="timeline-head"
-              className="px-4 py-1 text-center text-[11px]"
-              style={{ color: loadError ? "var(--danger)" : "var(--text-faint)" }}
-            >
-              {head}
-            </div>
-          )}
-          <div
-            data-testid="timeline-sizer"
-            className="relative w-full"
-            style={{ height: virtualizer.getTotalSize() }}
-          >
-            {items.map((item) => (
-              <div
-                key={item.key}
-                data-index={item.index}
-                ref={virtualizer.measureElement}
-                className="absolute top-0 left-0 w-full"
-                style={{ transform: `translateY(${item.start - headPx}px)` }}
-              >
-                {renderRow(rows[item.index]!, {
-                  ownNick,
-                  highlight,
-                  parentOf,
-                  onJump: jump,
-                  canTag,
-                  onReact: react,
-                  onReply: reply,
-                  flashId,
-                  present: roster,
-                  focusedGroup,
-                  onFocusGroup: (group) => setFocusedGroup(group === focusedGroup ? null : group),
-                })}
+          {/* At least the pane's height, so a conversation too short to fill it
+              sits on the composer, where the next line lands. */}
+          <div className="flex min-h-full flex-col">
+            {/* Sticky inside the scroller rather than absolute over it, and of no
+                height so it takes no room in the flow. The band stops passing
+                clicks through to the row it paints over (#584), and a wheel finds
+                the scroller in its own ancestors — over a sibling it found
+                nothing, and the strip the band covers stopped scrolling. */}
+            {stickyAuthor !== null && (
+              <div className="sticky top-0 z-10 h-0 shrink-0">
+                <StickyAuthor message={stickyAuthor} />
               </div>
-            ))}
-          </div>
-          {rows.length === 0 && (
+            )}
+            {head !== null && (
+              <div
+                ref={headRef}
+                data-testid="timeline-head"
+                className={clsx("shrink-0 px-4 py-1 text-center text-[11px]", rows.length > 0 && "mt-auto")}
+                style={{ color: loadError ? "var(--danger)" : "var(--text-faint)" }}
+              >
+                {head}
+              </div>
+            )}
             <div
-              className="grid h-full place-items-center text-[12px]"
-              style={{ color: "var(--text-muted)" }}
+              data-testid="timeline-sizer"
+              className={clsx("relative w-full shrink-0", head === null && rows.length > 0 && "mt-auto")}
+              style={{ height: virtualizer.getTotalSize() }}
             >
-              {catchUp ? "Nothing to catch up on" : "Nothing here yet"}
+              {items.map((item) => (
+                <div
+                  key={item.key}
+                  data-index={item.index}
+                  ref={virtualizer.measureElement}
+                  className="absolute top-0 left-0 w-full"
+                  style={{ transform: `translateY(${item.start - headPx}px)` }}
+                >
+                  {renderRow(rows[item.index]!, {
+                    ownNick,
+                    highlight,
+                    parentOf,
+                    onJump: jump,
+                    canTag,
+                    onReact: react,
+                    onReply: reply,
+                    flashId,
+                    present: roster,
+                    focusedGroup,
+                    onFocusGroup: (group) => setFocusedGroup(group === focusedGroup ? null : group),
+                  })}
+                </div>
+              ))}
             </div>
-          )}
+            {rows.length === 0 && (
+              <div
+                className="grid flex-1 place-items-center text-[12px]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                {catchUp ? "Nothing to catch up on" : "Nothing here yet"}
+              </div>
+            )}
+          </div>
         </div>
         {focusedGroup !== null && (
           <button

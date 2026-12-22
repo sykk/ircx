@@ -3,6 +3,13 @@ import type { StoredLayout } from "@/store/types";
 
 const STORAGE_KEY = "ircx.shell.view";
 
+/** What the sidebar was wide before it held two-line rows. Every earlier build
+ * stored its width whether or not anybody had dragged it, so this one, from an
+ * entry that does not say it was written since, is the old default rather than
+ * a choice. */
+const OLD_SIDEBAR_WIDTH = 240;
+const SIDEBAR_WIDTH = 290;
+
 interface ViewState {
   sidebarWidth: number;
   /** Null until somebody drags the member list's edge; it sizes itself to its
@@ -25,7 +32,10 @@ export function loadViewState(): ViewState | null {
   if (typeof sidebarWidth !== "number" || !Array.isArray(collapsedNetworks)) return null;
 
   return {
-    sidebarWidth,
+    sidebarWidth:
+      sidebarWidth === OLD_SIDEBAR_WIDTH && parsed.twoLineRows !== true
+        ? SIDEBAR_WIDTH
+        : sidebarWidth,
     // Read on its own for the same reason the layout is.
     rosterWidth: typeof parsed.rosterWidth === "number" ? parsed.rosterWidth : null,
     collapsedNetworks: collapsedNetworks.filter((id) => typeof id === "string"),
@@ -43,7 +53,7 @@ export function loadViewState(): ViewState | null {
 
 /** Merges over what is already stored rather than replacing it. */
 export function saveViewState(patch: Partial<ViewState>): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...read(), ...patch }));
+  localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...read(), ...patch, twoLineRows: true }));
 }
 
 function read(): Record<string, unknown> | null {

@@ -21,6 +21,7 @@ import {
   SERVER_TARGET,
   type ArchiveScope,
   type BuildFeatures,
+  type Call,
   type ChatMessage,
   type IrcxEvent,
   type Member,
@@ -135,6 +136,10 @@ export interface AppActions {
   /** Records a line as sent in this conversation, for the composer to recall. */
   rememberInput: (network: string, target: string, text: string) => void;
   setDraftPresence: (network: string, target: string, present: boolean) => void;
+  setDraftText: (network: string, target: string, text: string) => void;
+  closeCallPanel: (call: Call) => void;
+  /** Goes to the conversation a call is in, with its panel open. */
+  showCall: (call: Call) => void;
   /** Takes the archive's last lines at startup; newer ones already held win. */
   seedLastLines: (lines: ChatMessage[]) => void;
   /** Drops the previews a deletion took the history of. */
@@ -198,6 +203,8 @@ const initialState: AppState = {
   queries: {},
   transfers: {},
   calls: {},
+  callPanelClosed: null,
+  disconnectedAt: {},
   startupFailure: null,
   members: {},
   timelines: {},
@@ -206,6 +213,7 @@ const initialState: AppState = {
   replyTo: {},
   inputHistory: {},
   drafts: {},
+  draftText: {},
   lastLines: {},
   bookmarks: {},
   rawLog: {},
@@ -235,7 +243,7 @@ const initialState: AppState = {
   awayAfter: null,
   hushedNicks: [],
   collapsedNetworks: {},
-  sidebarWidth: 240,
+  sidebarWidth: 290,
   sidebarCompact: false,
   sidebarPreviews: true,
   sidebarFilter: null,
@@ -690,8 +698,25 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
       }
       if (!s.drafts[key]) return {};
       const { [key]: _cleared, ...drafts } = s.drafts;
-      return { drafts };
+      const { [key]: _said, ...draftText } = s.draftText;
+      return { drafts, draftText };
     }),
+
+  setDraftText: (network, target, text) =>
+    set((s) => {
+      const key = targetKey(network, target);
+      if ((s.draftText[key] ?? "") === text) return {};
+      if (text !== "") return { draftText: { ...s.draftText, [key]: text } };
+      const { [key]: _said, ...draftText } = s.draftText;
+      return { draftText };
+    }),
+
+  closeCallPanel: (call) => set({ callPanelClosed: callKey(call.network, call.id) }),
+
+  showCall: (call) => {
+    set({ callPanelClosed: null });
+    get().showTarget({ network: call.network, target: call.peer });
+  },
 
   seedLastLines: (lines) =>
     set((s) => {
@@ -1142,8 +1167,16 @@ function holdMessages(
 function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
   switch (event.type) {
     case "networkUpdated": {
-      const networks = { ...s.networks, [event.network.id]: event.network };
-      return { networks, networkOrder: orderNetworks(networks, s.pinnedNetworks) };
+      const { id, status } = event.network;
+      const networks = { ...s.networks, [id]: event.network };
+      const before = s.networks[id]?.status.state;
+      const lost =
+        status.state === "disconnected" && before !== undefined && before !== "disconnected";
+      return {
+        networks,
+        networkOrder: orderNetworks(networks, s.pinnedNetworks),
+        ...(lost ? { disconnectedAt: { ...s.disconnectedAt, [id]: Date.now() } } : {}),
+      };
     }
 
     case "networkRemoved": {
@@ -1189,6 +1222,7 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
         replyTo: dropByNetwork(s.replyTo, event.network),
         inputHistory: dropByNetwork(s.inputHistory, event.network),
         drafts: dropByNetwork(s.drafts, event.network),
+        draftText: dropByNetwork(s.draftText, event.network),
         lastLines: dropByNetwork(s.lastLines, event.network),
         calls: dropByNetwork(s.calls, event.network),
         rawLog,
@@ -1376,16 +1410,18 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       const key = targetKey(event.network, event.name);
       const { [key]: _dropped, ...channels } = s.channels;
       const { [key]: _draft, ...drafts } = s.drafts;
+      const { [key]: _said, ...draftText } = s.draftText;
       const { [key]: _line, ...lastLines } = s.lastLines;
-      return { channels, drafts, lastLines, ...dropPanesOn(s, event.network, event.name) };
+      return { channels, drafts, draftText, lastLines, ...dropPanesOn(s, event.network, event.name) };
     }
 
     case "queryRemoved": {
       const key = targetKey(event.network, event.nick);
       const { [key]: _dropped, ...queries } = s.queries;
       const { [key]: _draft, ...drafts } = s.drafts;
+      const { [key]: _said, ...draftText } = s.draftText;
       const { [key]: _line, ...lastLines } = s.lastLines;
-      return { queries, drafts, lastLines, ...dropPanesOn(s, event.network, event.nick) };
+      return { queries, drafts, draftText, lastLines, ...dropPanesOn(s, event.network, event.nick) };
     }
 
     /** The person renamed, so the conversation goes with them. */
@@ -1404,6 +1440,7 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
         typing: moveKey(s.typing, from, to),
         replyTo: moveKey(s.replyTo, from, to),
         drafts: moveKey(s.drafts, from, to),
+        draftText: moveKey(s.draftText, from, to),
         lastLines: moveKey(s.lastLines, from, to),
         recent: s.recent.map((held) => (held === from ? to : held)),
         pinnedTargets: s.pinnedTargets.map((held) => (held === from ? to : held)),

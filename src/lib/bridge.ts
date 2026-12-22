@@ -157,7 +157,13 @@ async function loadSnapshot(): Promise<void> {
   for (const call of calls) applyEvent({ type: "callUpdated", call });
   useAppStore.getState().seedLastLines(snapshot.lastLines);
   for (const draft of snapshot.drafts) {
-    useAppStore.getState().setDraftPresence(draft.network, draft.target, true);
+    const { network, target } = draft;
+    useAppStore.getState().setDraftPresence(network, target, true);
+    // The snapshot says which conversations hold one; the sidebar shows it.
+    void ipc
+      .getDraft(network, target)
+      .then((text) => useAppStore.getState().setDraftText(network, target, text ?? ""))
+      .catch((reason: unknown) => console.warn("ircx could not read a draft", reason));
   }
   for (const hit of bookmarks) {
     useAppStore.getState().setBookmarked(

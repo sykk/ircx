@@ -120,6 +120,9 @@ export interface AppState {
   inputHistory: Record<TargetKey, string[]>;
   /** Conversations whose persisted composer holds unsent text. */
   drafts: Record<TargetKey, boolean>;
+  /** What those say, for the sidebar's preview line. A pause in the typing
+   * behind the composer, so a keystroke does not redraw the list. */
+  draftText: Record<TargetKey, string>;
   /** The newest thing said in each conversation, for the sidebar's preview
    * line: from the archive at startup, then from what arrives. */
   lastLines: Record<TargetKey, ChatMessage>;
@@ -135,6 +138,12 @@ export interface AppState {
   transfers: Record<string, Transfer>;
   /** Calls ringing, running or ended, by call id. */
   calls: Record<string, Call>;
+  /** The call whose side panel was closed, by its place in `calls`: it runs
+   * on in the sidebar's call bar until the reader goes back to it. */
+  callPanelClosed: string | null;
+  /** When a network was seen to disconnect, in epoch ms. One that was never
+   * connected this run is not here. */
+  disconnectedAt: Record<string, number>;
 
   // View.
   views: Record<ViewId, ChatView>;

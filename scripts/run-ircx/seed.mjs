@@ -298,6 +298,115 @@ export const SEED = `
 
   const drafts = {};
 
+  // ?scene=boards swaps in the people, rooms and lines of the design canvas's
+  // chosen boards, so the window and a board can be laid side by side. Its
+  // calls are with kip: ?call and ?video work as above, and ?missed=1 is
+  // one from sable.
+  const params = new URLSearchParams(location.search);
+  if (params.get("scene") === "boards") {
+    const line = (network, target, nick, text, minutes, extra) => ({
+      ...message(target, nick, text, 0),
+      network,
+      timestamp: ago(minutes),
+      sender: { nick, user: nick, host: "example.net", account: null, isSelf: nick.startsWith("wren") },
+      ...extra,
+    });
+    const asked = line("libera", "#ircx", "wren", "is the roster fix in yet?", 15);
+    const lines = {
+      libera: {
+        "#ircx": [
+          line("libera", "#ircx", "gnu_kat", "", 48, { kind: "join" }),
+          line("libera", "#ircx", "jolt", "does the backoff survive a suspend?", 31),
+          line("libera", "#ircx", "orbit", "", 26, { kind: "join" }),
+          asked,
+          line("libera", "#ircx", "phrack", "the backoff resets when the socket closes cleanly", 14),
+          line("libera", "#ircx", "lumen", "", 12, { kind: "join" }),
+          line("libera", "#ircx", "pwn-300", "that would explain my logs", 9),
+          line("libera", "#ircx", "marrow", "i'll write a test for it", 6),
+          line("libera", "#ircx", "kade", "wren: can you look at the pane branch?", 2),
+          line("libera", "#ircx", "sable", "pushed the roster fix, can someone test on wayland?", 1, { replyTo: asked.id }),
+        ],
+        "#linux": [line("libera", "#linux", "kade", "wren do you still have the nvidia notes?", 4)],
+        "#rust": [line("libera", "#rust", "ferro", "the borrow checker was right, again", 12)],
+        "#archlinux": [line("libera", "#archlinux", "tilde", "-Syu went fine here", 65)],
+        "##chat": [line("libera", "##chat", "rzz", "anyone watching the match", 3)],
+        kip: [
+          line("libera", "kip", "kip", "did you push the fix?", 13),
+          line("libera", "kip", "wren", "yes, on the review branch", 12),
+          line("libera", "kip", "wren", "the DCC message was wrong too", 12),
+          line("libera", "kip", "kip", "quicker to show you, calling", 5),
+          line("libera", "kip", "kip", "see, the backoff never resets", 2),
+        ],
+        sable: [line("libera", "sable", "sable", "can you look at the draft?", 1440)],
+      },
+      ergo: {
+        "#dev": [
+          line("ergo", "#dev", "delta9", "merged the sts policy cache, should cut a reconnect or two", 31),
+          line("ergo", "#dev", "ci-bot", "build #481 failed: test_reconnect_backoff (3 of 412)", 9),
+          line("ergo", "#dev", "bitwise", "wren_ ci is red on main", 8),
+        ],
+        "#bots": [line("ergo", "#bots", "ci-bot", "build #482 passed", 1)],
+      },
+      oftc: { "#debian-next": [line("oftc", "#debian-next", "tilde", "freeze starts monday", 120)] },
+      rizon: { "#news": [line("rizon", "#news", "kade", "wren look at this", 30)] },
+    };
+    for (const key of Object.keys(history)) delete history[key];
+    for (const rooms of Object.values(lines)) Object.assign(history, rooms);
+
+    const crowd = (count, away) =>
+      Array.from({ length: count }, (_, i) => member((away ? "idle" : "lurker") + i, [], away ? "gone" : null));
+    const talking = ["kade", "pwn-300", "jolt", "lumen", "orbit", "gnu_kat", "wren"];
+    for (const key of Object.keys(members)) delete members[key];
+    members["#ircx"] = [
+      member("sable", ["@"]), member("bitwise", ["@"]), member("kip", ["@"], "lunch"), member("ChanServ", ["@"]),
+      member("marrow", ["%"]), member("phrack", ["+"]), member("ferro", ["+"]), member("tilde", ["+"]),
+      ...talking.map((nick) => member(nick)), ...crowd(190 - talking.length, false), ...crowd(14, true),
+    ];
+    members["#dev"] = [
+      member("bitwise", ["@"]), member("wren_", ["@"]), member("ci-bot", ["+"]),
+      member("delta9"), member("ferro"), member("kade"), member("tilde"),
+    ];
+
+    const net = (id, name, host, lagMs, extra) => ({
+      ...snapshot.networks[0], id, name, host, port: 6697, tls: true,
+      configuredNick: "wren", currentNick: "wren", lagMs, ...extra,
+    });
+    const room = (network, name, unread, highlights, extra) => ({
+      ...channel(name, unread), network, highlights, ...extra,
+    });
+    snapshot.networks = [
+      net("libera", "Libera.Chat", "irc.libera.chat", 42),
+      net("ergo", "Ergo (local)", "ergo.local", 1, { currentNick: "wren_" }),
+      net("oftc", "OFTC", "irc.oftc.net", null, { status: { state: "disconnected" }, currentNick: null, capsEnabled: [] }),
+      net("rizon", "Rizon", "irc.rizon.net", 61),
+    ];
+    snapshot.channels = [
+      room("libera", "#ircx", 0, 0), room("libera", "#linux", 9, 2), room("libera", "#rust", 142, 0),
+      room("libera", "#archlinux", 0, 0), room("libera", "##chat", 0, 0, { muted: true }),
+      room("ergo", "#dev", 3, 1), room("ergo", "#bots", 17, 0),
+      room("oftc", "#debian-next", 0, 0, { joined: false }), room("rizon", "#news", 12, 4),
+    ];
+    const talk = (nick, unread, online) => ({ network: "libera", nick, account: nick, unread, online, muted: false });
+    snapshot.queries = [talk("kip", callState ? 0 : 3, true), talk("sable", 0, missed)];
+    snapshot.drafts = missed ? [] : [{ network: "libera", target: "sable" }];
+    if (!missed) drafts.sable = "ok I'll look at it tomorrow";
+    snapshot.lastLines = Object.values(history).map((said) => said.findLast((m) => m.kind === "privmsg"));
+
+    calls.length = 0;
+    if (callState) {
+      const peer = callState === "incoming" ? "sable" : "kip";
+      calls.push({
+        ...call("libera", peer, callState === "incoming" ? "incoming" : "outgoing", callState),
+        ...(callState === "active" || callState === "onHold"
+          ? { connected: new Date(Date.now() - 312000).toISOString() }
+          : {}),
+        camera: false,
+      });
+    }
+    if (params.get("second") === "1") calls.push(call("libera", "kip", "outgoing", "active"));
+    if (missed) calls.push({ ...call("libera", "sable", "incoming", "ended"), ended: "noAnswer", started: ago(20) });
+  }
+
   const handlers = {
     get_snapshot: () => snapshot,
     list_network_configs: () => [],

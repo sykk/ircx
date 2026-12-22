@@ -10,6 +10,8 @@ import {
 import clsx from "clsx";
 import { Badge } from "@/components/common/Badge";
 import { callToShow, isLive, liveCallWith, stateWords, useCallClock } from "@/lib/calls";
+import { CallBar } from "@/components/calls/CallBar";
+import { DEFAULT_BINDINGS, displayChord } from "@/lib/keybindings";
 import { ipc } from "@/lib/ipc";
 import { sendFileTo } from "@/lib/transfers";
 import { Icon } from "@/components/common/Icon";
@@ -83,6 +85,7 @@ export function SidebarNetworks() {
   // the second.
   const previews = useAppStore((s) => s.sidebarPreviews) && !compact;
   const lastLines = useAppStore((s) => s.lastLines);
+  const togglePalette = useAppStore((s) => s.togglePalette);
   const highlightWords = useAppStore((s) => s.highlightWords);
   const hushedNicks = useAppStore((s) => s.hushedNicks);
   const now = useMinuteClock();
@@ -333,8 +336,10 @@ export function SidebarNetworks() {
         <div
           key={row.id}
           className={clsx(
-            "group sticky top-0 z-10 flex items-center bg-[var(--surface-sidebar)]",
-            !selected && "hover:bg-[var(--surface-hover)]",
+            "group sticky top-0 z-10 flex items-center rounded-[var(--radius-sm)]",
+            selected
+              ? clsx("bg-[var(--surface-active)]", SELECTED_BAR)
+              : "bg-[var(--surface-sidebar)] hover:bg-[var(--surface-hover)]",
           )}
         >
           <NetworkRow
@@ -345,13 +350,25 @@ export function SidebarNetworks() {
             onCollapse={() => toggleNetworkCollapsed(row.network.id)}
             registerButton={registerButton}
             compact={compact}
-            header={previews}
           />
+          {row.network.status.state === "disconnected" && (
+            <button
+              type="button"
+              tabIndex={tabbable ? 0 : -1}
+              aria-label={`Connect to ${row.network.name}`}
+              onClick={() => void toggleConnection(row.network)}
+              className={clsx(
+                "mr-2.5 h-5 shrink-0 rounded-[var(--radius-sm)] px-1.5 text-[10px] text-[var(--accent)] hover:bg-[var(--surface-hover)]",
+                !compact && "mt-1.5",
+              )}
+            >
+              Connect
+            </button>
+          )}
           <NetworkMenu
             network={row.network}
             collapsed={row.collapsed}
             pinned={row.pinned}
-            resting={selected}
             tabbable={tabbable}
             open={menuFor === row.network.id}
             onOpenChange={(open) => setMenuFor(open ? row.network.id : null)}
@@ -366,7 +383,6 @@ export function SidebarNetworks() {
           <CloseButton
             label={`Remove ${row.network.name}`}
             tabbable={tabbable}
-            visible={selected}
             onClose={() => void removeNetwork(row.network)}
           />
         </div>
@@ -382,9 +398,9 @@ export function SidebarNetworks() {
       <div
         key={row.id}
         className={clsx(
-          "group relative flex items-center",
+          "group relative flex items-center rounded-[var(--radius-sm)]",
           selected
-            ? "bg-[var(--surface-active)] before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-[var(--accent)]"
+            ? clsx("bg-[var(--surface-active)]", SELECTED_BAR)
             : "hover:bg-[var(--surface-hover)]",
         )}
         onContextMenu={(event) => {
@@ -403,6 +419,7 @@ export function SidebarNetworks() {
           compact={compact}
           level={networkLabel ? 1 : 2}
           networkLabel={networkLabel}
+          network={networks[conversation.network]}
           preview={
             previews
               ? {
@@ -424,7 +441,7 @@ export function SidebarNetworks() {
               : `Close ${row.query.nick}`
           }
           tabbable={tabbable}
-          visible={selected}
+          over
           onClose={() => void closeConversation(conversation)}
         />
         <ConversationMenu
@@ -452,22 +469,32 @@ export function SidebarNetworks() {
       data-ui="sidebar"
       className="flex h-full min-w-0 flex-col border-r border-[var(--border-subtle)] bg-[var(--surface-sidebar)]"
     >
-      <div className={clsx("flex items-center pr-1.5", compact ? "pt-2" : "pt-3")}>
-        <SectionLabel>Networks</SectionLabel>
-        <span className="flex-1" />
+      <div className="flex shrink-0 items-center gap-1.5 pt-3 pr-2 pb-1.5 pl-2.5">
+        <button
+          type="button"
+          onClick={() => togglePalette()}
+          aria-haspopup="dialog"
+          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-raised)] pr-2 pl-2.5 text-left text-[12px] text-[var(--text-muted)] hover:border-[var(--border-strong)]"
+        >
+          <Icon name="search" size={12} />
+          <span className="min-w-0 flex-1 truncate">Jump to…</span>
+          <kbd className="shrink-0 rounded-[4px] border border-[var(--border-default)] px-[5px] py-px font-mono text-[10px] leading-[1.3]">
+            {PALETTE_KEYS}
+          </kbd>
+        </button>
         <button
           type="button"
           aria-label="Add a network"
           title="Add a network"
           onClick={() => openSetup(null)}
-          className="rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+          className="flex size-8 shrink-0 items-center justify-center rounded-[var(--radius-sm)] border border-[var(--border-default)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
         >
           <Icon name="plus" size={12} />
         </button>
       </div>
 
       {filter !== null && (
-        <div className="flex items-center gap-1 px-3 pb-1 text-[11px] text-[var(--text-muted)]">
+        <div className="flex items-center gap-1 px-4 pb-1 text-[11px] text-[var(--text-muted)]">
           <span>
             {SIDEBAR_FILTER_LABELS[filter]} — {rows.length}{" "}
             {rows.length === 1 ? "conversation" : "conversations"}
@@ -488,17 +515,17 @@ export function SidebarNetworks() {
         // Silent rather than empty-handed while the window is saying it could
         // not read its own data.
         startupFailed ? null : (
-          <p className="px-3 py-2 text-[12px] text-[var(--text-muted)]">
+          <p className="px-4 py-2 text-[12px] text-[var(--text-muted)]">
             No networks configured.
           </p>
         )
       ) : filter !== null && rows.length === 0 ? (
-        <p className="px-3 py-2 text-[12px] text-[var(--text-muted)]">
+        <p className="px-4 py-2 text-[12px] text-[var(--text-muted)]">
           No matching conversations.
         </p>
       ) : (
         <div
-          className="min-h-0 flex-1 overflow-y-auto pb-2"
+          className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-2"
           onKeyDown={onKeyDown}
           onFocus={(event) => {
             const id = (event.target as HTMLElement).dataset["rowId"];
@@ -511,20 +538,11 @@ export function SidebarNetworks() {
                   <div
                     key={panel.header.id}
                     role="none"
-                    className={compact ? "mb-0" : "mb-1"}
                   >
                     {renderRow(panel.header)}
                     {!panel.header.collapsed && (
                       <div role="group" aria-label={panel.header.network.name}>
                         {panel.channels.map((row) => renderRow(row))}
-                        {panel.channels.length > 0 && panel.queries.length > 0 && (
-                          <div
-                            className={clsx(
-                              "mx-3 border-t border-[var(--border-subtle)]",
-                              compact ? "my-0.5" : "my-1",
-                            )}
-                          />
-                        )}
                         {panel.queries.map((row) => renderRow(row))}
                       </div>
                     )}
@@ -539,9 +557,22 @@ export function SidebarNetworks() {
           </div>
         </div>
       )}
+
+      {/* Held at the foot whatever the list above it is doing. */}
+      <div className="mt-auto shrink-0">
+        <CallBar />
+      </div>
     </nav>
   );
 }
+
+const PALETTE_KEYS = displayChord(
+  DEFAULT_BINDINGS.find((binding) => binding.action === "palette.toggle")!.chord,
+).replaceAll("+", " ");
+
+/** The selected row's mark, inside its left edge. */
+const SELECTED_BAR =
+  "before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-[1px] before:bg-[var(--accent)]";
 
 const SIDEBAR_FILTER_LABELS: Record<Exclude<SidebarFilter, null>, string> = {
   unread: "Unread",
@@ -561,14 +592,6 @@ function matchesSidebarFilter(
   return true;
 }
 
-function SectionLabel({ children }: { children: string }) {
-  return (
-    <h2 className="px-3 pb-1 text-[10px] font-semibold tracking-[0.09em] text-[var(--text-muted)] uppercase">
-      {children}
-    </h2>
-  );
-}
-
 interface RowProps {
   selected: boolean;
   tabbable: boolean;
@@ -585,12 +608,9 @@ function NetworkRow({
   onCollapse,
   registerButton,
   compact,
-  header,
 }: RowProps & {
   row: Extract<Row, { kind: "network" }>;
   onCollapse: () => void;
-  /** Set small, as a heading over two-line rows rather than one row among them. */
-  header: boolean;
 }) {
   const detail = connectionDetail(row.network.status);
   const currentNick =
@@ -611,11 +631,9 @@ function NetworkRow({
       aria-label={`${row.network.name}, ${connectionLabel(row.network.status)}${detail ? `, ${detail}` : ""}${currentNick ? `, current nick ${currentNick}` : ""}${row.pinned ? ", pinned" : ""}`}
       title={`Server messages from ${row.network.name}`}
       className={clsx(
-        "flex min-w-0 flex-1 items-center gap-2 px-3",
-        header
-          ? "text-[11px] font-semibold text-[var(--text-muted)]"
-          : "text-[12px] font-medium text-[var(--text-primary)]",
-        compact ? "h-6" : "h-8",
+        "relative flex min-w-0 flex-1 items-center gap-1.5 pr-2.5 pl-3 text-[10.5px] text-[var(--text-muted)]",
+        // Set low in its height, so the room above is what parts the networks.
+        compact ? "h-6" : "h-[33px] pt-1.5",
       )}
     >
       <span
@@ -625,16 +643,29 @@ function NetworkRow({
           event.stopPropagation();
           onCollapse();
         }}
-        className="hidden w-2 shrink-0 cursor-pointer justify-center text-[9px] text-[var(--text-faint)] group-hover:flex"
+        className={clsx(
+          "absolute left-0 hidden w-3 cursor-pointer justify-center text-[9px] text-[var(--text-faint)] group-hover:flex",
+        )}
       >
         {row.collapsed ? "▸" : "▾"}
       </span>
-      <StatusDot network={row.network} />
-      <span className="truncate">{row.network.name}</span>
+      <Dot
+        size={6}
+        color={connectionColor(row.network.status)}
+        hollow={row.network.status.state === "disconnected"}
+      />
+      <span
+        className={clsx(
+          "truncate font-semibold tracking-[0.06em] uppercase",
+          selected && "text-[var(--text-primary)]",
+        )}
+      >
+        {row.network.name}
+      </span>
       {detail && (
         <span
           className={clsx(
-            "min-w-0 truncate text-[10px] font-normal",
+            "min-w-0 truncate text-[10px]",
             row.network.status.state === "failed"
               ? "text-[var(--danger)]"
               : "text-[var(--text-muted)]",
@@ -646,7 +677,7 @@ function NetworkRow({
       <span className="flex-1" />
       {currentNick && (
         <span
-          className="shrink-0 font-mono text-[10px] font-normal text-[var(--warning)]"
+          className="shrink-0 font-mono text-[10px] text-[var(--warning)]"
           title={`Current nick: ${currentNick}`}
         >
           {currentNick}
@@ -656,7 +687,7 @@ function NetworkRow({
       {row.collapsed && row.draft && <DraftMark />}
       {row.collapsed && row.attention > 0 && <Badge count={row.attention} highlight />}
       {row.collapsed && row.attention === 0 && row.unread > 0 && (
-        <UnreadMark count={row.unread} />
+        <Badge count={row.unread} />
       )}
     </button>
   );
@@ -671,118 +702,189 @@ function SidebarRow({
   compact,
   level,
   networkLabel,
+  network,
   preview,
 }: RowProps & {
   row: Exclude<Row, { kind: "network" }>;
   level: 1 | 2;
   networkLabel: string | undefined;
+  network: Network | undefined;
   /** Undefined when previews are off; `line` undefined when nothing has been
    * said there that this client kept. */
   preview: Preview | undefined;
 }) {
+  const query = row.kind === "query" ? row.query : null;
+  const channel = row.kind === "channel" ? row.channel : null;
+  const name = channel ? stripSigil(channel.name) : row.kind === "query" ? row.query.nick : "";
+  const unread = channel?.unread ?? query?.unread ?? 0;
+  // A query is addressed to the reader whatever it says.
+  const loud = channel?.highlights ?? query?.unread ?? 0;
+  const muted = channel?.muted ?? query?.muted ?? false;
+  const restricted = channel !== null && isRestricted(channel);
+  const offline = network?.status.state === "disconnected";
+
   const line = preview?.line;
   // A call with this person takes the second line while it is live, or when
   // it was missed after the last thing said, which is what the row would
   // otherwise be showing.
-  const call = useAppStore((s) =>
-    row.kind === "query" && preview !== undefined && s.features.calls
-      ? callToShow(s.calls, row.query.network, row.query.nick)
+  const newest = useAppStore((s) =>
+    query !== null && preview !== undefined && s.features.calls
+      ? callToShow(s.calls, query.network, query.nick)
       : undefined,
   );
-  const showCall =
-    call !== undefined &&
-    (isLive(call) || line === undefined || Date.parse(call.started) > Date.parse(line.timestamp));
-  const twoLines = line !== undefined || showCall;
-  const shared = {
-    "data-row-id": row.id,
-    role: "treeitem",
-    type: "button" as const,
-    tabIndex: tabbable ? 0 : -1,
-    ref: registerButton,
-    onClick: onActivate,
-  };
+  const call =
+    newest !== undefined &&
+    (isLive(newest) ||
+      line === undefined ||
+      Date.parse(newest.started) > Date.parse(line.timestamp))
+      ? newest
+      : undefined;
+  // What the reader left unsaid, once there is nothing new to read first. Not
+  // for the conversation on screen, whose composer is showing it already.
+  const draft = useAppStore((s) =>
+    preview !== undefined && row.draft && !selected && unread === 0
+      ? s.draftText[row.id]
+      : undefined,
+  );
+  const lostAt = useAppStore((s) =>
+    offline && network !== undefined ? s.disconnectedAt[network.id] : undefined,
+  );
 
-  if (row.kind === "query") {
-    return (
-      <button
-        {...shared}
-        aria-level={level}
-        aria-selected={selected}
-        aria-label={`${row.query.nick}${networkLabel ? `, network ${networkLabel}` : ""}${row.query.online ? "" : ", offline"}${row.draft ? ", draft" : ""}${row.pinned ? ", pinned" : ""}${showCall ? `, ${callSpoken(call)}` : line && preview ? `, ${spoken(line, preview.now, true)}` : ""}`}
-        className={rowClass(selected, compact, twoLines)}
-      >
-        <span className="flex w-full min-w-0 items-center gap-2">
-          {/* Where a channel draws its sigil, a query draws whether the other
-              person is there — the network's own dot belonged here only while
-              queries were listed away from the network they are on. */}
-          <Dot
-            color={row.query.online ? "var(--state-connected)" : "var(--state-disconnected)"}
-          />
-          {/* Quieter rather than badged. `online` is false only because a quit
-              was seen and nothing has been heard since. */}
-          <span
-            className="truncate"
-            style={row.query.online ? undefined : { color: "var(--text-muted)" }}
-          >
-            {row.query.nick}
-        </span>
-        <span className="flex-1" />
-        {networkLabel && <NetworkTag name={networkLabel} />}
-        {showCall && preview ? (
-          <CallWhen call={call} now={preview.now} />
-        ) : (
-          line && preview && <When line={line} now={preview.now} />
-        )}
-        {row.draft && <DraftMark />}
-        {row.pinned && <PinnedMark />}
-        {row.query.muted && <MutedMark />}
-        {!showCall && <CallMark network={row.query.network} nick={row.query.nick} />}
-        {row.query.unread > 0 && <Badge count={row.query.unread} />}
-        </span>
-        {showCall ? (
-          <CallLine call={call} />
-        ) : (
-          line && preview && <PreviewLine line={line} rule={preview.rule} sender={false} />
-        )}
-      </button>
-    );
+  let second: ReactNode = null;
+  let said = "";
+  if (preview !== undefined) {
+    const { now } = preview;
+    if (call) {
+      second = <CallLine call={call} />;
+      said = callSpoken(call);
+    } else if (draft) {
+      second = (
+        <SecondLine>
+          <span className="text-[var(--warning)]">Draft:</span> {plainText(draft)}
+        </SecondLine>
+      );
+      said = `draft: ${plainText(draft)}`;
+    } else if (offline && unread === 0) {
+      said =
+        lostAt === undefined
+          ? "not connected"
+          : `disconnected ${longAgo(new Date(lostAt).toISOString(), now)}`;
+      second = (
+        <SecondLine faint>
+          {lostAt === undefined
+            ? "not connected"
+            : `disconnected ${agoWords(shortAgo(new Date(lostAt).toISOString(), now))}`}
+        </SecondLine>
+      );
+    } else if (line) {
+      second = <PreviewLine line={line} rule={preview.rule} sender={query === null} />;
+      said = spoken(line, now, query !== null);
+    }
   }
 
-  const name = row.channel.name;
-  const restricted = isRestricted(row.channel);
+  const spokenName = [
+    channel?.name ?? name,
+    networkLabel && `network ${networkLabel}`,
+    query && !query.online && "offline",
+    restricted && "restricted",
+    row.draft && !draft && "draft",
+    row.pinned && "pinned",
+    said,
+  ]
+    .filter(Boolean)
+    .join(", ");
 
-  return (
-    <button
-      {...shared}
-      aria-level={level}
-      aria-selected={selected}
-      aria-label={`${name}${networkLabel ? `, network ${networkLabel}` : ""}${restricted ? ", restricted" : ""}${row.draft ? ", draft" : ""}${row.pinned ? ", pinned" : ""}${line && preview ? `, ${spoken(line, preview.now, false)}` : ""}`}
-      className={rowClass(selected, compact, twoLines)}
-    >
-      <span className="flex w-full min-w-0 items-center gap-2">
-        <span className="flex w-2 shrink-0 justify-center text-[var(--text-faint)]">
-          {channelSigil(name)}
-      </span>
-      <span className="truncate">{stripSigil(name)}</span>
-      <span className="flex-1" />
-      {networkLabel && <NetworkTag name={networkLabel} />}
-      {line && preview && <When line={line} now={preview.now} />}
-      {row.draft && <DraftMark />}
-      {row.pinned && <PinnedMark />}
+  const marks = (
+    <>
+      {row.draft && !draft && <DraftMark />}
       {restricted && (
-        <span className="text-[var(--text-faint)]">
+        <span className="shrink-0 text-[var(--text-faint)]">
           <Icon name="lock" size={12} />
         </span>
       )}
-      {row.channel.muted && <MutedMark />}
-      {row.channel.highlights > 0 && <Badge count={row.channel.highlights} highlight />}
-      {row.channel.highlights === 0 && row.channel.unread > 0 && (
-        <UnreadMark count={row.channel.unread} />
+      {row.pinned && <PinnedMark />}
+      {muted && <MutedMark />}
+      {!call && query && <CallMark network={query.network} nick={query.nick} />}
+      {loud > 0 ? (
+        <Badge count={loud} highlight={!muted} />
+      ) : (
+        unread > 0 && <Badge count={unread} />
       )}
+    </>
+  );
+
+  return (
+    <button
+      data-row-id={row.id}
+      role="treeitem"
+      type="button"
+      tabIndex={tabbable ? 0 : -1}
+      ref={registerButton}
+      onClick={onActivate}
+      aria-level={level}
+      aria-selected={selected}
+      aria-label={spokenName}
+      className={clsx(
+        // `min-w-0` so a long preview truncates rather than widening the row
+        // and pushing its menu past the sidebar's edge.
+        "flex w-full min-w-0 items-center gap-2 rounded-[var(--radius-sm)] pr-2.5 pl-2 text-left",
+        second ? "h-[46px]" : compact ? "h-6" : "h-[30px]",
+        // One line has nowhere for the close button but beside its marks.
+        !second && "group-hover:pr-7 group-has-[:focus-visible]:pr-7",
+      )}
+    >
+      <span className="flex w-3.5 shrink-0 justify-center text-[13px] leading-none text-[var(--text-faint)]">
+        {channel ? (
+          channelSigil(channel.name)
+        ) : (
+          // Whether the other person is there. `online` is false only because
+          // a quit was seen and nothing has been heard since.
+          <Dot
+            size={8}
+            color={query?.online ? "var(--state-connected)" : "var(--state-disconnected)"}
+            hollow={!query?.online}
+          />
+        )}
       </span>
-      {line && preview && <PreviewLine line={line} rule={preview.rule} sender />}
+      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="flex items-center gap-1.5">
+          <span
+            className={clsx(
+              "min-w-0 truncate text-[12.5px] leading-[1.25]",
+              selected
+                ? "text-[var(--text-primary)]"
+                : unread > 0
+                  ? "font-semibold text-[var(--text-primary)]"
+                  : offline
+                    ? "text-[var(--text-faint)]"
+                    : "text-[var(--text-secondary)]",
+            )}
+          >
+            {name}
+          </span>
+          <span className="flex-1" />
+          {networkLabel && <NetworkTag name={networkLabel} />}
+          {preview && (call || line) && (
+            <When at={call?.started ?? line!.timestamp} now={preview.now} live={call && isLive(call)} />
+          )}
+          {!second && marks}
+        </span>
+        {second && (
+          <span className="flex items-center gap-1.5">
+            {second}
+            {marks}
+          </span>
+        )}
+      </span>
     </button>
   );
+}
+
+/** `2h` as `2h ago`; a day or a date says when by itself. */
+function agoWords(short: string): string {
+  if (short === "now") return "just now";
+  if (short === "yday") return "yesterday";
+  return /^\d+[mh]$/.test(short) ? `${short} ago` : short;
 }
 
 interface Preview {
@@ -807,15 +909,33 @@ function callSpoken(call: Call): string {
   return isLive(call) ? stateWords(call.state, call.peer).toLowerCase() : "missed call";
 }
 
-/** "now" for a call that is live; when it rang, for one that was missed. */
-function CallWhen({ call, now }: { call: Call; now: number }) {
+/** When the row's line was said, or its call rang; "now" while one is live.
+ * Gives its place to the close button under the pointer. */
+function When({ at, now, live }: { at: string; now: number; live?: boolean | undefined }) {
   return (
     <span
       aria-hidden
-      className="shrink-0 text-[10px] text-[var(--text-faint)] tabular-nums"
-      title={new Date(call.started).toLocaleString()}
+      className="shrink-0 font-mono text-[10px] text-[var(--text-muted)] group-hover:invisible group-has-[:focus-visible]:invisible"
+      title={new Date(at).toLocaleString()}
     >
-      {isLive(call) ? "now" : shortAgo(call.started, now)}
+      {live ? "now" : shortAgo(at, now)}
+    </span>
+  );
+}
+
+/** The line under a name. Hidden from a screen reader, which hears it in the
+ * row's own name. */
+function SecondLine({ faint, children }: { faint?: boolean; children: ReactNode }) {
+  return (
+    <span
+      aria-hidden
+      data-ui="sidebar-preview"
+      className={clsx(
+        "block min-w-0 flex-1 truncate text-[11px] leading-[1.35]",
+        faint ? "text-[var(--text-faint)]" : "text-[var(--text-muted)]",
+      )}
+    >
+      {children}
     </span>
   );
 }
@@ -840,24 +960,11 @@ function CallLine({ call }: { call: Call }) {
     <span
       aria-hidden
       data-ui="sidebar-call"
-      className="flex w-full min-w-0 items-center gap-1 pl-4 text-[11px]"
+      className="flex min-w-0 flex-1 items-center gap-1 text-[11px] leading-[1.35]"
       style={{ color }}
     >
-      <Icon name="phone" size={12} />
+      <Icon name={connected ? "voice" : "phone"} size={12} />
       <span className="truncate tabular-nums">{words}</span>
-    </span>
-  );
-}
-
-/** When the line was said, beside the name it was said under. */
-function When({ line, now }: { line: ChatMessage; now: number }) {
-  return (
-    <span
-      aria-hidden
-      className="shrink-0 text-[10px] text-[var(--text-faint)] tabular-nums"
-      title={new Date(line.timestamp).toLocaleString()}
-    >
-      {shortAgo(line.timestamp, now)}
     </span>
   );
 }
@@ -880,17 +987,13 @@ function PreviewLine({
   const named = sender || line.sender.isSelf;
   const text = redacted ? "" : plainText(line.text);
   return (
-    <span
-      aria-hidden
-      data-ui="sidebar-preview"
-      className="block w-full min-w-0 truncate pl-4 text-[11px] text-[var(--text-muted)]"
-    >
-      {named && (
+    <SecondLine>
+      {line.kind === "action" && "* "}
+      {(named || line.kind === "action") && (
         <span style={line.sender.isSelf ? undefined : { color: nickColor(line.sender.nick) }}>
-          {line.kind === "action" ? `* ${who} ` : `${who}: `}
+          {who}{" "}
         </span>
       )}
-      {!named && line.kind === "action" && `* ${who} `}
       {redacted ? (
         <em className="text-[var(--text-faint)]">message removed</em>
       ) : line.sender.isSelf ? (
@@ -898,19 +1001,15 @@ function PreviewLine({
       ) : (
         splitOnHighlight(text, rule).map((run, index) =>
           run.mine ? (
-            <mark
-              key={index}
-              className="rounded-[var(--radius-sm)] px-0.5"
-              style={{ background: "var(--accent-muted)", color: "var(--text-primary)" }}
-            >
+            <span key={index} className="font-semibold text-[var(--accent)]">
               {run.text}
-            </mark>
+            </span>
           ) : (
             <span key={index}>{run.text}</span>
           ),
         )
       )}
-    </span>
+    </SecondLine>
   );
 }
 
@@ -927,7 +1026,7 @@ function NetworkTag({ name }: { name: string }) {
 
 function DraftMark() {
   return (
-    <span className="text-[var(--text-faint)]" title="Unsent draft" aria-label="Draft" role="img">
+    <span className="shrink-0 text-[var(--text-faint)]" title="Unsent draft" aria-label="Draft" role="img">
       <Icon name="draft" size={12} />
     </span>
   );
@@ -935,13 +1034,12 @@ function DraftMark() {
 
 function PinnedMark() {
   return (
-    <span className="text-[var(--text-faint)]" title="Pinned" aria-label="Pinned" role="img">
+    <span className="shrink-0 text-[var(--text-muted)]" title="Pinned" aria-label="Pinned" role="img">
       <Icon name="pin" size={12} />
     </span>
   );
 }
 
-/** Why a conversation is quiet, where somebody would go looking for it. */
 /** A call with this person, ringing or running. */
 function CallMark({ network, nick }: { network: string; nick: string }) {
   const call = useAppStore((s) => liveCallWith(s.calls, network, nick));
@@ -959,9 +1057,10 @@ function CallMark({ network, nick }: { network: string; nick: string }) {
   );
 }
 
+/** Why a conversation is quiet, where somebody would go looking for it. */
 function MutedMark() {
   return (
-    <span className="text-[var(--text-faint)]" title="Muted" aria-label="Muted" role="img">
+    <span className="shrink-0 text-[var(--text-faint)]" title="Muted" aria-label="Muted" role="img">
       <Icon name="bellOff" size={12} />
     </span>
   );
@@ -973,7 +1072,6 @@ function NetworkMenu({
   network,
   collapsed,
   pinned,
-  resting,
   tabbable,
   open,
   onOpenChange,
@@ -988,8 +1086,6 @@ function NetworkMenu({
   network: Network;
   collapsed: boolean;
   pinned: boolean;
-  /** Drawn without a hover, because this network's console is the one on show. */
-  resting: boolean;
   tabbable: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -1060,7 +1156,7 @@ function NetworkMenu({
         className={clsx(
           "mr-1.5 rounded-[var(--radius-sm)] p-1",
           open ? "text-[var(--accent)]" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]",
-          open || resting ? "block" : "hidden group-hover:block group-focus-within:block",
+          open ? "block" : "hidden group-hover:block group-has-[:focus-visible]:block",
         )}
       >
         <OverflowIcon size={12} />
@@ -1098,12 +1194,14 @@ function NetworkMenu({
 function CloseButton({
   label,
   tabbable,
-  visible,
+  over = false,
   onClose,
 }: {
   label: string;
   tabbable: boolean;
-  visible: boolean;
+  /** Laid over the row's corner, where its time gives way, rather than beside
+   * it, so nothing in the row moves under the pointer. */
+  over?: boolean;
   onClose: () => void;
 }) {
   return (
@@ -1117,8 +1215,8 @@ function CloseButton({
         onClose();
       }}
       className={clsx(
-        "mr-1.5 rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]",
-        visible ? "block" : "hidden group-hover:block group-focus-within:block",
+        "hidden rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] group-hover:block group-has-[:focus-visible]:block hover:bg-[var(--surface-active)] hover:text-[var(--text-primary)]",
+        over ? "absolute top-[5px] right-1.5" : "mr-1.5",
       )}
     >
       <Icon name="close" size={12} />
@@ -1228,35 +1326,15 @@ function MenuItem({ onClick, children }: { onClick: () => void; children: ReactN
   );
 }
 
-function rowClass(selected: boolean, compact: boolean, twoLines = false): string {
-  return clsx(
-    // `min-w-0` so a long preview truncates rather than widening the row and
-    // pushing its menu past the sidebar's edge.
-    "flex w-full min-w-0 rounded-[var(--radius-sm)] pr-3 pl-5 text-left text-[12px]",
-    twoLines ? "flex-col justify-center gap-0.5 py-1" : "items-center gap-2",
-    twoLines ? "min-h-11" : compact ? "h-6" : "h-7",
-    selected
-      ? "bg-[var(--surface-active)] text-[var(--text-primary)]"
-      : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]",
-  );
-}
-
-function StatusDot({ network }: { network: Network }) {
-  return <Dot color={connectionColor(network.status)} />;
-}
-
-function Dot({ color }: { color: string }) {
-  return <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} />;
-}
-
-function UnreadMark({ count }: { count: number }) {
-  const label = `${count} unread message${count === 1 ? "" : "s"}`;
+function Dot({ color, size, hollow }: { color: string; size: number; hollow?: boolean }) {
   return (
     <span
-      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--accent)]"
-      role="img"
-      aria-label={label}
-      title={label}
+      className="shrink-0 rounded-full"
+      style={{
+        width: size,
+        height: size,
+        ...(hollow ? { border: `1.5px solid ${color}` } : { background: color }),
+      }}
     />
   );
 }

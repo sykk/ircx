@@ -1,8 +1,10 @@
 import { useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
-import { Icon, type IconName } from "@/components/common/Icon";
+import { Icon } from "@/components/common/Icon";
 import { UserInspector } from "@/components/drawer/UserInspector";
 import { CallVideo } from "./CallVideo";
+import { AnswerButtons } from "./IncomingCall";
+import { RoundButton } from "./RoundButton";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import {
   callAction,
@@ -30,6 +32,7 @@ export function CallPanel({ call }: { call: Call }) {
     [calls, call],
   );
   const elapsed = useCallClock(call);
+  const closeCallPanel = useAppStore((s) => s.closeCallPanel);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"call" | "members">("call");
   // A call ringing here is answered from the Call tab, whichever was open.
@@ -41,10 +44,11 @@ export function CallPanel({ call }: { call: Call }) {
     setError(await callAction(action));
   };
 
-  const colour = nickColors ? nickColor(call.peer) : "var(--text-primary)";
+  const colourOf = (nick: string) => (nickColors ? nickColor(nick) : "var(--text-primary)");
+  const colour = colourOf(call.peer);
+  const me = network?.currentNick ?? network?.configuredNick ?? "you";
   const connected = call.state === "active" || call.state === "onHold";
   const video = call.media === "audioVideo";
-  const iTalk = call.state === "active" && call.speaking;
   const theyTalk = call.state === "active" && call.peerSpeaking;
   const heading = connected && elapsed !== null ? `Call ${elapsed}` : stateWords(call.state, call.peer);
 
@@ -52,12 +56,13 @@ export function CallPanel({ call }: { call: Call }) {
     <aside
       aria-label={`Call with ${call.peer}`}
       data-ui="call-panel"
-      className="flex h-full w-[18rem] flex-col gap-3 border-l border-[var(--border-subtle)] bg-[var(--surface-sidebar)] p-3"
+      className="flex h-full w-[330px] flex-col border-l border-[var(--border-subtle)] bg-[var(--surface-sidebar)] text-[12px] text-[var(--text-secondary)]"
     >
+      <div className="flex shrink-0 items-center gap-1 px-2.5 pt-2.5">
       <div
         role="tablist"
         aria-label={`Call with ${call.peer}`}
-        className="flex items-center gap-1"
+        className="flex min-w-0 items-center gap-1"
         onKeyDown={(event) => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
           event.preventDefault();
@@ -70,7 +75,7 @@ export function CallPanel({ call }: { call: Call }) {
       >
         <Tab name="call" selected={shown === "call"} onSelect={setTab}>
           <span
-            className="size-2 shrink-0 rounded-full"
+            className="size-[7px] shrink-0 rounded-full"
             style={{
               background:
                 call.state === "active"
@@ -92,124 +97,114 @@ export function CallPanel({ call }: { call: Call }) {
           Members
         </Tab>
       </div>
+      {call.state !== "incoming" && (
+        <button
+          type="button"
+          aria-label="Close the call panel"
+          title="Close the panel; the call stays in the sidebar"
+          onClick={() => closeCallPanel(call)}
+          className="ml-auto flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+        >
+          <Icon name="close" size={12} />
+        </button>
+      )}
+      </div>
 
       {shown === "members" ? (
-        <div role="tabpanel" aria-label="Members" className="-mx-3 flex min-h-0 flex-1 flex-col">
+        <div role="tabpanel" aria-label="Members" className="flex min-h-0 flex-1 flex-col pt-2.5">
           <UserInspector network={call.network} member={person.member} status={person.status} />
         </div>
       ) : (
-        <div role="tabpanel" aria-label="Call" className="flex min-h-0 flex-col gap-3">
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="truncate font-semibold" style={{ color: colour }}>
-            {call.peer}
-          </span>
-          <span className="truncate text-[11px] text-[var(--text-muted)]">
-            {network?.name ?? call.network} · {video ? "voice and video" : "voice"}
-          </span>
-        </div>
-
-        {/* The peer's tile: their picture in a video call, and their name in
-            their colour whenever there is no picture to show. */}
-        <div
-          role="img"
-          aria-label={`${call.peer}, ${theyTalk ? "talking" : stateWords(call.state, call.peer).toLowerCase()}`}
-          className={clsx(
-            "relative flex items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-[var(--surface-overlay)]",
-            video ? "aspect-video" : "h-40",
-            // Over the picture, which would cover an outline.
-            call.state === "active" &&
-              "after:pointer-events-none after:absolute after:inset-0 after:rounded-[var(--radius-md)] after:border-2",
-            theyTalk ? "after:border-[var(--accent)]" : "after:border-[var(--accent-muted)]",
-          )}
-        >
-          {video ? (
-            <CallVideo call={call} colour={colour} />
-          ) : (
-            <span className="text-[18px] font-semibold" style={{ color: colour }}>
+        <div role="tabpanel" aria-label="Call" className="flex min-h-0 flex-col overflow-y-auto">
+          <div className="mx-2.5 mt-2.5 flex min-w-0 items-center gap-2">
+            <span className="truncate font-semibold" style={{ color: colour }}>
               {call.peer}
             </span>
-          )}
-          {connected && !(video && call.camera) && (
-            <span
-              className={clsx(
-                "absolute top-2 right-2 flex items-center gap-1 rounded-[var(--radius-sm)] border bg-[var(--surface-raised)] px-2 py-1 text-[10.5px]",
-                iTalk
-                  ? "border-[var(--accent)] text-[var(--accent)]"
-                  : "border-[var(--border-strong)] text-[var(--text-muted)]",
-              )}
-            >
-              <Icon name={call.muted ? "micOff" : "mic"} size={10} />
-              you{call.muted ? " · muted" : ""}
+            <span className="truncate text-[11px] text-[var(--text-muted)]">
+              {network?.name ?? call.network} · {video ? "voice and video" : "voice"}
             </span>
-          )}
-          {call.state === "onHold" && (
-            <span className="absolute bottom-2 left-2 text-[11px] text-[var(--warning)]">On hold</span>
-          )}
-        </div>
-
-        {call.state === "incoming" ? (
-          <div className="flex flex-col gap-2">
-            {running && (
-              <p className="text-[11px] text-[var(--text-muted)]">
-                Answering puts your call with {running.peer} on hold.
-              </p>
-            )}
-            <div className="flex gap-2">
-              <TextButton tone="accent" onClick={() => void run(() => callCommands.accept(call))}>
-                Answer
-              </TextButton>
-              {video && (
-                <TextButton tone="accent" onClick={() => void run(() => callCommands.accept(call, true))}>
-                  With video
-                </TextButton>
-              )}
-              <TextButton tone="danger" onClick={() => void run(() => callCommands.decline(call))}>
-                Decline
-              </TextButton>
-            </div>
           </div>
-        ) : (
-          <div className="flex justify-center gap-2">
+
+          {/* Their picture in a video call, and their name in their colour
+              whenever there is no picture to show. The ring is there while the
+              call is connected, and bright while they are talking. */}
+          <div
+            role="group"
+            aria-label={`${call.peer}, ${theyTalk ? "talking" : stateWords(call.state, call.peer).toLowerCase()}`}
+            className={clsx(
+              "relative m-2.5 flex h-[250px] shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-[var(--surface-overlay)]",
+              call.state === "active" &&
+                "after:pointer-events-none after:absolute after:inset-0 after:rounded-[var(--radius-md)] after:border-2",
+              theyTalk ? "after:border-[var(--accent)]" : "after:border-[var(--accent-muted)]",
+            )}
+          >
+            {video ? (
+              <CallVideo call={call} colour={colour} />
+            ) : (
+              <span className="text-[18px] font-semibold" style={{ color: colour }}>
+                {call.peer}
+              </span>
+            )}
             {connected && (
-              <>
-                <RoundButton
-                  icon={call.muted ? "micOff" : "mic"}
-                  label={call.muted ? "Unmute" : "Mute"}
-                  pressed={call.muted}
-                  onClick={() => void run(() => callCommands.mute(call, !call.muted))}
-                />
-                {video && (
-                  <RoundButton
-                    icon={call.camera ? "video" : "videoOff"}
-                    label={call.camera ? "Turn camera off" : "Turn camera on"}
-                    pressed={!call.camera}
-                    onClick={() => void run(() => callCommands.camera(call, !call.camera))}
-                  />
-                )}
-                <RoundButton
-                  icon="pause"
-                  label={call.state === "onHold" ? "Resume" : "Hold"}
-                  pressed={call.state === "onHold"}
-                  onClick={() => void run(() => callCommands.hold(call, call.state === "active"))}
-                />
-              </>
+              <SelfTile call={call} nick={me} colour={colourOf(me)} />
             )}
-            {isLive(call) && (
-              <RoundButton
-                icon="hangUp"
-                label={connected ? "Hang up" : "Cancel"}
-                danger
-                onClick={() => void run(() => callCommands.hangUp(call))}
-              />
+            {call.state === "onHold" && (
+              <span className="absolute right-2 bottom-2 flex h-5 items-center rounded-full bg-[var(--surface-sidebar)] px-[7px] text-[11px] text-[var(--warning)]">
+                On hold
+              </span>
             )}
           </div>
-        )}
 
+          {call.state === "incoming" ? (
+            <div className="flex flex-col gap-2 px-2.5 pb-3">
+              {running && (
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  Accepting puts your call with {running.peer} on hold.
+                </p>
+              )}
+              <AnswerButtons call={call} run={(action) => void run(action)} />
+            </div>
+          ) : (
+            <div className="flex shrink-0 justify-center gap-2 px-2.5 pt-0.5 pb-3">
+              {connected && (
+                <>
+                  <RoundButton
+                    icon={call.muted ? "micOff" : "mic"}
+                    label={call.muted ? "Unmute" : "Mute"}
+                    tone={call.muted ? "off" : "plain"}
+                    onClick={() => void run(() => callCommands.mute(call, !call.muted))}
+                  />
+                  {video && (
+                    <RoundButton
+                      icon={call.camera ? "video" : "videoOff"}
+                      label={call.camera ? "Stop camera" : "Start camera"}
+                      tone={call.camera ? "on" : "off"}
+                      onClick={() => void run(() => callCommands.camera(call, !call.camera))}
+                    />
+                  )}
+                  <RoundButton
+                    icon="pause"
+                    label={call.state === "onHold" ? "Resume" : "Hold"}
+                    tone={call.state === "onHold" ? "on" : "plain"}
+                    onClick={() => void run(() => callCommands.hold(call, call.state === "active"))}
+                  />
+                </>
+              )}
+              {isLive(call) && (
+                <RoundButton
+                  icon="hangUp"
+                  label={connected ? "Hang up" : "Cancel"}
+                  tone="danger"
+                  onClick={() => void run(() => callCommands.hangUp(call))}
+                />
+              )}
+            </div>
+          )}
         </div>
       )}
 
       {error !== null && (
-        <p role="alert" className="text-[11px] text-[var(--danger)]">
+        <p role="alert" className="px-2.5 pb-3 text-[11px] text-[var(--danger)]">
           {error}
         </p>
       )}
@@ -241,9 +236,9 @@ function Tab({
       disabled={disabled}
       onClick={() => onSelect(name)}
       className={clsx(
-        "flex h-7 items-center gap-1.5 rounded-[var(--radius-sm)] px-3 text-[12px] disabled:opacity-50",
+        "flex h-7 shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] px-3 text-[12px] disabled:opacity-[var(--disabled-opacity)]",
         selected
-          ? "bg-[var(--surface-active)] font-medium text-[var(--text-primary)]"
+          ? "bg-[var(--surface-active)] text-[var(--text-primary)]"
           : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]",
       )}
     >
@@ -252,61 +247,40 @@ function Tab({
   );
 }
 
-function RoundButton({
-  icon,
-  label,
-  pressed,
-  danger,
-  onClick,
-}: {
-  icon: IconName;
-  label: string;
-  pressed?: boolean;
-  danger?: boolean;
-  onClick: () => void;
-}) {
+/** This side of the call, small in the corner of the other: the camera's
+ * picture when it is on, which `CallVideo` draws into the canvas, and the
+ * reader's own name when it is not. */
+function SelfTile({ call, nick, colour }: { call: Call; nick: string; colour: string }) {
+  const video = call.media === "audioVideo";
+  const words = [
+    "you",
+    video && !call.camera && "camera off",
+    // Beside "camera off" there is no room for it, and its button shows it.
+    call.muted && !(video && !call.camera) && "muted",
+  ].filter(Boolean);
+  if (video && call.camera) {
+    // The picture itself is `CallVideo`'s; only what it cannot show is here.
+    return call.muted ? (
+      <span className="absolute top-[50px] right-3 z-10 flex h-4 items-center rounded-full bg-[var(--surface-sidebar)] px-1.5 text-[10px] text-[var(--text-muted)]">
+        muted
+      </span>
+    ) : null;
+  }
+  const talking = call.state === "active" && call.speaking;
   return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      onClick={onClick}
+    <div
+      data-ui="call-self-tile"
       className={clsx(
-        "flex size-9 items-center justify-center rounded-full",
-        danger
-          ? "bg-[var(--danger)] text-[var(--text-inverse)] hover:opacity-90"
-          : pressed
-            ? "bg-[var(--accent-muted)] text-[var(--accent)]"
-            : "bg-[var(--surface-active)] text-[var(--text-primary)] hover:bg-[var(--surface-hover)]",
+        "absolute top-2 right-2 flex h-16 max-w-[60%] min-w-24 flex-col items-center justify-end overflow-hidden px-2 pb-1.5 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-raised)]",
+        talking && "outline-2 outline-[var(--accent)]",
       )}
     >
-      <Icon name={icon} size={16} />
-    </button>
-  );
-}
-
-function TextButton({
-  tone,
-  onClick,
-  children,
-}: {
-  tone: "accent" | "danger";
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={clsx(
-        "flex-1 rounded-[var(--radius-md)] px-3 py-1.5 font-medium hover:opacity-90",
-        tone === "accent"
-          ? "bg-[var(--accent)] text-[var(--text-inverse)]"
-          : "border border-[var(--border-default)] text-[var(--danger)]",
-      )}
-    >
-      {children}
-    </button>
+      <span className="max-w-full truncate text-[12px] font-semibold" style={{ color: colour }}>
+        {nick}
+      </span>
+      <span className="max-w-full truncate text-[10.5px] text-[var(--text-muted)]">
+        {words.join(" · ")}
+      </span>
+    </div>
   );
 }

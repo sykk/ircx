@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import clsx from "clsx";
 import { ipc, openExternal } from "@/lib/ipc";
+import { Icon } from "@/components/common/Icon";
 import { leavingLabel } from "@/components/common/LeavesTheClient";
 import { useAppStore } from "@/store";
 import { targetKey } from "@/store/keys";
@@ -9,13 +10,7 @@ import type { ViewId } from "@/store/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { ClosePaneButton } from "./ClosePaneButton";
 import { HeaderButton } from "./HeaderButton";
-import {
-  CatchUpIcon,
-  ChevronIcon,
-  MembersIcon,
-  OverflowIcon,
-  SearchIcon,
-} from "./icons";
+import { CatchUpIcon, ChevronIcon } from "./icons";
 
 export function ChannelHeader({
   view,
@@ -33,9 +28,6 @@ export function ChannelHeader({
   const focused = useAppStore((s) => s.viewOrder.length < 2 || s.activeViewId === view);
   const rosterShown = useAppStore((s) => (view ? s.rosterHidden[view] !== true : false));
   const toggleRoster = useAppStore((s) => s.toggleRoster);
-  const memberFilter = useAppStore((s) => (view ? s.memberFilter[view] : undefined));
-  const setMemberFilter = useAppStore((s) => s.setMemberFilter);
-  const setViewSelectedUser = useAppStore((s) => s.setViewSelectedUser);
   const openSearch = useAppStore((s) => s.openSearch);
   const clearBuffer = useAppStore((s) => s.clearBuffer);
   const openSetup = useAppStore((s) => s.openSetup);
@@ -80,84 +72,56 @@ export function ChannelHeader({
   };
 
   const topic = channel.topic?.text ? channel.topic : null;
+  const nickHere =
+    network && network.currentNick !== network.configuredNick ? network.currentNick : null;
 
   return (
     <header className="contents">
       <div
         data-ui="channel-header-row"
-        className="group col-start-1 row-start-1 flex h-10 min-w-0 items-center gap-2.5 bg-[var(--surface-base)] px-3"
+        className={clsx(
+          "col-start-1 row-start-1 flex h-12 min-w-0 items-center gap-3 bg-[var(--surface-base)] pr-3 pl-6",
+          // With a topic under it, the line goes under that instead.
+          topic === null && "border-b border-[var(--border-subtle)]",
+        )}
       >
         <h1
           className={clsx(
-            "shrink-0 text-[15px] font-medium",
+            "max-w-[50%] shrink-0 truncate text-[15px] font-semibold",
             focused ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]",
           )}
         >
           {channel.name}
         </h1>
 
-        {network !== undefined && (
-          <span className="min-w-0 truncate text-[var(--text-muted)]">
-            on {network.name}
-          </span>
-        )}
-
-        <span
-          aria-label={`${channel.memberCount} ${channel.memberCount === 1 ? "member" : "members"}`}
-          title={`${channel.memberCount} ${channel.memberCount === 1 ? "member" : "members"}`}
-          className="flex shrink-0 items-center gap-1 text-[var(--text-muted)]"
-        >
-          <MembersIcon size={14} />
-          <span aria-hidden="true">{channel.memberCount}</span>
+        <span className="min-w-0 truncate text-[12px] text-[var(--text-muted)]">
+          {[
+            network?.name,
+            channel.memberCount > 0 &&
+              `${channel.memberCount} ${channel.memberCount === 1 ? "person" : "people"}`,
+            // Only when it is not the nick the reader asked for, which is
+            // when they need telling.
+            nickHere !== null && `as ${nickHere}`,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </span>
 
-        <span
-          data-ui="header-actions"
-          className="pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
-        >
-          <HeaderButton label={`Search ${channel.name}`} onClick={() => openSearch()}>
-            <SearchIcon size={15} />
-          </HeaderButton>
-        </span>
-
-        <div
-          data-ui="header-actions"
-          className="pointer-events-none ml-auto flex shrink-0 items-center gap-1 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
-        >
-          <HeaderButton
-            label={memberFilter === undefined ? "Filter members" : "Close member filter"}
-            pressed={memberFilter !== undefined}
-            onClick={() => {
-              if (!view) return;
-              setViewSelectedUser(view, null);
-              setMemberFilter(view, memberFilter === undefined ? "" : null);
-            }}
-          >
-            <SearchIcon size={15} />
-          </HeaderButton>
-
-          {onCatchUp && (
+        <div data-ui="header-actions" className="ml-auto flex shrink-0 items-center gap-3">
+          {/* On its own only while it is on, as the way back out of it. */}
+          {onCatchUp && catchUp && (
             <HeaderButton
               label="Catch up"
-              title={
-                catchUp
-                  ? "Return to all messages"
-                  : "Show unread mentions, replies, reactions, and important events"
-              }
-              pressed={catchUp}
+              title="Return to all messages"
+              pressed
               onClick={onCatchUp}
             >
-              <CatchUpIcon size={16} />
+              <CatchUpIcon size={15} />
             </HeaderButton>
           )}
 
-          <HeaderButton
-            label="Toggle member list"
-            title="Member list (Ctrl+Shift+M)"
-            pressed={rosterShown}
-            onClick={() => view && toggleRoster(view)}
-          >
-            <MembersIcon size={16} />
+          <HeaderButton label={`Search ${channel.name}`} onClick={() => openSearch()}>
+            <Icon name="search" size={15} />
           </HeaderButton>
 
           <div
@@ -173,14 +137,14 @@ export function ChannelHeader({
               expanded={menuOpen}
               onClick={() => (menuOpen ? closeMenu() : setMenuOpen(true))}
             >
-              <OverflowIcon size={16} />
+              <Icon name="more" size={15} />
             </HeaderButton>
 
             {menuOpen && (
               <div
                 role="menu"
                 aria-label={`${channel.name} actions`}
-                className="absolute top-full right-0 z-10 mt-1 w-64 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-overlay)] p-1 shadow-[var(--shadow-overlay)]"
+                className="absolute top-full right-0 z-20 mt-1 w-64 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-overlay)] p-1 shadow-[var(--shadow-overlay)]"
               >
                 {inviting ? (
                   <form onSubmit={invite} className="p-1">
@@ -208,6 +172,24 @@ export function ChannelHeader({
                   </form>
                 ) : (
                   <>
+                    {onCatchUp && (
+                      <MenuItem
+                        onClick={() => {
+                          closeMenu();
+                          onCatchUp();
+                        }}
+                      >
+                        {catchUp ? "Show all messages" : "Catch up on what matters"}
+                      </MenuItem>
+                    )}
+                    <MenuItem
+                      onClick={() => {
+                        closeMenu();
+                        if (view) toggleRoster(view);
+                      }}
+                    >
+                      {rosterShown ? "Hide member list" : "Show member list"}
+                    </MenuItem>
                     <MenuItem onClick={() => setInviting(true)}>Invite</MenuItem>
                     <MenuItem
                       onClick={() => {
@@ -236,60 +218,55 @@ export function ChannelHeader({
         </div>
       </div>
 
-      <div
-        data-ui="topic-banner"
-        className="col-start-1 row-start-2 flex min-h-10 min-w-0 items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--surface-raised)] px-3 py-1"
-      >
-        <div className="flex min-w-0 flex-1 items-center gap-1">
-          {topic !== null && (
-            <p
-              title={topic.text}
-              className={clsx(
-                "selectable min-w-0 text-[var(--text-secondary)]",
-                topicExpanded ? "whitespace-pre-wrap break-words" : "truncate",
-              )}
-            >
-              {topicExpanded ? (
-                topic.text
-              ) : (
-                <CollapsedTopic
-                  text={topic.text}
-                  onOpen={(url) => {
-                    setTopicError(null);
-                    void openExternal(url).catch((reason: unknown) => {
-                      setTopicError(`Could not open ${url} — ${String(reason)}`);
-                    });
-                  }}
-                />
-              )}
-            </p>
-          )}
-          {topic !== null && (topic.setBy !== null || topic.setAt !== null) && topicExpanded && (
+      {topic !== null && (
+        <div
+          data-ui="topic-banner"
+          className="col-start-1 row-start-2 flex min-h-7 min-w-0 items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--surface-raised)] py-1 pr-3 pl-6"
+        >
+          <p
+            title={topic.text}
+            className={clsx(
+              "selectable min-w-0 text-[var(--text-secondary)]",
+              topicExpanded ? "whitespace-pre-wrap break-words" : "truncate",
+            )}
+          >
+            {topicExpanded ? (
+              topic.text
+            ) : (
+              <CollapsedTopic
+                text={topic.text}
+                onOpen={(url) => {
+                  setTopicError(null);
+                  void openExternal(url).catch((reason: unknown) => {
+                    setTopicError(`Could not open ${url} — ${String(reason)}`);
+                  });
+                }}
+              />
+            )}
+          </p>
+          {(topic.setBy !== null || topic.setAt !== null) && topicExpanded && (
             <p className="max-w-[45%] shrink-0 truncate text-[11px] text-[var(--text-muted)]">
               {topicMetadata(topic.setBy, topic.setAt)}
             </p>
           )}
-          {topic !== null && (
-            <button
-              type="button"
-              aria-label={topicExpanded ? "Collapse topic" : "Expand topic"}
-              aria-expanded={topicExpanded}
-              onClick={() => setTopicExpanded((expanded) => !expanded)}
-              className="shrink-0 rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
-            >
-              <span className={clsx("block", !topicExpanded && "rotate-[-90deg]")}>
-                <ChevronIcon size={14} />
-              </span>
-            </button>
-          )}
+          <button
+            type="button"
+            aria-label={topicExpanded ? "Collapse topic" : "Expand topic"}
+            aria-expanded={topicExpanded}
+            onClick={() => setTopicExpanded((expanded) => !expanded)}
+            className="shrink-0 rounded-[var(--radius-sm)] p-1 text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+          >
+            <span className={clsx("block", !topicExpanded && "rotate-[-90deg]")}>
+              <ChevronIcon size={14} />
+            </span>
+          </button>
           {topicError !== null && (
             <span role="alert" className="min-w-0 truncate text-[11px] text-[var(--danger)]">
               {topicError}
             </span>
           )}
         </div>
-
-      </div>
+      )}
     </header>
   );
 }

@@ -18,26 +18,27 @@
 [data-theme="ircx-classic"] [data-ui="member-group-header"] h3 {
   text-transform: lowercase;
   letter-spacing: 0;
+  font-weight: 400;
 }
 [data-theme="ircx-classic"] [data-ui="member-group-header"] h3::before {
-  content: "-- ";
+  content: "--";
+  margin-right: 1ch;
 }
-[data-theme="ircx-classic"] [data-ui="member-count-separator"] {
-  display: none;
+[data-theme="ircx-classic"] [data-ui="member-count"] {
+  margin-left: 0;
+  padding-left: 1ch;
 }
 [data-theme="ircx-classic"] [data-ui="member-count"]::before {
-  content: " (";
+  content: "(";
 }
 [data-theme="ircx-classic"] [data-ui="member-count"]::after {
   content: ")";
 }
 
-[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="@"],
-[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="~"],
-[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="&"] {
-  color: var(--member-op);
+/* The header and the composer start where the lines between them do. */
+[data-theme="ircx-classic"] :is([data-ui="channel-header-row"], [data-ui="query-header-row"], [data-ui="topic-banner"], [data-ui="composer"]) {
+  padding-left: 12px;
 }
-[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="+"],
-[data-theme="ircx-classic"] [data-ui="member-sigil"][data-sigil="%"] {
-  color: var(--member-voice);
+[data-theme="ircx-classic"] [data-ui="composer"] {
+  padding-right: 12px;
 }

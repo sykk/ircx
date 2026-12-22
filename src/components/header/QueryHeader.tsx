@@ -11,7 +11,6 @@ import type { ViewId } from "@/store/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { ClosePaneButton } from "./ClosePaneButton";
 import { HeaderButton } from "./HeaderButton";
-import { ClearIcon, OverflowIcon, SearchIcon } from "./icons";
 
 /** What a private conversation is called, and what can be done with it. */
 export function QueryHeader({ view }: { view: ViewId | null }) {
@@ -63,11 +62,11 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
     <header className="contents">
       <div
         data-ui="query-header-row"
-        className="col-start-1 row-start-1 flex h-10 min-w-0 items-center gap-2.5 bg-[var(--surface-base)] px-3"
+        className="col-start-1 row-start-1 flex h-12 min-w-0 items-center gap-3 border-b border-[var(--border-subtle)] bg-[var(--surface-base)] pr-3 pl-6"
       >
         <h1
           className={clsx(
-            "min-w-0 shrink truncate text-[15px] font-medium",
+            "min-w-0 shrink truncate text-[15px] font-semibold",
             focused ? "text-[var(--text-primary)]" : "text-[var(--text-muted)]",
           )}
         >
@@ -75,19 +74,22 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
         </h1>
         {/* Said in the sidebar's terms, and meaning what it means there: not
             heard from since a quit was seen, rather than known to be away. */}
-        <span className="flex shrink-0 items-center gap-1.5 text-[var(--text-muted)]">
+        <span className="flex min-w-0 items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
           <span
-            className="h-2 w-2 rounded-full"
+            className="size-1.5 shrink-0 rounded-full"
             style={{
               background: query.online
                 ? "var(--state-connected)"
                 : "var(--state-disconnected)",
             }}
           />
-          {query.online ? "online" : "offline"}
+          <span className="truncate">
+            {query.online ? "online" : "offline"}
+            {network && ` · ${network.name}`}
+          </span>
         </span>
 
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-3">
           {/* Only where the network carries what a call needs, and not while
               there is a call with this person already: the panel has it. */}
           {calls && !inCall && canCarryCalls(network) && (
@@ -97,7 +99,7 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
                 void callAction(() => callCommands.start(query.network, query.nick)).then(setError)
               }
             >
-              <Icon name="phone" size={16} />
+              <Icon name="phone" size={15} />
             </HeaderButton>
           )}
           {calls && !inCall && canCarryCalls(network) && (
@@ -109,19 +111,11 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
                 )
               }
             >
-              <Icon name="video" size={16} />
+              <Icon name="video" size={15} />
             </HeaderButton>
           )}
           <HeaderButton label={`Search ${query.nick}`} onClick={() => openSearch()}>
-            <SearchIcon size={16} />
-          </HeaderButton>
-
-          <HeaderButton
-            label={`Clear ${query.nick} buffer`}
-            title="Clear buffer"
-            onClick={() => clearBuffer(targetKey(query.network, query.nick))}
-          >
-            <ClearIcon size={16} />
+            <Icon name="search" size={15} />
           </HeaderButton>
 
           <div
@@ -137,14 +131,14 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
               expanded={menuOpen}
               onClick={() => setMenuOpen((open) => !open)}
             >
-              <OverflowIcon size={16} />
+              <Icon name="more" size={15} />
             </HeaderButton>
 
             {menuOpen && (
               <div
                 role="menu"
                 aria-label={`${query.nick} actions`}
-                className="absolute top-full right-0 z-10 mt-1 w-56 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-overlay)] p-1 shadow-[var(--shadow-overlay)]"
+                className="absolute top-full right-0 z-20 mt-1 w-56 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-overlay)] p-1 shadow-[var(--shadow-overlay)]"
               >
                 {/* Whois and ignoring reach a person through the member list
                     everywhere else, and a query has no member list. Without
@@ -166,6 +160,14 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
                   }}
                 >
                   {network ? `${network.name} settings` : "Network settings"}
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    setMenuOpen(false);
+                    clearBuffer(targetKey(query.network, query.nick));
+                  }}
+                >
+                  Clear buffer
                 </MenuItem>
               </div>
             )}

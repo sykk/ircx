@@ -50,7 +50,14 @@ export function CallVideo({ call, colour }: { call: Call; colour: string }) {
         className="absolute inset-0 size-full rounded-[var(--radius-md)] object-cover"
         style={{ visibility: seeing ? "visible" : "hidden" }}
       />
-      {!seeing && (
+      {seeing ? (
+        <span
+          className="absolute bottom-2 left-2 flex h-5 max-w-[60%] items-center rounded-full bg-[var(--surface-sidebar)] px-[7px] text-[11px]"
+          style={{ color: colour }}
+        >
+          <span className="truncate">{call.peer}</span>
+        </span>
+      ) : (
         <span className="relative text-[18px] font-semibold" style={{ color: colour }}>
           {call.peer}
         </span>
@@ -60,11 +67,9 @@ export function CallVideo({ call, colour }: { call: Call; colour: string }) {
         data-ui="call-self-view"
         aria-label="Your camera"
         role="img"
-        className="absolute right-2 bottom-2 w-24 rounded-[var(--radius-sm)] border bg-[var(--surface-raised)]"
+        className="absolute top-2 right-2 h-16 w-24 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-raised)] object-cover"
         style={{
-          aspectRatio: "16 / 9",
           display: call.camera ? "block" : "none",
-          borderColor: "var(--border-strong)",
           outline: call.speaking && call.state === "active" ? "2px solid var(--accent)" : "none",
         }}
       />

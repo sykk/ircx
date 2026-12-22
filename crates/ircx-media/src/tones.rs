@@ -15,9 +15,13 @@ pub enum Tone {
     CallWaiting,
     /// The other side has this one on hold. Repeats, quietly.
     WaitingOnHold,
+    /// The call is answered and connected.
+    Joined,
     Ended,
     Held,
     Resumed,
+    Muted,
+    Unmuted,
 }
 
 struct Note {
@@ -77,11 +81,18 @@ const RINGTONE: &[Note] = &[
 ];
 const CALL_WAITING: &[Note] = &[struck(0.0, 0.25, A5, 0.08), struck(0.2, 0.4, A5, 0.08)];
 const WAITING_ON_HOLD: &[Note] = &[struck(0.0, 0.6, D5, 0.05)];
+const JOINED: &[Note] = &[
+    struck(0.0, 0.25, C5, 0.14),
+    struck(0.13, 0.25, E5, 0.14),
+    struck(0.26, 0.5, G5, 0.14),
+];
 const ENDED: &[Note] = &[
     struck(0.0, 0.25, E5, 0.14),
     struck(0.13, 0.25, C5, 0.14),
     struck(0.26, 0.5, A4, 0.16),
 ];
+const MUTED: &[Note] = &[struck(0.0, 0.18, E5, 0.1), struck(0.1, 0.25, A4, 0.1)];
+const UNMUTED: &[Note] = &[struck(0.0, 0.18, A4, 0.1), struck(0.1, 0.25, E5, 0.1)];
 const HELD: &[Note] = &[struck(0.0, 0.2, G5, 0.12), struck(0.12, 0.35, D5, 0.12)];
 const RESUMED: &[Note] = &[struck(0.0, 0.2, D5, 0.12), struck(0.12, 0.35, G5, 0.12)];
 
@@ -92,9 +103,12 @@ impl Tone {
             Tone::Ringtone => RINGTONE,
             Tone::CallWaiting => CALL_WAITING,
             Tone::WaitingOnHold => WAITING_ON_HOLD,
+            Tone::Joined => JOINED,
             Tone::Ended => ENDED,
             Tone::Held => HELD,
             Tone::Resumed => RESUMED,
+            Tone::Muted => MUTED,
+            Tone::Unmuted => UNMUTED,
         }
     }
 
@@ -106,7 +120,12 @@ impl Tone {
             Tone::Ringtone => 3.2,
             Tone::CallWaiting => 4.0,
             Tone::WaitingOnHold => 8.0,
-            Tone::Ended | Tone::Held | Tone::Resumed => return None,
+            Tone::Joined
+            | Tone::Ended
+            | Tone::Held
+            | Tone::Resumed
+            | Tone::Muted
+            | Tone::Unmuted => return None,
         };
         Some((seconds * f64::from(RATE)) as usize)
     }
@@ -151,14 +170,17 @@ impl Note {
 mod tests {
     use super::*;
 
-    const ALL: [Tone; 7] = [
+    const ALL: [Tone; 10] = [
         Tone::Ringback,
         Tone::Ringtone,
         Tone::CallWaiting,
         Tone::WaitingOnHold,
+        Tone::Joined,
         Tone::Ended,
         Tone::Held,
         Tone::Resumed,
+        Tone::Muted,
+        Tone::Unmuted,
     ];
 
     /// Never clipped, never silence, and never a jump a speaker would click
@@ -180,7 +202,14 @@ mod tests {
 
     #[test]
     fn a_cue_is_short_and_a_ring_goes_on() {
-        for tone in [Tone::Ended, Tone::Held, Tone::Resumed] {
+        for tone in [
+            Tone::Joined,
+            Tone::Ended,
+            Tone::Held,
+            Tone::Resumed,
+            Tone::Muted,
+            Tone::Unmuted,
+        ] {
             let length = (0..).take_while(|at| tone.sample(*at).is_some()).count();
             assert!(length < RATE as usize, "{tone:?} lasts {length} samples");
         }

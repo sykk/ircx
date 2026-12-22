@@ -87,7 +87,7 @@ fn listen(told: &mpsc::Receiver<Told>, store: &Store) {
         };
         let now = Instant::now();
         let cue = match heard {
-            // Talking and muting, several times a minute, sound like nothing.
+            // Talking, several times a minute, sounds like nothing.
             Ok(Told::Call(call)) if sounds.knows(&call) => continue,
             Ok(Told::Call(call)) => sounds.changed(&call, now),
             Ok(Told::Rules(rules)) => {
@@ -162,7 +162,7 @@ impl Heard {
 impl Sounds {
     /// Whether this says nothing new about what a call is doing, or with whom.
     fn knows(&self, call: &Call) -> bool {
-        let doing = |call: &Call| (call.state, call.peer_held);
+        let doing = |call: &Call| (call.state, call.peer_held, call.muted);
         self.calls.iter().any(|Heard { call: held, .. }| {
             (&held.id, &held.network, &held.peer) == (&call.id, &call.network, &call.peer)
                 && doing(held) == doing(call)
@@ -192,10 +192,21 @@ impl Sounds {
         let heard = &mut self.calls[at];
         let before = std::mem::replace(&mut heard.call, call.clone());
         if (before.state, before.peer_held) == (call.state, call.peer_held) {
-            return None;
+            return match (call.state, before.muted, call.muted) {
+                (CallState::Active, false, true) => Some(Tone::Muted),
+                (CallState::Active, true, false) => Some(Tone::Unmuted),
+                _ => None,
+            };
         }
         heard.since = now;
         match (before.state, call.state) {
+            (
+                CallState::Calling
+                | CallState::Ringing
+                | CallState::Incoming
+                | CallState::Connecting,
+                CallState::Active,
+            ) => Some(Tone::Joined),
             (CallState::Active, CallState::OnHold) => Some(Tone::Held),
             (CallState::OnHold, CallState::Active) => Some(Tone::Resumed),
             _ => match (before.peer_held, call.peer_held) {
@@ -387,7 +398,7 @@ mod tests {
         room.hear(me.on_line(&from("sable", &format!("accept {id} {HANDSHAKE}"))));
         assert_eq!(room.repeats(), None);
         room.hear(me.call_connected(&id));
-        assert_eq!((room.repeats(), room.cues()), (None, vec![]));
+        assert_eq!((room.repeats(), room.cues()), (None, vec![Tone::Joined]));
         room.hear(me.on_line(&from("sable", &format!("hangup {id}"))));
         assert_eq!((room.repeats(), room.cues()), (None, vec![Tone::Ended]));
     }
@@ -457,12 +468,30 @@ mod tests {
         assert_eq!(room.repeats(), None);
         room.hear(me.call_connected("abc"));
         room.hear(me.set_call_muted("abc", false));
-        assert_eq!((room.repeats(), room.cues()), (None, vec![]));
+        assert_eq!(
+            (room.repeats(), room.cues()),
+            (None, vec![Tone::Joined, Tone::Unmuted])
+        );
         room.hear(me.hang_up("abc"));
         assert_eq!(room.cues(), [Tone::Ended]);
         // A late word about it is about nothing.
         room.hear(me.call_closed("abc"));
         assert_eq!((room.repeats(), room.cues()), (None, vec![]));
+    }
+
+    #[test]
+    fn muting_and_unmuting_are_heard_once_each() {
+        let (mut room, mut me) = (Room::new(), session());
+        room.talk(&mut me, "sable", "abc");
+        room.hear(me.set_call_muted("abc", true));
+        room.hear(me.set_call_muted("abc", true));
+        assert_eq!(room.cues(), [Tone::Muted]);
+        room.hear(me.set_call_muted("abc", false));
+        assert_eq!((room.repeats(), room.cues()), (None, vec![Tone::Unmuted]));
+        room.hear(me.hold_call("abc", true));
+        room.cues();
+        room.hear(me.set_call_muted("abc", true));
+        assert_eq!(room.cues(), []);
     }
 
     #[test]
@@ -600,7 +629,7 @@ mod tests {
         room.hear(me.accept_call("abc", false).1);
         room.hear(me.call_connected("abc"));
         room.hear(me.hang_up("abc"));
-        assert_eq!(room.cues(), [Tone::Ended]);
+        assert_eq!(room.cues(), [Tone::Joined, Tone::Ended]);
         room.ring(&mut me, "sable");
         assert_eq!(room.repeats(), Some(Tone::Ringback));
     }

@@ -329,6 +329,16 @@ impl SessionState {
         self.room_drain()
     }
 
+    /// Something about the room's sound the person in it should know.
+    pub fn room_note(&mut self, text: &str) -> Vec<Action> {
+        if let Some(room) = &self.room {
+            let target = self.canonical(&room.channel);
+            let line = self.local_message(&target, MessageKind::Client, text.to_string());
+            self.append(line);
+        }
+        self.room_drain()
+    }
+
     /// Who is talking, by link, as the media hears it.
     pub fn room_speaking(&mut self, links: &[String]) -> Vec<Action> {
         if let Some(room) = self.room.as_mut() {
@@ -1033,6 +1043,181 @@ mod tests {
             assert!(actions
                 .iter()
                 .any(|a| matches!(a, Action::CloseRoom { .. })));
+        }
+    }
+
+    /// Three sessions with real media on loopback, their lines carried by a
+    /// stand-in for the server: each joins in turn, and all three link up.
+    mod live {
+        use std::net::{IpAddr, Ipv4Addr};
+
+        use ircx_media::{Addresses, AudioEnds, AudioPorts, CallMedia, CallSetup, MediaEvent};
+        use ircx_proto::Message;
+        use tokio::sync::mpsc;
+
+        use super::*;
+
+        struct Side {
+            nick: &'static str,
+            session: SessionState,
+            media: Option<(CallMedia, AudioEnds)>,
+            events: Option<mpsc::UnboundedReceiver<MediaEvent>>,
+        }
+
+        fn side(nick: &'static str) -> Side {
+            let mut session = session();
+            session.caps.record_available("draft/metadata-2");
+            session.caps.ack("draft/metadata-2");
+            session.on_line(&format!(":ergo.test 001 {nick} :Welcome"));
+            session.on_line(&format!(":{nick}!u@h JOIN #dev"));
+            session.on_line(&format!(":ergo.test 353 {nick} = #dev :ann bob cat"));
+            session.on_line(&format!(":ergo.test 366 {nick} #dev :End"));
+            session.on_line(&format!(":ergo.test 761 * #dev {VOICE_KEY} * 1"));
+            session.drain();
+            Side {
+                nick,
+                session,
+                media: None,
+                events: None,
+            }
+        }
+
+        /// Carries one side's actions: lines to the others as the server
+        /// would, and room actions to its media.
+        fn carry(sides: &mut [Side], from: usize, actions: Vec<Action>) {
+            let mut queue = vec![(from, actions)];
+            while let Some((at, actions)) = queue.pop() {
+                let nick = sides[at].nick;
+                for action in actions {
+                    match action {
+                        Action::Send { line, .. } => {
+                            let Ok(message) = Message::parse(&line) else {
+                                continue;
+                            };
+                            let command = match &message.command {
+                                ircx_proto::Command::Named(name) => name.as_str(),
+                                ircx_proto::Command::Numeric(_) => "",
+                            };
+                            match command {
+                                "METADATA" => {
+                                    let relayed = match message.param(3) {
+                                        Some(value) => {
+                                            format!(":ergo.test 761 * {nick} {ROOM_KEY} * {value}")
+                                        }
+                                        None => format!(":ergo.test 766 * {nick} {ROOM_KEY} :gone"),
+                                    };
+                                    for (other, side) in sides.iter_mut().enumerate() {
+                                        queue.push((other, side.session.on_line(&relayed)));
+                                    }
+                                }
+                                "TAGMSG" => {
+                                    let to = message.param(0).unwrap_or_default();
+                                    let (tags, rest) = line.split_once(' ').unwrap();
+                                    let relayed = format!("{tags} :{nick}!u@h {rest}");
+                                    if let Some(other) = sides.iter().position(|s| s.nick == to) {
+                                        let out = sides[other].session.on_line(&relayed);
+                                        queue.push((other, out));
+                                    }
+                                }
+                                _ => {}
+                            }
+                        }
+                        Action::OpenRoom { room } => {
+                            let (events, heard) = mpsc::unbounded_channel();
+                            let (ports, ends) = AudioPorts::pair();
+                            let setup = CallSetup {
+                                id: room,
+                                addresses: Addresses::Only(vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]),
+                                stun: None,
+                                turn: None,
+                                relay_only: false,
+                                video: None,
+                            };
+                            sides[at].media = Some((ircx_media::start(setup, ports, events), ends));
+                            sides[at].events = Some(heard);
+                        }
+                        Action::RoomPeer { link, remote, .. } => {
+                            if let Some((media, _)) = &sides[at].media {
+                                media.add_peer(link, remote);
+                            }
+                        }
+                        Action::RoomPeerAnswer { link, remote, .. } => {
+                            if let Some((media, _)) = &sides[at].media {
+                                media.complete(link, remote);
+                            }
+                        }
+                        Action::RoomPeerGone { link, .. } => {
+                            if let Some((media, _)) = &sides[at].media {
+                                media.remove_peer(link);
+                            }
+                        }
+                        Action::CloseRoom { .. } => sides[at].media = None,
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        /// Hands each side's media events to its session.
+        fn hear(sides: &mut [Side]) {
+            for at in 0..sides.len() {
+                let mut happened = Vec::new();
+                if let Some(events) = sides[at].events.as_mut() {
+                    while let Ok(event) = events.try_recv() {
+                        happened.push(event);
+                    }
+                }
+                for event in happened {
+                    let session = &mut sides[at].session;
+                    let actions = match event {
+                        MediaEvent::Handshake {
+                            peer, handshake, ..
+                        } => session.room_handshake(&peer, &handshake),
+                        MediaEvent::Connected { peer, .. } => session.room_link_connected(&peer),
+                        MediaEvent::Closed { peer, .. } => session.room_link_closed(&peer),
+                        MediaEvent::Failed {
+                            peer: Some(peer), ..
+                        } => session.room_link_failed(&peer),
+                        MediaEvent::Failed { why, .. } => panic!("{why}"),
+                        _ => Vec::new(),
+                    };
+                    carry(sides, at, actions);
+                }
+            }
+        }
+
+        fn connected(side: &Side) -> usize {
+            side.session.voice_rooms()[0]
+                .people
+                .iter()
+                .filter(|person| person.link == RoomLink::Connected)
+                .count()
+        }
+
+        #[tokio::test(flavor = "multi_thread")]
+        async fn three_join_in_turn_and_all_link_up() {
+            let mut sides = vec![side("ann"), side("bob"), side("cat")];
+            for at in 0..sides.len() {
+                let (joined, actions) = sides[at].session.join_voice_room("#dev");
+                joined.unwrap();
+                carry(&mut sides, at, actions);
+                for _ in 0..20 {
+                    hear(&mut sides);
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }
+            let until = Instant::now() + Duration::from_secs(15);
+            while sides.iter().any(|side| connected(side) < 2) {
+                assert!(Instant::now() < until, "rooms never linked up");
+                hear(&mut sides);
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+
+            let actions = sides[2].session.leave_voice_room();
+            carry(&mut sides, 2, actions);
+            for side in &sides[..2] {
+                assert_eq!(side.session.voice_rooms()[0].people.len(), 1);
+            }
         }
     }
 }

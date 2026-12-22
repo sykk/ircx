@@ -271,12 +271,18 @@ reaches is a person's devices, a second desktop and a real server.
   input, not the test.
 - [ ] Two machines behind different routers, with a STUN server set, connect;
   without one they fail with the sentence pointing at Settings → Calls.
-- [ ] Relay-only through a real TURN server (coturn): the call connects, and
-  neither side's candidates (seen with `RUST_LOG=ircx_media=debug`) name a
-  local address. The TURN client is tested only against one written for the
-  test, whose signing is checked byte for byte against RFC 5769.
-- [ ] A wrong TURN password ends the call with "the TURN server refused the
-  username and password".
+- [x] Relay-only through a real TURN server: two headless sessions on the
+  local `ergo`, both relay-only through coturn 4.19.2 on 127.0.0.1
+  (`--lt-cred-mech --allow-loopback-peers`), connected 0.8 s after the answer.
+  coturn logged an allocation and a permission for each side, about 285 media
+  packets relayed each way over four seconds, and both allocations released
+  at hang-up. CachyOS, 2026-12-22.
+- [ ] Relay-only through a TURN server on another machine, with
+  `RUST_LOG=ircx_media=debug` showing that neither side's offer names a local
+  address. On one machine the relayed and local addresses are both loopback.
+- [x] A wrong TURN password ends the call with "the TURN server refused the
+  username and password" on the side that could not log in, after coturn's
+  401, and "Call to … ended before it connected" on the other. Same run.
 - [ ] macOS asks for the microphone on the first call and for the camera on
   the first video call, with the sentences in `src-tauri/Info.plist`.
 - [ ] Windows and both macOS release artifacts carry video: libvpx is linked

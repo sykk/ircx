@@ -7,4 +7,8 @@ export type BuildFeatures = {
 /**
  * DCC file transfers.
  */
-dcc: boolean, };
+dcc: boolean, 
+/**
+ * Voice and video calls.
+ */
+calls: boolean, };

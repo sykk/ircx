@@ -353,4 +353,6 @@ pub enum ArchiveScope {
 pub struct BuildFeatures {
     /// DCC file transfers.
     pub dcc: bool,
+    /// Voice and video calls.
+    pub calls: bool,
 }

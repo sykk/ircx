@@ -7,10 +7,12 @@ repository.workspace = true
 build = "build.rs"
 
 [features]
-default = ["dcc"]
+default = ["dcc", "calls"]
 # DCC file transfers: the handshake, the session's record of each transfer,
 # and the task that moves the bytes.
 dcc = ["ircx-net/dcc"]
+# Voice and video calls: the signalling and the session's record of each call.
+calls = []
 
 [dependencies]
 ircx-proto.workspace = true

@@ -226,6 +226,8 @@ pub fn run() {
             commands::set_ignored,
             commands::watched_people,
             commands::set_watched,
+            commands::call_settings,
+            commands::set_call_settings,
             commands::transfer_settings,
             commands::set_transfer_settings,
             commands::tray_settings,

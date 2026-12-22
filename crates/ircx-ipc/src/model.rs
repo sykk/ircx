@@ -385,6 +385,106 @@ pub struct TransferSettings {
     pub passive: bool,
 }
 
+/// A voice or video call with one other person, or one being arranged.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct Call {
+    pub id: String,
+    pub network: NetworkId,
+    /// The nick on the other side, cased as they gave it.
+    pub peer: String,
+    pub direction: CallDirection,
+    /// What the call was started with; the camera can come and go later.
+    pub media: CallMedia,
+    pub state: CallState,
+    /// Why it ended, once `state` is `Ended`.
+    pub ended: Option<CallEndReason>,
+    /// RFC 3339 UTC, when the ring was sent or arrived.
+    pub started: String,
+    /// RFC 3339 UTC, when media first flowed, for the call's length.
+    pub connected: Option<String>,
+    /// This end's microphone.
+    pub muted: bool,
+    /// This end's camera.
+    pub camera: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum CallDirection {
+    Incoming,
+    Outgoing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum CallMedia {
+    Audio,
+    AudioVideo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum CallState {
+    /// Rung, and no client on the other side has said it heard.
+    Calling,
+    /// The other side's client is showing the call to its person.
+    Ringing,
+    /// Somebody is calling this end and nobody has answered.
+    Incoming,
+    /// Answered, with the connection still being made.
+    Connecting,
+    Active,
+    /// Connected, with media stopped at one end's request.
+    OnHold,
+    Ended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum CallEndReason {
+    HungUp,
+    Declined,
+    /// Nobody answered, which is also what a client without calls produces.
+    NoAnswer,
+    /// Answered, but no path between the two ends was found.
+    Unreachable,
+    PeerLeft,
+    /// This end's connection to the network went.
+    Disconnected,
+}
+
+/// How calls reach the other side. None of it is per network.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct CallSettings {
+    /// A `stun:` or `stuns:` URL. None by default: asking a STUN server tells
+    /// it this machine's address on every call.
+    pub stun: Option<String>,
+    pub turn: Option<TurnServer>,
+    /// Offer only relayed candidates, so no peer learns this machine's address.
+    /// Needs `turn`.
+    pub relay_only: bool,
+}
+
+/// A relay for calls that cannot connect directly.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnServer {
+    /// A `turn:` or `turns:` URL.
+    pub url: String,
+    pub username: String,
+    /// Write-only: `Some` when the user sets it, always `None` when read back.
+    pub password: Option<String>,
+}
+
 /// What the status icon does, and whether there is one to do it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

@@ -6,7 +6,7 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { insideTauri, ipc } from "@/lib/ipc";
 import { useAppStore } from "@/store";
-import { targetKey } from "@/store/keys";
+import { splitTargetKey, targetKey, type TargetKey } from "@/store/keys";
 import { isHighlight, type HighlightRule } from "@/store/selectors";
 import { SERVER_TARGET, type ChatMessage, type IrcxEvent } from "@/types";
 
@@ -123,6 +123,22 @@ export function storeNotifications(next: Notifications): void {
   } catch {
     /* A window that cannot remember the setting still obeys it while it runs. */
   }
+  sendRingRules(next);
+}
+
+/** Tells the backend, which plays a call's sounds, when a ring is to be quiet:
+ * it goes on ringing while this window is hidden, and cannot read what is kept
+ * here. It knows of mutes and hushed nicks already. */
+function sendRingRules(settings: Notifications): void {
+  if (!insideTauri()) return;
+  const silenced = Object.entries(settings.conversations)
+    .filter(([, attention]) => attention === "mute")
+    .map(([key]) => splitTargetKey(key as TargetKey));
+  void ipc
+    .setRingRules({ quietHours: settings.quietHours, silenced })
+    .catch((reason: unknown) => {
+      console.warn("ircx could not say when a call is to ring quietly", reason);
+    });
 }
 
 /** Start is inclusive and end is exclusive. */
@@ -164,6 +180,7 @@ let windowFocused = true;
 /** Raises a desktop notification for anything in these events worth one. */
 export async function startNotifications(): Promise<() => void> {
   if (!insideTauri()) return () => {};
+  sendRingRules(storedNotifications());
   try {
     windowFocused = await getCurrentWindow().isFocused();
     return await getCurrentWindow().onFocusChanged(({ payload }) => {

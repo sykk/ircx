@@ -40,4 +40,8 @@ muted: boolean,
 /**
  * This end's camera.
  */
-camera: boolean, };
+camera: boolean, 
+/**
+ * The other end has it on hold. `state` is about this end's own hold.
+ */
+peerHeld: boolean, };

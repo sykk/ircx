@@ -300,6 +300,7 @@ mod tests {
             input: Some("alsa:pipewire".into()),
             output: None,
             camera: Some("0".into()),
+            sounds: false,
         };
         store.save_call_settings(&settings).unwrap();
 
@@ -309,6 +310,7 @@ mod tests {
         assert_eq!(read.input.as_deref(), Some("alsa:pipewire"));
         assert_eq!(read.output, None);
         assert_eq!(read.camera.as_deref(), Some("0"));
+        assert!(!read.sounds);
         assert_eq!(store.turn_password().unwrap().as_deref(), Some("hunter2"));
         let in_sqlite: i64 = store
             .reading()

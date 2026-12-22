@@ -27,4 +27,8 @@ output: string | null,
 /**
  * The camera's id from `list_cameras`, or `None` for the first.
  */
-camera: string | null, };
+camera: string | null, 
+/**
+ * Whether calls ring, and say when they are held or over.
+ */
+sounds: boolean, };

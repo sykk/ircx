@@ -13,7 +13,19 @@ pub async fn set_call_settings(app: State<'_, App>, settings: CallSettings) -> R
     if let Some(why) = refuse_save(&settings) {
         return Err(why);
     }
-    app.store().save_call_settings(&settings).map_err(describe)
+    app.store()
+        .save_call_settings(&settings)
+        .map_err(describe)?;
+    app.sounds().settings_changed();
+    Ok(())
+}
+
+/// When a call may not ring aloud, by the notification settings the window
+/// keeps. Sent as it starts and whenever they change.
+#[tauri::command]
+pub async fn set_ring_rules(app: State<'_, App>, rules: RingRules) -> Result<(), String> {
+    app.sounds().set_ring_rules(rules);
+    Ok(())
 }
 
 #[tauri::command]

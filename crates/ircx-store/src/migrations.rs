@@ -33,6 +33,7 @@ const MIGRATIONS: &[&str] = &[
     REDACTIONS,
     CHANNEL_KEYS,
     CALL_SETTINGS,
+    CALL_SOUNDS,
 ];
 
 /// Applies every migration the database has not seen yet.
@@ -410,6 +411,11 @@ CREATE TABLE call_settings (
     output        TEXT,
     camera        TEXT
 );
+"#;
+
+/// On for everybody, those who had saved the page before it too.
+const CALL_SOUNDS: &str = r#"
+ALTER TABLE call_settings ADD COLUMN sounds INTEGER NOT NULL DEFAULT 1;
 "#;
 
 #[cfg(test)]

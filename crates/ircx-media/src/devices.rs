@@ -16,6 +16,7 @@ use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 use tracing::warn;
 
+use crate::player::give_way;
 use crate::resample::Resampler;
 use crate::{AudioPorts, MediaError, FRAME, RATE};
 
@@ -122,7 +123,13 @@ pub fn open(
                 open_microphone(chosen, microphone.clone(), lost)
             });
             let mut speaker = Line::new(SPEAKER, output, move |chosen, lost| {
-                open_speaker(chosen, speaker.clone(), lost)
+                // A call's own sounds may have the one stream a device allows.
+                open_speaker(chosen, speaker.clone(), lost.clone()).or_else(
+                    |error| match give_way() {
+                        true => open_speaker(chosen, speaker.clone(), lost),
+                        false => Err(error),
+                    },
+                )
             });
             if let Err(error) = microphone.start().and_then(|()| speaker.start()) {
                 let _ = opened.send(Err(error));
@@ -167,7 +174,7 @@ const SPEAKER: Words = Words {
 };
 
 /// Set by a stream's error callback once its device is gone.
-type Lost = Arc<AtomicBool>;
+pub(crate) type Lost = Arc<AtomicBool>;
 
 /// A stream, and the name of the device it is on.
 type Opened<S> = (S, String);
@@ -333,7 +340,7 @@ fn open_microphone(
 }
 
 /// The same for the speaker.
-fn open_speaker(
+pub(crate) fn open_speaker(
     chosen: Option<&str>,
     speaker: Shared<HeapCons<f32>>,
     lost: Lost,
@@ -394,7 +401,7 @@ fn trouble_with(what: &'static str, lost: Lost) -> impl FnMut(cpal::Error) + Sen
 /// The call's end of a ring buffer. Only one stream uses it at a time, so the
 /// lock is free whenever the sound callback asks; it is there to hand the
 /// buffer on when the device changes.
-type Shared<T> = Arc<Mutex<T>>;
+pub(crate) type Shared<T> = Arc<Mutex<T>>;
 
 fn capture(
     device: &cpal::Device,

@@ -3,6 +3,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+#[cfg(feature = "calls")]
+use ircx_core::CallSounds;
 use ircx_core::{spawn_network, NetworkHandle, SessionCommand, SessionConfig};
 #[cfg(feature = "calls")]
 use ircx_ipc::Call;
@@ -48,6 +50,9 @@ pub struct App {
     /// Whether the close button hides the window rather than ending the
     /// session.
     close_to_tray: AtomicBool,
+    /// What the calls of every network sound like.
+    #[cfg(feature = "calls")]
+    sounds: CallSounds,
 }
 
 impl App {
@@ -56,6 +61,8 @@ impl App {
         // default it falls back to is the recoverable one either way.
         let close_to_tray = AtomicBool::new(store.close_to_tray().unwrap_or(true));
         Self {
+            #[cfg(feature = "calls")]
+            sounds: CallSounds::start(Arc::clone(&store)),
             store,
             pruned: Mutex::new(0),
             events,
@@ -66,6 +73,11 @@ impl App {
 
     pub fn store(&self) -> &Store {
         &self.store
+    }
+
+    #[cfg(feature = "calls")]
+    pub fn sounds(&self) -> &CallSounds {
+        &self.sounds
     }
 
     /// Loads every configured network into the frontend and dials the ones the
@@ -187,6 +199,8 @@ impl App {
     /// Sends QUIT everywhere, gives the goodbyes a moment, and waits for the
     /// archive however long it needs.
     pub async fn shutdown(&self) {
+        #[cfg(feature = "calls")]
+        self.sounds.quit();
         let handles: Vec<NetworkHandle> = self.guard().drain().map(|(_, handle)| handle).collect();
         let writes: Vec<_> = handles.iter().map(NetworkHandle::writes).collect();
         let closing: Vec<_> = handles

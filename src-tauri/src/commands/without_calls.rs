@@ -14,6 +14,12 @@ pub async fn set_call_settings() -> Result<(), String> {
     Err(NO_CALLS.into())
 }
 
+/// Nothing rings, so there is nothing to keep quiet.
+#[tauri::command]
+pub async fn set_ring_rules() -> Result<(), String> {
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn list_audio_devices() -> Result<AudioDevices, String> {
     Err(NO_CALLS.into())

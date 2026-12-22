@@ -108,6 +108,9 @@ pub(super) async fn run_call(
                         handshake,
                     },
                     Some(MediaEvent::Connected { .. }) => SessionCommand::CallConnected { id: id.clone() },
+                    Some(MediaEvent::PeerHeld { held, .. }) => {
+                        SessionCommand::CallPeerHeld { id: id.clone(), held }
+                    }
                     Some(MediaEvent::Closed { .. }) => {
                         report(&inbox, SessionCommand::CallClosed { id: id.clone() }).await;
                         return;

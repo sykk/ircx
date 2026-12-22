@@ -24,13 +24,19 @@ pub fn pump(app: AppHandle, mut inbox: mpsc::Receiver<IrcxEvent>) {
         let mut attention = Attention::default();
 
         while let Some(first) = inbox.recv().await {
+            #[cfg(feature = "calls")]
+            sound(&app, &first);
             batch.push(first);
             let deadline = Instant::now() + WINDOW;
             loop {
                 tokio::select! {
                     biased;
                     event = inbox.recv() => match event {
-                        Some(event) => batch.push(event),
+                        Some(event) => {
+                            #[cfg(feature = "calls")]
+                            sound(&app, &event);
+                            batch.push(event);
+                        }
                         None => break,
                     },
                     _ = tokio::time::sleep_until(deadline) => break,
@@ -60,6 +66,15 @@ pub fn pump(app: AppHandle, mut inbox: mpsc::Receiver<IrcxEvent>) {
             }
         }
     });
+}
+
+/// Lets a call be heard. Every change to one, before a batch merges them: a
+/// hold between two others is still a hold.
+#[cfg(feature = "calls")]
+fn sound(app: &AppHandle, event: &IrcxEvent) {
+    if let IrcxEvent::CallUpdated { call } = event {
+        app.state::<App>().sounds().call_changed(call);
+    }
 }
 
 /// The network whose call is running, going by the last word on any.

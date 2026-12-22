@@ -258,6 +258,11 @@ pub enum SessionCommand {
     },
     /// The other side closed the call's connection.
     #[cfg(feature = "calls")]
+    CallPeerHeld {
+        id: String,
+        held: bool,
+    },
+    #[cfg(feature = "calls")]
     CallClosed {
         id: String,
     },
@@ -823,6 +828,8 @@ async fn apply(
         SessionCommand::CallHandshake { id, handshake } => session.call_handshake(&id, &handshake),
         #[cfg(feature = "calls")]
         SessionCommand::CallConnected { id } => session.call_connected(&id),
+        #[cfg(feature = "calls")]
+        SessionCommand::CallPeerHeld { id, held } => session.call_peer_held(&id, held),
         #[cfg(feature = "calls")]
         SessionCommand::CallClosed { id } => session.call_closed(&id),
         #[cfg(feature = "calls")]

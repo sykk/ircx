@@ -38,6 +38,14 @@ time = { version = "0.3", features = ["formatting", "parsing", "serde-well-known
 uuid = { version = "1", features = ["v4", "serde"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
 
+# A call's sound is encoded, cleaned and decoded in real time: unoptimised,
+# these fall behind on a small machine, in a debug build or a test.
+[profile.dev.package.opus-pure]
+opt-level = 3
+
+[profile.dev.package.sonora]
+opt-level = 3
+
 [profile.release]
 codegen-units = 1
 lto = true

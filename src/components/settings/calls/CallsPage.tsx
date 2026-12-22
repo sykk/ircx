@@ -163,6 +163,12 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
                 />
               </>
             )}
+            <CheckField
+              label="Play sounds for calls"
+              checked={settings.sounds}
+              onChange={(sounds) => setSettings({ ...settings, sounds })}
+              hint="A ring while somebody calls, a tone while you wait for an answer, and a short one when a call is held or ends. Quiet hours and muted people keep the ring quiet, and the call still shows."
+            />
           </Group>
 
           <Group title="Camera">

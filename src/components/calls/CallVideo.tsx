@@ -68,7 +68,10 @@ export function CallVideo({ call, colour }: { call: Call; colour: string }) {
         aria-label="Your camera"
         role="img"
         className="absolute top-2 right-2 h-16 w-24 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-raised)] object-cover"
-        style={{ display: call.camera ? "block" : "none" }}
+        style={{
+          display: call.camera ? "block" : "none",
+          outline: call.speaking && call.state === "active" ? "2px solid var(--accent)" : "none",
+        }}
       />
     </>
   );

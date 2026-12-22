@@ -286,6 +286,18 @@ reaches is a person's devices, a second desktop and a real server.
 - [x] A wrong TURN password ends the call with "the TURN server refused the
   username and password" on the side that could not log in, after coturn's
   401, and "Call to … ended before it connected" on the other. Same run.
+- [ ] The sounds around a call, by ear, from each side: the ring and the tone
+  while waiting for an answer are pleasant and loud enough, held and resumed
+  can be told apart, the ended tone sounds like an ending, and the tone for
+  somebody on hold is quiet enough to be left with. Then with the window hidden
+  in the tray, with a headset chosen in Settings → Calls, and with a second
+  call arriving during a first, whose ring should not talk over it.
+- [ ] A cue in the middle of a call through loudspeakers: the other side should
+  not notice it. Echo cancellation hears only the call, so a loud speaker near
+  the microphone may carry it across.
+- [ ] Who is talking, with real voices: the ring around the other person and
+  the mark on "you" follow normal and quiet speech without flickering, and
+  stay off for typing, a fan and the other side's voice out of loudspeakers.
 - [ ] macOS asks for the microphone on the first call and for the camera on
   the first video call, with the sentences in `src-tauri/Info.plist`.
 - [ ] Windows and both macOS release artifacts carry video: libvpx is linked

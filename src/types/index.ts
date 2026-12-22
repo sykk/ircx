@@ -17,6 +17,7 @@ export type { CallDirection } from "./generated/CallDirection";
 export type { CallEndReason } from "./generated/CallEndReason";
 export type { CallMedia } from "./generated/CallMedia";
 export type { CallSettings } from "./generated/CallSettings";
+export type { RingRules } from "./generated/RingRules";
 export type { CallState } from "./generated/CallState";
 export type { Channel } from "./generated/Channel";
 export type { ChannelListing } from "./generated/ChannelListing";

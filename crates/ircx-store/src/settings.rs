@@ -257,7 +257,8 @@ impl Store {
         let row = self
             .reading()
             .query_row(
-                "SELECT stun, turn_url, turn_username, relay_only, input, output, camera
+                "SELECT stun, turn_url, turn_username, relay_only, input, output, camera,
+                        sounds
                  FROM call_settings WHERE only = 0",
                 [],
                 |row| {
@@ -274,6 +275,7 @@ impl Store {
                         input: row.get(4)?,
                         output: row.get(5)?,
                         camera: row.get(6)?,
+                        sounds: row.get::<_, i64>(7)? != 0,
                     })
                 },
             )
@@ -306,8 +308,8 @@ impl Store {
         }
         self.writing().execute(
             "INSERT INTO call_settings
-                 (only, stun, turn_url, turn_username, relay_only, input, output, camera)
-             VALUES (0, ?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 (only, stun, turn_url, turn_username, relay_only, input, output, camera, sounds)
+             VALUES (0, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT (only) DO UPDATE SET
                  stun = excluded.stun,
                  turn_url = excluded.turn_url,
@@ -315,7 +317,8 @@ impl Store {
                  relay_only = excluded.relay_only,
                  input = excluded.input,
                  output = excluded.output,
-                 camera = excluded.camera",
+                 camera = excluded.camera,
+                 sounds = excluded.sounds",
             params![
                 settings.stun,
                 turn.map(|turn| &turn.url),
@@ -323,7 +326,8 @@ impl Store {
                 settings.relay_only as i64,
                 settings.input,
                 settings.output,
-                settings.camera
+                settings.camera,
+                settings.sounds as i64
             ],
         )?;
         Ok(())

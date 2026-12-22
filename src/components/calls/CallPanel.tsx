@@ -49,6 +49,7 @@ export function CallPanel({ call }: { call: Call }) {
   const me = network?.currentNick ?? network?.configuredNick ?? "you";
   const connected = call.state === "active" || call.state === "onHold";
   const video = call.media === "audioVideo";
+  const theyTalk = call.state === "active" && call.peerSpeaking;
   const heading = connected && elapsed !== null ? `Call ${elapsed}` : stateWords(call.state, call.peer);
 
   return (
@@ -126,14 +127,15 @@ export function CallPanel({ call }: { call: Call }) {
 
           {/* Their picture in a video call, and their name in their colour
               whenever there is no picture to show. The ring is there while the
-              call is connected; who is speaking is not something it knows. */}
+              call is connected, and bright while they are talking. */}
           <div
             role="group"
-            aria-label={`${call.peer}, ${stateWords(call.state, call.peer).toLowerCase()}`}
+            aria-label={`${call.peer}, ${theyTalk ? "talking" : stateWords(call.state, call.peer).toLowerCase()}`}
             className={clsx(
               "relative m-2.5 flex h-[250px] shrink-0 items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-[var(--surface-overlay)]",
               call.state === "active" &&
-                "after:pointer-events-none after:absolute after:inset-0 after:rounded-[var(--radius-md)] after:border-2 after:border-[var(--accent-muted)]",
+                "after:pointer-events-none after:absolute after:inset-0 after:rounded-[var(--radius-md)] after:border-2",
+              theyTalk ? "after:border-[var(--accent)]" : "after:border-[var(--accent-muted)]",
             )}
           >
             {video ? (
@@ -264,8 +266,15 @@ function SelfTile({ call, nick, colour }: { call: Call; nick: string; colour: st
       </span>
     ) : null;
   }
+  const talking = call.state === "active" && call.speaking;
   return (
-    <div className="absolute top-2 right-2 flex h-16 max-w-[60%] min-w-24 flex-col items-center justify-end overflow-hidden px-2 pb-1.5 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-raised)]">
+    <div
+      data-ui="call-self-tile"
+      className={clsx(
+        "absolute top-2 right-2 flex h-16 max-w-[60%] min-w-24 flex-col items-center justify-end overflow-hidden px-2 pb-1.5 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-raised)]",
+        talking && "outline-2 outline-[var(--accent)]",
+      )}
+    >
       <span className="max-w-full truncate text-[12px] font-semibold" style={{ color: colour }}>
         {nick}
       </span>

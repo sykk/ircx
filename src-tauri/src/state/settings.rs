@@ -64,6 +64,8 @@ impl App {
             .filter(|nick| !nick.is_empty())
             .collect();
         self.store.set_hushed_nicks(&nicks).map_err(describe)?;
+        #[cfg(feature = "calls")]
+        self.sounds.settings_changed();
 
         // Collected before the awaits, because `guard` is a std lock.
         let senders: Vec<_> = self.guard().values().map(NetworkHandle::commands).collect();
@@ -90,6 +92,8 @@ impl App {
         self.store
             .set_muted(network, target.map(String::as_str), muted)
             .map_err(describe)?;
+        #[cfg(feature = "calls")]
+        self.sounds.settings_changed();
         let held = self.store.muted_targets(network).map_err(describe)?;
         // Not `tell`, which reports a network that is not connected as an
         // error.

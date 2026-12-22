@@ -13,7 +13,7 @@ default = ["dcc", "calls"]
 dcc = ["ircx-net/dcc"]
 # Voice and video calls: the signalling, the session's record of each call,
 # and the media behind it.
-calls = ["dep:ircx-media"]
+calls = ["dep:ircx-media", "dep:chrono"]
 
 [dependencies]
 ircx-proto.workspace = true
@@ -29,6 +29,9 @@ base64 = "0.22"
 # Already in the tree under rustls; a second implementation of the same
 # primitives would be a second thing to trust.
 ring = "0.17"
+# The reader's own clock, for quiet hours: `time` will not read the local zone
+# in a process with more than one thread.
+chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 
 [dev-dependencies]
 serde_json.workspace = true

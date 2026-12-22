@@ -389,6 +389,12 @@ pub struct Call {
     pub muted: bool,
     /// This end's camera.
     pub camera: bool,
+    /// The other end has it on hold. `state` is about this end's own hold.
+    pub peer_held: bool,
+    /// Somebody is talking into this end's microphone, unless it is muted.
+    pub speaking: bool,
+    /// The other end is talking.
+    pub peer_speaking: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -443,7 +449,7 @@ pub enum CallEndReason {
 }
 
 /// How calls reach the other side. None of it is per network.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct CallSettings {
@@ -461,6 +467,51 @@ pub struct CallSettings {
     pub output: Option<String>,
     /// The camera's id from `list_cameras`, or `None` for the first.
     pub camera: Option<String>,
+    /// Whether calls ring, and say when they are held or over.
+    pub sounds: bool,
+}
+
+impl Default for CallSettings {
+    fn default() -> Self {
+        Self {
+            stun: None,
+            turn: None,
+            relay_only: false,
+            input: None,
+            output: None,
+            camera: None,
+            sounds: true,
+        }
+    }
+}
+
+/// When a call may not ring aloud, out of the notification settings the window
+/// keeps for itself. What the store holds, mutes and hushed nicks, is not
+/// repeated here.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct RingRules {
+    pub quiet_hours: Option<QuietHours>,
+    pub silenced: Vec<QuietConversation>,
+}
+
+/// Local wall-clock times as `22:30`, the start inclusive and the end not. The
+/// range may pass midnight.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct QuietHours {
+    pub start: String,
+    pub end: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct QuietConversation {
+    pub network: NetworkId,
+    pub target: TargetName,
 }
 
 /// A microphone, a speaker or a camera a call can use.

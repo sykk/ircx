@@ -3,6 +3,8 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use ircx_core::SessionCommand;
+#[cfg(feature = "calls")]
+use ircx_ipc::RingRules;
 use ircx_ipc::{
     AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, AudioDevices, BuildFeatures, Call,
     CallSettings, ChatMessage, CommandOutcome, HistoryRequest, IgnoredPerson, MediaDevice, Member,

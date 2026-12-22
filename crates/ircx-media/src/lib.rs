@@ -9,8 +9,11 @@ pub mod devices;
 mod engine;
 mod handshake;
 mod peer;
+pub mod player;
 mod resample;
+mod speech;
 mod stun;
+mod tones;
 mod turn;
 pub mod video;
 mod voice;
@@ -18,6 +21,7 @@ mod voice;
 mod vpx;
 
 pub use handshake::offers_video;
+pub use tones::Tone;
 
 pub use engine::{
     start, Addresses, AudioEnds, AudioPorts, CallMedia, CallSetup, MediaEvent, TurnSetup, VideoLink,

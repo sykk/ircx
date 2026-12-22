@@ -246,6 +246,10 @@ export const SEED = `
         : null,
     muted: false,
     camera: videoCall,
+    peerHeld: false,
+    // \`&speaking=me\`, \`them\` or \`both\` has somebody talking.
+    speaking: ["me", "both"].includes(new URLSearchParams(location.search).get("speaking")),
+    peerSpeaking: ["them", "both"].includes(new URLSearchParams(location.search).get("speaking")),
   });
   const callState = new URLSearchParams(location.search).get("call");
   // And ?missed=1 one sable rang and nobody answered, newer than anything
@@ -265,6 +269,7 @@ export const SEED = `
     input: "alsa:sysdefault:CARD=Headset",
     output: null,
     camera: null,
+    sounds: true,
   };
 
   // One I420 picture as the channel carries it: whose camera, the size, then
@@ -461,6 +466,7 @@ export const SEED = `
       return null;
     },
     call_settings: () => callSettings,
+    set_ring_rules: () => null,
     set_call_settings: ({ settings }) => {
       if (settings.stun !== null && !/^stun:./i.test(settings.stun))
         return Promise.reject('"' + settings.stun + '" is not a STUN server. It should start with stun:');

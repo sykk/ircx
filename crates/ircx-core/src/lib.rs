@@ -4,6 +4,8 @@ mod archive;
 #[cfg(feature = "calls")]
 pub mod call;
 #[cfg(feature = "calls")]
+mod call_sounds;
+#[cfg(feature = "calls")]
 mod call_video;
 #[cfg(feature = "calls")]
 mod calls;
@@ -40,6 +42,8 @@ pub use task::{spawn_network, ArchiveWrites, NetworkHandle, SessionCommand};
 #[cfg(feature = "dcc")]
 pub use transfers::{TransferEndpoint, TransferJob};
 
+#[cfg(feature = "calls")]
+pub use call_sounds::CallSounds;
 #[cfg(feature = "calls")]
 pub use call_video::{stop_watching_call_video, watch_call_video, CallPicture};
 

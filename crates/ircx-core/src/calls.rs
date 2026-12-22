@@ -111,6 +111,9 @@ impl SessionState {
             connected: None,
             muted: false,
             camera: video,
+            peer_held: false,
+            speaking: false,
+            peer_speaking: false,
         };
         self.calls.push(CallRecord {
             call: call.clone(),
@@ -326,6 +329,33 @@ impl SessionState {
         self.drain()
     }
 
+    /// The other side put a connected call on hold, or took it off. Its media
+    /// says so, since a call goes on without IRC.
+    pub fn call_peer_held(&mut self, id: &str, held: bool) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            let record = &mut self.calls[at];
+            if record.connected() && record.call.peer_held != held {
+                record.call.peer_held = held;
+                self.emit_call(at);
+            }
+        }
+        self.drain()
+    }
+
+    /// Who is talking in a connected call, as its media hears it.
+    pub fn call_speaking(&mut self, id: &str, own: bool, peer: bool) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            let record = &mut self.calls[at];
+            let before = (record.call.speaking, record.call.peer_speaking);
+            if record.connected() && before != (own, peer) {
+                record.call.speaking = own;
+                record.call.peer_speaking = peer;
+                self.emit_call(at);
+            }
+        }
+        self.drain()
+    }
+
     /// A call on another network started running, so every one here goes on
     /// hold.
     pub fn hold_calls(&mut self) -> Vec<Action> {
@@ -528,6 +558,9 @@ impl SessionState {
                 connected: None,
                 muted: false,
                 camera: false,
+                peer_held: false,
+                speaking: false,
+                peer_speaking: false,
             },
             peer: peer.to_string(),
             deadline: Some(Instant::now() + OFFER_FOR),
@@ -546,6 +579,23 @@ impl SessionState {
             let record = &self.calls[at];
             if record.live() && !record.connected() && record.peer == peer {
                 self.end_call(at, CallEndReason::PeerLeft, false);
+            }
+        }
+    }
+
+    /// Somebody was ignored while calling: it stops ringing, and like the rest
+    /// of what they send it gets no answer.
+    pub(crate) fn calls_ignored(&mut self) {
+        let ringing: Vec<String> = self
+            .calls
+            .iter()
+            .filter(|record| record.call.state == CallState::Incoming)
+            .filter(|record| self.is_ignored(&record.call.peer))
+            .map(|record| record.call.id.clone())
+            .collect();
+        for id in ringing {
+            if let Some(at) = self.call_at(&id) {
+                self.end_quietly(at, CallEndReason::Declined);
             }
         }
     }
@@ -704,6 +754,7 @@ impl SessionState {
         let record = &mut self.calls[at];
         record.call.state = CallState::Ended;
         record.call.ended = Some(reason);
+        (record.call.speaking, record.call.peer_speaking) = (false, false);
         record.deadline = None;
         self.emit_call(at);
         self.forget_old_calls();
@@ -723,6 +774,7 @@ impl SessionState {
         let record = &mut self.calls[at];
         record.call.state = CallState::Ended;
         record.call.ended = Some(reason);
+        (record.call.speaking, record.call.peer_speaking) = (false, false);
         record.deadline = None;
         let id = record.call.id.clone();
         let peer = record.call.peer.clone();
@@ -834,15 +886,15 @@ fn clock(lasted: Duration) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use ircx_ipc::{CallEndReason, CallState, IrcxEvent};
 
     use super::*;
     use crate::session::SessionConfig;
 
-    const HANDSHAKE: &str = "eyJ1ZnJhZyI6ImFiY2QifQ==";
+    pub(crate) const HANDSHAKE: &str = "eyJ1ZnJhZyI6ImFiY2QifQ==";
 
-    fn session() -> SessionState {
+    pub(crate) fn session() -> SessionState {
         let mut session = SessionState::new(SessionConfig {
             network: "ergo".into(),
             name: "ergo".into(),
@@ -870,7 +922,7 @@ mod tests {
     }
 
     /// A call line from `nick`, as the server relays it.
-    fn from(nick: &str, value: &str) -> String {
+    pub(crate) fn from(nick: &str, value: &str) -> String {
         format!(
             "@{}={} :{nick}!u@host TAGMSG me",
             call::TAG,
@@ -1268,6 +1320,21 @@ mod tests {
             action,
             Action::MuteCall { id, muted: false } if id == "abc"
         )));
+    }
+
+    #[test]
+    fn talking_is_said_once_and_ends_with_the_call() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        // Nobody talks in a call that is only ringing.
+        assert!(session.call_speaking("abc", true, true).is_empty());
+        session.accept_call("abc", false).0.unwrap();
+        session.call_connected("abc");
+        assert_eq!(session.call_speaking("abc", true, false).len(), 1);
+        assert!(session.call_speaking("abc", true, false).is_empty());
+        assert!(only(&session).speaking && !only(&session).peer_speaking);
+        session.hang_up("abc");
+        assert!(!only(&session).speaking);
     }
 
     #[test]

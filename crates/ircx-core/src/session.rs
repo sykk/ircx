@@ -733,6 +733,8 @@ impl SessionState {
     /// Replaces who is ignored: the whole set, as the store holds it.
     pub fn set_ignored(&mut self, ignored: Vec<String>) -> Vec<Action> {
         self.ignored = ignored;
+        #[cfg(feature = "calls")]
+        self.calls_ignored();
         self.say_who_is_ignored();
         self.drain()
     }
@@ -755,6 +757,8 @@ impl SessionState {
                     .collect();
             }
         }
+        #[cfg(feature = "calls")]
+        self.calls_ignored();
         self.say_who_is_ignored();
         self.actions.push(Action::Ignore {
             nick: nick.to_string(),

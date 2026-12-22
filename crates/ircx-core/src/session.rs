@@ -431,6 +431,9 @@ pub struct SessionState {
     pub(crate) metadata_syncs: Vec<(String, Instant)>,
     pub(crate) metadata_subscribed: bool,
     pub(crate) own_metadata: HashSet<String>,
+    /// Each voice room as the window was last told it, by folded channel.
+    #[cfg(feature = "calls")]
+    pub(crate) rooms_shown: HashMap<String, ircx_ipc::VoiceRoom>,
     /// Files moving between this session and one other person, oldest first.
     #[cfg(feature = "dcc")]
     pub(crate) transfers: Vec<TransferRecord>,
@@ -506,6 +509,8 @@ impl SessionState {
             metadata_syncs: Vec::new(),
             metadata_subscribed: false,
             own_metadata: HashSet::new(),
+            #[cfg(feature = "calls")]
+            rooms_shown: HashMap::new(),
             #[cfg(feature = "dcc")]
             transfers: Vec::new(),
             #[cfg(feature = "dcc")]
@@ -634,6 +639,8 @@ impl SessionState {
         #[cfg(feature = "calls")]
         self.calls_disconnected();
         self.reset_connection_state();
+        #[cfg(feature = "calls")]
+        self.refresh_voice_rooms();
         self.set_status(ConnectionStatus::Disconnected);
         self.note(
             SERVER_TARGET,
@@ -658,6 +665,8 @@ impl SessionState {
             // A line we cannot parse is the server's problem, not the user's.
             Err(error) => debug!(%error, line, "dropped an unparseable line"),
         }
+        #[cfg(feature = "calls")]
+        self.refresh_voice_rooms();
         self.drain()
     }
 

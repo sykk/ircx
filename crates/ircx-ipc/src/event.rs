@@ -3,7 +3,7 @@ use ts_rs::TS;
 
 use crate::model::{
     Call, Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network, Query,
-    SaslStatus, Transfer,
+    SaslStatus, Transfer, VoiceRoom,
 };
 use crate::{NetworkId, TargetName};
 
@@ -136,6 +136,12 @@ pub enum IrcxEvent {
     /// A call that started ringing, moved on, or ended.
     CallUpdated {
         call: Box<Call>,
+    },
+    /// A channel's voice room changed. `None` when the channel no longer has one.
+    VoiceRoomUpdated {
+        network: NetworkId,
+        channel: TargetName,
+        room: Option<Box<VoiceRoom>>,
     },
     /// A file transfer that started, moved, or stopped.
     TransferUpdated {

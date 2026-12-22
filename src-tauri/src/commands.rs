@@ -10,7 +10,7 @@ use ircx_ipc::{
     CallSettings, ChatMessage, CommandOutcome, HistoryRequest, IgnoredPerson, MediaDevice, Member,
     MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, Query, SaslConfig, SaslMechanism,
     SearchHit, SearchRequest, TargetName, ThemeSource, Transfer, TransferSettings, TraySettings,
-    WatchedPerson,
+    VoiceRoom, WatchedPerson,
 };
 use ircx_store::{in_words, Store, StoreError};
 use tauri::State;

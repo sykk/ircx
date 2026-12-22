@@ -30,6 +30,7 @@ import type {
   Transfer,
   TransferSettings,
   TraySettings,
+  VoiceRoom,
   WatchedPerson,
 } from "@/types";
 import { SERVER_TARGET } from "@/types";
@@ -216,6 +217,11 @@ export const ipc = {
     invoke<void>("hold_call", { network, id, held }),
   setCallMuted: (network: string, id: string, muted: boolean) =>
     invoke<void>("set_call_muted", { network, id, muted }),
+  /** Every network's voice rooms, empty ones included. */
+  listVoiceRooms: () => invoke<VoiceRoom[]>("list_voice_rooms"),
+  /** Gives a channel a voice room or takes it away; the server lets only ops. */
+  setChannelVoice: (network: string, channel: string, on: boolean) =>
+    invoke<void>("set_channel_voice", { network, channel, on }),
   /** Where received files land and what this client can say about reaching it. */
   transferSettings: () => invoke<TransferSettings>("transfer_settings"),
   setTransferSettings: (settings: TransferSettings) =>

@@ -277,6 +277,28 @@ impl App {
         calls
     }
 
+    /// Every running network's voice rooms.
+    #[cfg(feature = "calls")]
+    pub async fn voice_rooms(&self) -> Vec<ircx_ipc::VoiceRoom> {
+        let senders: Vec<mpsc::Sender<SessionCommand>> =
+            self.guard().values().map(NetworkHandle::commands).collect();
+        let mut rooms = Vec::new();
+        for sender in senders {
+            let (reply, answer) = oneshot::channel();
+            if sender
+                .send(SessionCommand::VoiceRooms { reply })
+                .await
+                .is_err()
+            {
+                continue;
+            }
+            if let Ok(Ok(held)) = timeout(REPLY_TIMEOUT, answer).await {
+                rooms.extend(held);
+            }
+        }
+        rooms
+    }
+
     /// The host and port a network's connection goes to, which is what the
     /// address in an offer is worked out against.
     #[cfg(feature = "dcc")]

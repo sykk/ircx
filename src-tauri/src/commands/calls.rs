@@ -222,6 +222,28 @@ pub async fn set_call_muted(
         .await
 }
 
+/// Every network's voice rooms, empty ones included.
+#[tauri::command]
+pub async fn list_voice_rooms(app: State<'_, App>) -> Result<Vec<VoiceRoom>, String> {
+    Ok(app.voice_rooms().await)
+}
+
+/// Gives a channel a voice room or takes it away. The server lets only ops.
+#[tauri::command]
+pub async fn set_channel_voice(
+    app: State<'_, App>,
+    network: NetworkId,
+    channel: TargetName,
+    on: bool,
+) -> Result<(), String> {
+    app.ask(&network, |reply| SessionCommand::SetChannelVoice {
+        channel,
+        on,
+        reply,
+    })
+    .await?
+}
+
 /// What is wrong with these settings, in words, or `None`.
 fn refuse_save(settings: &CallSettings) -> Option<String> {
     if let Some(stun) = &settings.stun {

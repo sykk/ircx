@@ -195,6 +195,7 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
         | IrcxEvent::ChannelsListed { .. }
         // A whole set each time, so the last one is the answer.
         | IrcxEvent::IgnoredChanged { .. }
+        | IrcxEvent::VoiceRoomUpdated { .. }
         | IrcxEvent::Notice { .. } => None,
     }
 }

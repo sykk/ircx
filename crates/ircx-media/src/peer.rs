@@ -23,10 +23,17 @@ pub(crate) enum PeerOutput {
     Ice(IceConnectionState),
     /// One Opus packet from the other side.
     Audio(Vec<u8>),
-    /// One VP8 frame from the other side, whole.
-    Video(Vec<u8>),
+    /// One VP8 frame from the other side, whole. `follows` is false when
+    /// packets before it were lost.
+    Video {
+        frame: Vec<u8>,
+        follows: bool,
+    },
     /// The other side lost its place in this side's video.
     KeyframeWanted,
+    /// The other side closed the connection.
+    HungUp,
+    /// The connection broke.
     Closed,
 }
 
@@ -192,9 +199,13 @@ impl Peer {
                         self.video = Some(added.mid);
                     }
                     Event::MediaData(data) if Some(data.mid) == self.video => {
-                        return PeerOutput::Video(data.data.to_vec())
+                        return PeerOutput::Video {
+                            frame: data.data.to_vec(),
+                            follows: data.contiguous,
+                        }
                     }
                     Event::MediaData(data) => return PeerOutput::Audio(data.data.to_vec()),
+                    Event::Closed => return PeerOutput::HungUp,
                     Event::KeyframeRequest(_) => return PeerOutput::KeyframeWanted,
                     _ => {}
                 },
@@ -202,7 +213,8 @@ impl Peer {
         }
     }
 
+    /// Says goodbye; `poll` has the packets that carry it.
     pub(crate) fn close(&mut self) {
-        self.rtc.disconnect();
+        let _ = self.rtc.close();
     }
 }

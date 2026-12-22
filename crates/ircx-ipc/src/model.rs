@@ -380,6 +380,9 @@ pub struct Call {
     pub ended: Option<CallEndReason>,
     /// RFC 3339 UTC, when the ring was sent or arrived.
     pub started: String,
+    /// Somebody picked up, whether or not the call then connected. An
+    /// incoming call without it was missed.
+    pub answered: bool,
     /// RFC 3339 UTC, when media first flowed, for the call's length.
     pub connected: Option<String>,
     /// This end's microphone.
@@ -428,6 +431,8 @@ pub enum CallState {
 pub enum CallEndReason {
     HungUp,
     Declined,
+    /// This person took it on another of their clients.
+    Elsewhere,
     /// Nobody answered, which is also what a client without calls produces.
     NoAnswer,
     /// Answered, but no path between the two ends was found.

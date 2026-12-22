@@ -107,6 +107,7 @@ impl SessionState {
             state: CallState::Calling,
             ended: None,
             started: now(),
+            answered: false,
             connected: None,
             muted: false,
             camera: video,
@@ -167,6 +168,7 @@ impl SessionState {
 
         let record = &mut self.calls[at];
         record.call.state = CallState::Connecting;
+        record.call.answered = true;
         record.call.camera = video;
         // Answering a voice call with the camera makes it a video call: this
         // side makes the offer, so it decides what the call carries.
@@ -257,10 +259,7 @@ impl SessionState {
     pub fn call_camera_failed(&mut self, id: &str, problem: &str) -> Vec<Action> {
         if let Some(at) = self.call_at(id) {
             self.calls[at].call.camera = false;
-            let peer = self.calls[at].call.peer.clone();
-            let target = self.canonical(&peer);
-            let note = self.local_message(&target, MessageKind::Client, problem.to_string());
-            self.append(note);
+            self.note_in_call(at, problem);
             self.emit_call(at);
         }
         self.drain()
@@ -309,11 +308,14 @@ impl SessionState {
         self.drain()
     }
 
-    /// The media reached the other end.
+    /// The media reached the other end. Whatever else was running goes on
+    /// hold: it may have connected while this one was still ringing, and two
+    /// people must never hear the microphone at once.
     pub fn call_connected(&mut self, id: &str) -> Vec<Action> {
         if let Some(at) = self.call_at(id) {
-            let record = &mut self.calls[at];
-            if record.call.state == CallState::Connecting {
+            if self.calls[at].call.state == CallState::Connecting {
+                self.hold_others(Some(at));
+                let record = &mut self.calls[at];
                 record.call.state = CallState::Active;
                 record.call.connected = Some(now());
                 record.connected_at = Some(Instant::now());
@@ -322,6 +324,37 @@ impl SessionState {
             }
         }
         self.drain()
+    }
+
+    /// A call on another network started running, so every one here goes on
+    /// hold.
+    pub fn hold_calls(&mut self) -> Vec<Action> {
+        self.hold_others(None);
+        self.drain()
+    }
+
+    /// The other side closed the connection itself, which is a hang-up that
+    /// may arrive before IRC's, or without it.
+    pub fn call_closed(&mut self, id: &str) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            self.end_call(at, CallEndReason::HungUp, false);
+        }
+        self.drain()
+    }
+
+    /// Something about a call the person in it should know, said in the
+    /// conversation: a microphone that went away, say.
+    pub fn call_note(&mut self, id: &str, text: &str) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            self.note_in_call(at, text);
+        }
+        self.drain()
+    }
+
+    fn note_in_call(&mut self, at: usize, text: &str) {
+        let target = self.canonical(&self.calls[at].call.peer);
+        let note = self.local_message(&target, MessageKind::Client, text.to_string());
+        self.append(note);
     }
 
     /// The media found no way to the other end, or lost it. `problem` is a
@@ -340,15 +373,18 @@ impl SessionState {
 
     /// Ends every call whose state has run out by `now`.
     pub fn expire_calls(&mut self, now: Instant) -> Vec<Action> {
-        let due: Vec<usize> = self
+        // By id: ending a call can drop an old one from the front, which
+        // moves every other.
+        let due: Vec<String> = self
             .calls
             .iter()
-            .enumerate()
-            .filter(|(_, record)| record.live() && record.deadline.is_some_and(|at| at <= now))
-            .map(|(at, _)| at)
+            .filter(|record| record.live() && record.deadline.is_some_and(|at| at <= now))
+            .map(|record| record.call.id.clone())
             .collect();
-        // From the back, so ending one never moves the next.
-        for at in due.into_iter().rev() {
+        for id in due {
+            let Some(at) = self.call_at(&id) else {
+                continue;
+            };
             match self.calls[at].call.state {
                 CallState::Calling | CallState::Ringing => {
                     self.end_call(at, CallEndReason::NoAnswer, true)
@@ -366,12 +402,16 @@ impl SessionState {
     pub(crate) fn handle_call_signal(&mut self, message: &Message, sender: &Sender, value: &str) {
         // `echo-message` hands our own lines back, and a server that stores
         // them would replay a ring from last week.
-        if sender.is_self || self.in_history(message) {
+        if self.in_history(message) {
             return;
         }
         let Some(signal) = call::parse(value) else {
             return;
         };
+        if sender.is_self {
+            self.settled_elsewhere(message.param(0).unwrap_or_default(), &signal);
+            return;
+        }
         let peer = self.fold(&sender.nick);
         if let Signal::Ring { id, version, video } = signal {
             self.rung(sender, &peer, id, version, video);
@@ -392,8 +432,15 @@ impl SessionState {
             Signal::Accept { id, handshake }
                 if outgoing && matches!(state, CallState::Calling | CallState::Ringing) =>
             {
+                // Somebody can answer a voice call with their camera, which
+                // makes it a video call at both ends.
+                let pictures = ircx_media::offers_video(&handshake);
                 let record = &mut self.calls[at];
                 record.call.state = CallState::Connecting;
+                record.call.answered = true;
+                if pictures {
+                    record.call.media = CallMedia::AudioVideo;
+                }
                 record.deadline = Some(Instant::now() + CONNECT_FOR);
                 record.prepared = true;
                 record.connecting = true;
@@ -426,6 +473,25 @@ impl SessionState {
         }
     }
 
+    /// One of our own lines, from another client on this nick or echoed back.
+    /// Another client that took a call ringing here, or turned it down, has
+    /// settled it, so it stops ringing without a word. An echo finds nothing:
+    /// a call this client answered is no longer ringing.
+    fn settled_elsewhere(&mut self, target: &str, signal: &Signal) {
+        let reason = match signal {
+            Signal::Accept { .. } => CallEndReason::Elsewhere,
+            Signal::Decline { .. } => CallEndReason::Declined,
+            _ => return,
+        };
+        let peer = self.fold(target);
+        if let Some(at) = self.call_at(signal.id()) {
+            let record = &self.calls[at];
+            if record.call.state == CallState::Incoming && record.peer == peer {
+                self.end_quietly(at, reason);
+            }
+        }
+    }
+
     fn rung(&mut self, sender: &Sender, peer: &str, id: String, version: u32, video: bool) {
         if version != call::VERSION || self.calls.iter().any(|record| record.call.id == id) {
             return;
@@ -443,10 +509,7 @@ impl SessionState {
             if !glare || ours.call.id < id {
                 return;
             }
-            self.calls[at].call.state = CallState::Ended;
-            self.calls[at].call.ended = Some(CallEndReason::HungUp);
-            self.calls[at].deadline = None;
-            self.emit_call(at);
+            self.end_quietly(at, CallEndReason::HungUp);
         }
 
         self.touch_query(&sender.nick, sender.account.clone());
@@ -461,6 +524,7 @@ impl SessionState {
                 state: CallState::Incoming,
                 ended: None,
                 started: now(),
+                answered: false,
                 connected: None,
                 muted: false,
                 camera: false,
@@ -511,6 +575,33 @@ impl SessionState {
                 self.end_call(at, CallEndReason::Disconnected, false);
             }
         }
+    }
+
+    /// Hangs up every call, for a session that is stopping for good: the
+    /// media ends with it, so none can outlive it.
+    pub(crate) fn hang_up_all(&mut self) {
+        let live: Vec<String> = self
+            .calls
+            .iter()
+            .filter(|record| record.live())
+            .map(|record| record.call.id.clone())
+            .collect();
+        for id in live {
+            match self.call_at(&id) {
+                // Not a decline: another client may still be ringing.
+                Some(at) if self.calls[at].call.state == CallState::Incoming => {
+                    self.end_call(at, CallEndReason::Disconnected, false);
+                }
+                Some(at) => self.end_call(at, CallEndReason::HungUp, true),
+                None => {}
+            }
+        }
+    }
+
+    /// The same, for the task to say once the session has stopped.
+    pub fn end_calls(&mut self) -> Vec<Action> {
+        self.hang_up_all();
+        self.drain()
     }
 
     /// `/call [nick] [video]`: rings the nick, or the person this query is
@@ -607,6 +698,17 @@ impl SessionState {
         self.emit_call(at);
     }
 
+    /// Ends a call nobody answered here, with no line about it on the wire or
+    /// in the conversation.
+    fn end_quietly(&mut self, at: usize, reason: CallEndReason) {
+        let record = &mut self.calls[at];
+        record.call.state = CallState::Ended;
+        record.call.ended = Some(reason);
+        record.deadline = None;
+        self.emit_call(at);
+        self.forget_old_calls();
+    }
+
     fn end_call(&mut self, at: usize, reason: CallEndReason, tell_peer: bool) {
         self.end_call_noting(at, reason, tell_peer, None);
     }
@@ -626,6 +728,7 @@ impl SessionState {
         let peer = record.call.peer.clone();
         let lasted = record.connected_at.map(|at| at.elapsed());
         let direction = record.call.direction;
+        let answered = record.call.answered;
         if record.prepared {
             self.actions.push(Action::EndCall { id: id.clone() });
         }
@@ -636,7 +739,7 @@ impl SessionState {
         let target = self.canonical(&peer);
         let text = match problem {
             Some(problem) => format!("The call with {peer} ended: {problem}"),
-            None => ended_line(&peer, direction, reason, lasted),
+            None => ended_line(&peer, direction, answered, reason, lasted),
         };
         let note = self.local_message(&target, MessageKind::Client, text);
         self.append(note);
@@ -690,6 +793,7 @@ fn media(video: bool) -> CallMedia {
 fn ended_line(
     peer: &str,
     direction: CallDirection,
+    answered: bool,
     reason: CallEndReason,
     lasted: Option<Duration>,
 ) -> String {
@@ -707,6 +811,10 @@ fn ended_line(
         CallEndReason::PeerLeft => format!("{peer} left before the call connected"),
         CallEndReason::Declined if incoming => format!("Declined a call from {peer}"),
         CallEndReason::Declined => format!("{peer} declined the call"),
+        CallEndReason::Elsewhere => format!("The call from {peer} was taken on another client"),
+        CallEndReason::HungUp if incoming && answered => {
+            format!("Call with {peer} ended before it connected")
+        }
         CallEndReason::NoAnswer | CallEndReason::HungUp if incoming => {
             format!("Missed call from {peer}")
         }
@@ -1221,6 +1329,137 @@ mod tests {
         let call = only(&session);
         assert!(!call.camera);
         assert_eq!(call.state, CallState::Connecting);
+    }
+
+    #[test]
+    fn connecting_holds_whatever_connected_meanwhile() {
+        let mut session = session();
+        let id = session.start_call("sable", false).0.unwrap().id;
+        ring(&mut session, "kestrel", "abc");
+        session.accept_call("abc", false).0.unwrap();
+        session.call_connected("abc");
+        // Sable picks up only now.
+        session.on_line(&from("sable", &format!("accept {id} {HANDSHAKE}")));
+        let actions = session.call_connected(&id);
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::HoldCall { id, held: true } if id == "abc"
+        )));
+        let running = |session: &SessionState| {
+            session
+                .calls()
+                .into_iter()
+                .filter(|call| call.state == CallState::Active)
+                .map(|call| call.peer)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(running(&session), ["sable"]);
+
+        // A call on another network holds this one too.
+        session.hold_calls();
+        assert!(running(&session).is_empty());
+    }
+
+    #[test]
+    fn stopping_for_good_ends_a_connected_call() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", false).0.unwrap();
+        session.call_connected("abc");
+        let actions = session.quit(None);
+        assert_eq!(signals(&actions), [Signal::Hangup { id: "abc".into() }]);
+        assert!(actions
+            .iter()
+            .any(|action| matches!(action, Action::EndCall { .. })));
+        assert_eq!(only(&session).state, CallState::Ended);
+        assert!(session.end_calls().is_empty(), "nothing left to end");
+
+        // One still ringing is not turned down on another client's behalf.
+        let mut session = self::session();
+        ring(&mut session, "sable", "abc");
+        assert!(signals(&session.end_calls()).is_empty());
+        assert_eq!(only(&session).state, CallState::Ended);
+    }
+
+    #[test]
+    fn a_call_taken_on_another_client_stops_ringing_here() {
+        let mine = |value: &str| {
+            format!(
+                "@{}={} :me!u@host TAGMSG sable",
+                call::TAG,
+                value.replace(' ', "\\s")
+            )
+        };
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        let actions = session.on_line(&mine(&format!("accept abc {HANDSHAKE}")));
+        assert!(signals(&actions).is_empty());
+        assert!(notes(&actions).is_empty());
+        assert_eq!(only(&session).ended, Some(CallEndReason::Elsewhere));
+        assert!(session.accept_call("abc", false).0.is_err());
+
+        let mut session = self::session();
+        ring(&mut session, "sable", "abc");
+        session.on_line(&mine("decline abc"));
+        assert_eq!(only(&session).ended, Some(CallEndReason::Declined));
+
+        // This client's own answer, echoed, changes nothing.
+        let mut session = self::session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", false).0.unwrap();
+        session.on_line(&mine(&format!("accept abc {HANDSHAKE}")));
+        assert_eq!(only(&session).state, CallState::Connecting);
+    }
+
+    #[test]
+    fn an_answered_call_is_never_a_missed_one() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        assert!(!only(&session).answered);
+        session.accept_call("abc", false).0.unwrap();
+        let actions = session.hang_up("abc");
+        assert_eq!(
+            notes(&actions),
+            ["Call with sable ended before it connected"]
+        );
+        assert!(only(&session).answered);
+    }
+
+    #[test]
+    fn the_other_side_closing_the_connection_ends_the_call() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", false).0.unwrap();
+        session.call_connected("abc");
+        let actions = session.call_closed("abc");
+        assert!(signals(&actions).is_empty());
+        assert_eq!(only(&session).ended, Some(CallEndReason::HungUp));
+    }
+
+    #[test]
+    fn running_out_ends_only_what_ran_out() {
+        let mut session = session();
+        for n in 0..REMEMBERED {
+            let id = format!("old{n}");
+            ring(&mut session, "sable", &id);
+            session.decline_call(&id);
+        }
+        ring(&mut session, "cinder", "first");
+        ring(&mut session, "kestrel", "running");
+        session.accept_call("running", false).0.unwrap();
+        session.call_connected("running");
+        ring(&mut session, "wren", "last");
+        session.expire_calls(Instant::now() + OFFER_FOR + Duration::from_secs(1));
+        let state = |id: &str| {
+            session
+                .calls()
+                .into_iter()
+                .find(|call| call.id == id)
+                .map(|call| call.state)
+        };
+        assert_eq!(state("running"), Some(CallState::Active));
+        assert_eq!(state("first"), Some(CallState::Ended));
+        assert_eq!(state("last"), Some(CallState::Ended));
     }
 
     #[test]

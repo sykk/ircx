@@ -19,14 +19,16 @@ export function liveCallWith(
   );
 }
 
-/** A call that rang here and was never picked up: not answered, and not
- * turned down by the reader either, which they already know about. */
+/** A call that rang here and was never picked up: not answered, here or on
+ * another client, and not turned down by the reader either, which they
+ * already know about. */
 export function isMissed(call: Call): boolean {
   return (
     call.state === "ended" &&
     call.direction === "incoming" &&
-    call.connected === null &&
-    call.ended !== "declined"
+    !call.answered &&
+    call.ended !== "declined" &&
+    call.ended !== "elsewhere"
   );
 }
 

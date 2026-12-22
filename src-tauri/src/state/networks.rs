@@ -78,6 +78,24 @@ impl App {
         Ok(())
     }
 
+    /// A call on `network` is running, so any on another goes on hold: a
+    /// session holds its own, and knows nothing of the others. Never waits,
+    /// since the caller is what empties the queue a session may be stuck on.
+    #[cfg(feature = "calls")]
+    pub fn hold_calls_elsewhere(&self, network: &NetworkId) {
+        let others: Vec<_> = self
+            .guard()
+            .iter()
+            .filter(|(id, _)| *id != network)
+            .map(|(_, handle)| handle.commands())
+            .collect();
+        for other in others {
+            tokio::spawn(async move {
+                let _ = other.send(SessionCommand::HoldCalls).await;
+            });
+        }
+    }
+
     pub async fn ask<T, F>(&self, network: &NetworkId, command: F) -> Result<T, String>
     where
         F: FnOnce(oneshot::Sender<T>) -> SessionCommand,

@@ -290,6 +290,20 @@ impl Store {
     /// the TURN server away forgets it.
     pub fn save_call_settings(&self, settings: &CallSettings) -> Result<(), StoreError> {
         let turn = settings.turn.as_ref();
+        // The keyring first, so a save that fails has changed nothing. It is
+        // left alone unless a TURN server comes or goes: a desktop without a
+        // keyring can still keep which microphone to use.
+        match turn {
+            Some(TurnServer {
+                password: Some(password),
+                ..
+            }) => self.credentials.set(credentials::TURN_PASSWORD, password)?,
+            Some(_) => {}
+            None if self.call_settings()?.turn.is_some() => {
+                self.credentials.delete(credentials::TURN_PASSWORD)?;
+            }
+            None => {}
+        }
         self.writing().execute(
             "INSERT INTO call_settings
                  (only, stun, turn_url, turn_username, relay_only, input, output, camera)
@@ -312,14 +326,7 @@ impl Store {
                 settings.camera
             ],
         )?;
-        match turn {
-            None => self.credentials.delete(credentials::TURN_PASSWORD),
-            Some(TurnServer {
-                password: Some(password),
-                ..
-            }) => self.credentials.set(credentials::TURN_PASSWORD, password),
-            Some(_) => Ok(()),
-        }
+        Ok(())
     }
 
     /// Whether closing the window hides it rather than ending the session.

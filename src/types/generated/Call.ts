@@ -25,6 +25,11 @@ ended: CallEndReason | null,
  */
 started: string, 
 /**
+ * Somebody picked up, whether or not the call then connected. An
+ * incoming call without it was missed.
+ */
+answered: boolean, 
+/**
  * RFC 3339 UTC, when media first flowed, for the call's length.
  */
 connected: string | null, 

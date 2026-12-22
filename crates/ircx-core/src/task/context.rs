@@ -57,6 +57,7 @@ impl Context {
             });
         }
         tokio::spawn(call::run_call(
+            self.network.clone(),
             id.clone(),
             call::Media { video, camera },
             remote,

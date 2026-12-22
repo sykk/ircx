@@ -12,6 +12,8 @@ const NOBODY: string[] = [];
 interface UserInspectorProps {
   network: string;
   member: Member;
+  /** Said in place of here or away, where no channel tells which. */
+  status?: string | undefined;
   /** Back to the list; left out where there is no list to go back to, as in
    * a call's Members tab. */
   onBack?: () => void;
@@ -20,6 +22,7 @@ interface UserInspectorProps {
 export function UserInspector({
   network,
   member,
+  status,
   onBack,
 }: UserInspectorProps) {
   const membersByTarget = useAppStore((s) => s.members);
@@ -95,7 +98,7 @@ export function UserInspector({
         </dd>
         <dt className="text-[var(--text-muted)]">Status</dt>
         <dd className="truncate text-[var(--text-primary)]">
-          {member.away === null ? "here" : `away — ${member.away || "no reason given"}`}
+          {status ?? (member.away === null ? "here" : `away — ${member.away || "no reason given"}`)}
         </dd>
       </dl>
 

@@ -17,6 +17,8 @@ mod voice;
 #[cfg(feature = "video")]
 mod vpx;
 
+pub use handshake::offers_video;
+
 pub use engine::{
     start, Addresses, AudioEnds, AudioPorts, CallMedia, CallSetup, MediaEvent, TurnSetup, VideoLink,
 };

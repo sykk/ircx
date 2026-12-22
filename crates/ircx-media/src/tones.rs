@@ -22,6 +22,10 @@ pub enum Tone {
     Resumed,
     Muted,
     Unmuted,
+    /// Somebody else came into the voice room this end is in.
+    Arrived,
+    /// Somebody else left it.
+    Departed,
 }
 
 struct Note {
@@ -93,6 +97,8 @@ const ENDED: &[Note] = &[
 ];
 const MUTED: &[Note] = &[struck(0.0, 0.18, E5, 0.1), struck(0.1, 0.25, A4, 0.1)];
 const UNMUTED: &[Note] = &[struck(0.0, 0.18, A4, 0.1), struck(0.1, 0.25, E5, 0.1)];
+const ARRIVED: &[Note] = &[struck(0.0, 0.3, G5, 0.08), struck(0.09, 0.4, D6, 0.07)];
+const DEPARTED: &[Note] = &[struck(0.0, 0.3, D6, 0.07), struck(0.09, 0.4, G5, 0.08)];
 const HELD: &[Note] = &[struck(0.0, 0.2, G5, 0.12), struck(0.12, 0.35, D5, 0.12)];
 const RESUMED: &[Note] = &[struck(0.0, 0.2, D5, 0.12), struck(0.12, 0.35, G5, 0.12)];
 
@@ -109,6 +115,8 @@ impl Tone {
             Tone::Resumed => RESUMED,
             Tone::Muted => MUTED,
             Tone::Unmuted => UNMUTED,
+            Tone::Arrived => ARRIVED,
+            Tone::Departed => DEPARTED,
         }
     }
 
@@ -125,7 +133,9 @@ impl Tone {
             | Tone::Held
             | Tone::Resumed
             | Tone::Muted
-            | Tone::Unmuted => return None,
+            | Tone::Unmuted
+            | Tone::Arrived
+            | Tone::Departed => return None,
         };
         Some((seconds * f64::from(RATE)) as usize)
     }
@@ -170,7 +180,7 @@ impl Note {
 mod tests {
     use super::*;
 
-    const ALL: [Tone; 10] = [
+    const ALL: [Tone; 12] = [
         Tone::Ringback,
         Tone::Ringtone,
         Tone::CallWaiting,
@@ -181,6 +191,8 @@ mod tests {
         Tone::Resumed,
         Tone::Muted,
         Tone::Unmuted,
+        Tone::Arrived,
+        Tone::Departed,
     ];
 
     /// Never clipped, never silence, and never a jump a speaker would click
@@ -209,6 +221,8 @@ mod tests {
             Tone::Resumed,
             Tone::Muted,
             Tone::Unmuted,
+            Tone::Arrived,
+            Tone::Departed,
         ] {
             let length = (0..).take_while(|at| tone.sample(*at).is_some()).count();
             assert!(length < RATE as usize, "{tone:?} lasts {length} samples");

@@ -11,7 +11,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use chrono::Timelike;
-use ircx_ipc::{Call, CallDirection, CallEndReason, CallState, RingRules};
+use std::collections::HashMap;
+
+use ircx_ipc::{Call, CallDirection, CallEndReason, CallState, RingRules, VoiceRoom};
 use ircx_media::player::{Order, Player};
 use ircx_media::Tone;
 use ircx_store::Store;
@@ -28,6 +30,7 @@ const WAITS_FOR: Duration = Duration::from_secs(15 * 60);
 
 enum Told {
     Call(Box<Call>),
+    Room(String, Option<Box<VoiceRoom>>),
     Rules(RingRules),
     /// Something in the store that a sound goes by was changed.
     Settings,
@@ -53,6 +56,11 @@ impl CallSounds {
 
     pub fn call_changed(&self, call: &Call) {
         self.say(Told::Call(Box::new(call.clone())));
+    }
+
+    pub fn room_changed(&self, network: &str, channel: &str, room: Option<&VoiceRoom>) {
+        let key = format!("{network} {}", channel.to_lowercase());
+        self.say(Told::Room(key, room.cloned().map(Box::new)));
     }
 
     /// The window's own rules about when to be quiet.
@@ -90,6 +98,10 @@ fn listen(told: &mpsc::Receiver<Told>, store: &Store) {
             // Talking, several times a minute, sounds like nothing.
             Ok(Told::Call(call)) if sounds.knows(&call) => continue,
             Ok(Told::Call(call)) => sounds.changed(&call, now),
+            Ok(Told::Room(key, room)) => match sounds.room_changed(key, room.map(|room| *room)) {
+                Some(tone) => Some(tone),
+                None => continue,
+            },
             Ok(Told::Rules(rules)) => {
                 sounds.rules = rules;
                 None
@@ -120,6 +132,8 @@ fn minute_of_day() -> u32 {
 struct Sounds {
     calls: Vec<Heard>,
     rules: RingRules,
+    /// The voice rooms this end is in, as last heard.
+    rooms: HashMap<String, VoiceRoom>,
 }
 
 struct Heard {
@@ -214,6 +228,40 @@ impl Sounds {
                 (true, false) => Some(Tone::Resumed),
                 _ => None,
             },
+        }
+    }
+
+    /// Takes in what a voice room is now, and says what that sounds like.
+    fn room_changed(&mut self, key: String, room: Option<VoiceRoom>) -> Option<Tone> {
+        let room = room.filter(|room| room.joined);
+        let before = match &room {
+            Some(room) => self.rooms.insert(key, room.clone()),
+            None => self.rooms.remove(&key),
+        };
+        let (before, after) = match (before, room) {
+            (None, None) => return None,
+            (None, Some(_)) => return Some(Tone::Joined),
+            (Some(_), None) => return Some(Tone::Ended),
+            (Some(before), Some(after)) => (before, after),
+        };
+        let went_quiet = match () {
+            () if before.deafened != after.deafened => Some(after.deafened),
+            () if before.muted != after.muted => Some(after.muted),
+            () => None,
+        };
+        if let Some(quiet) = went_quiet {
+            return Some(if quiet { Tone::Muted } else { Tone::Unmuted });
+        }
+        let nicks = |room: &VoiceRoom| -> Vec<String> {
+            let mut nicks: Vec<_> = room.people.iter().map(|p| p.nick.to_lowercase()).collect();
+            nicks.sort();
+            nicks
+        };
+        let (was, is) = (nicks(&before), nicks(&after));
+        match () {
+            () if is.iter().any(|nick| !was.contains(nick)) => Some(Tone::Arrived),
+            () if was.iter().any(|nick| !is.contains(nick)) => Some(Tone::Departed),
+            () => None,
         }
     }
 
@@ -492,6 +540,75 @@ mod tests {
         room.cues();
         room.hear(me.set_call_muted("abc", true));
         assert_eq!(room.cues(), []);
+    }
+
+    fn voice_room(joined: bool, people: &[&str]) -> VoiceRoom {
+        VoiceRoom {
+            network: "ergo".into(),
+            channel: "#dev".into(),
+            people: people
+                .iter()
+                .map(|nick| ircx_ipc::RoomPerson {
+                    nick: (*nick).into(),
+                    link: ircx_ipc::RoomLink::Connected,
+                    speaking: false,
+                    video: None,
+                })
+                .collect(),
+            joined,
+            muted: false,
+            deafened: false,
+            camera: false,
+        }
+    }
+
+    #[test]
+    fn a_voice_room_is_heard_coming_and_going() {
+        let mut sounds = Sounds::default();
+        let key = || "ergo #dev".to_string();
+        assert_eq!(
+            sounds.room_changed(key(), Some(voice_room(false, &["ann"]))),
+            None
+        );
+        assert_eq!(
+            sounds.room_changed(key(), Some(voice_room(true, &["ann"]))),
+            Some(Tone::Joined)
+        );
+        let mut talking = voice_room(true, &["ann"]);
+        talking.people[0].speaking = true;
+        assert_eq!(sounds.room_changed(key(), Some(talking)), None);
+        assert_eq!(
+            sounds.room_changed(key(), Some(voice_room(true, &["ann", "bob"]))),
+            Some(Tone::Arrived)
+        );
+        assert_eq!(
+            sounds.room_changed(key(), Some(voice_room(true, &["bob"]))),
+            Some(Tone::Departed)
+        );
+
+        let muted = VoiceRoom {
+            muted: true,
+            ..voice_room(true, &["bob"])
+        };
+        assert_eq!(
+            sounds.room_changed(key(), Some(muted.clone())),
+            Some(Tone::Muted)
+        );
+        let deafened = VoiceRoom {
+            deafened: true,
+            ..muted.clone()
+        };
+        assert_eq!(
+            sounds.room_changed(key(), Some(deafened)),
+            Some(Tone::Muted)
+        );
+        assert_eq!(sounds.room_changed(key(), Some(muted)), Some(Tone::Unmuted));
+
+        assert_eq!(
+            sounds.room_changed(key(), Some(voice_room(false, &["bob"]))),
+            Some(Tone::Ended)
+        );
+        assert_eq!(sounds.room_changed(key(), None), None);
     }
 
     #[test]

@@ -72,8 +72,17 @@ pub fn pump(app: AppHandle, mut inbox: mpsc::Receiver<IrcxEvent>) {
 /// hold between two others is still a hold.
 #[cfg(feature = "calls")]
 fn sound(app: &AppHandle, event: &IrcxEvent) {
-    if let IrcxEvent::CallUpdated { call } = event {
-        app.state::<App>().sounds().call_changed(call);
+    match event {
+        IrcxEvent::CallUpdated { call } => app.state::<App>().sounds().call_changed(call),
+        IrcxEvent::VoiceRoomUpdated {
+            network,
+            channel,
+            room,
+        } => app
+            .state::<App>()
+            .sounds()
+            .room_changed(network, channel, room.as_deref()),
+        _ => {}
     }
 }
 

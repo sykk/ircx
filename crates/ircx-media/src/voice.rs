@@ -76,7 +76,17 @@ impl Voice {
             clean.fill(0.0);
         }
         self.own_speech.hear(Instant::now(), &clean);
-        self.captured.extend_from_slice(&clean);
+        self.pack(&clean)
+    }
+
+    /// Ten milliseconds for a microphone that gives nothing. There is no sound
+    /// in it to clean, which is most of what a frame costs.
+    pub(crate) fn silence(&mut self) -> Option<Vec<u8>> {
+        self.pack(&[0.0; FRAME])
+    }
+
+    fn pack(&mut self, frame: &[f32]) -> Option<Vec<u8>> {
+        self.captured.extend_from_slice(frame);
         if self.captured.len() < PACKET {
             return None;
         }

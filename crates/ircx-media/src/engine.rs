@@ -445,22 +445,26 @@ async fn run(
                     peer.request_keyframe();
                 }
                 loop {
-                    if audio.microphone.occupied_len() >= FRAME {
+                    let gave = audio.microphone.occupied_len() >= FRAME;
+                    if gave {
                         audio.microphone.pop_slice(&mut frame);
                         microphone_gave = now;
                     } else if now.duration_since(microphone_gave) > MICROPHONE_DRY_AFTER {
                         // One frame a tick, which is how fast they are due,
                         // and no making up for a computer that was asleep.
-                        frame.fill(0.0);
                         microphone_gave = (microphone_gave + Duration::from_millis(10))
                             .max(now - MICROPHONE_DRY_AFTER - Duration::from_millis(50));
                     } else {
                         break;
                     }
-                    if held {
+                    if held || !(gave || connected) {
                         continue;
                     }
-                    if let Some(packet) = voice.capture(&frame) {
+                    let packet = match gave {
+                        true => voice.capture(&frame),
+                        false => voice.silence(),
+                    };
+                    if let Some(packet) = packet {
                         if connected {
                             peer.send_audio(now, &packet, PACKET);
                         }
@@ -791,6 +795,11 @@ mod tests {
     use super::*;
     use crate::handshake;
 
+    /// Held by each test that runs a whole call against the clock. A debug
+    /// build's sound processing is slow enough that two at once, on a machine
+    /// with few cores, make each other late.
+    static ONE_CALL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     /// A STUN server on this machine that says every socket is at
     /// 198.51.100.7, and the offer that comes of asking it.
     #[tokio::test]
@@ -986,6 +995,7 @@ mod tests {
     /// call connects and carries sound through the relay.
     #[tokio::test]
     async fn a_relay_only_call_connects_through_turn() {
+        let _alone = ONE_CALL.lock().await;
         let server = relaying_server().await;
         let (ports_a, mut ends_a) = AudioPorts::pair();
         let (ports_b, mut ends_b) = AudioPorts::pair();
@@ -1052,6 +1062,7 @@ mod tests {
     /// A talks, and both sides know it is A; then nobody does.
     #[tokio::test]
     async fn both_sides_see_who_is_talking() {
+        let _alone = ONE_CALL.lock().await;
         let setup = |id: &str, offer| CallSetup {
             id: id.into(),
             offer,
@@ -1083,7 +1094,11 @@ mod tests {
 
         // Swelling and fading at a syllable's pace, as noise suppression
         // takes a steady tone away.
+        // Paced by the clock, as a microphone is, however slow the machine.
+        let started = Instant::now();
         for step in 0..120 {
+            let due = started + Duration::from_millis(10) * step as u32;
+            sleep_until(due.into()).await;
             let voice: Vec<f32> = (0..FRAME)
                 .map(|n| {
                     let time = (step * FRAME + n) as f32 / RATE as f32;
@@ -1097,28 +1112,34 @@ mod tests {
                 })
                 .collect();
             ends_a.microphone.push_slice(&voice);
-            tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        tokio::time::sleep(Duration::from_secs(1)).await;
 
-        let said = |heard: &mut mpsc::UnboundedReceiver<MediaEvent>| {
-            let mut all = Vec::new();
-            while let Ok(event) = heard.try_recv() {
+        // Who, and that it ends. A slow machine may hear pauses in between;
+        // how long one may be is the detector's own test.
+        for (heard, talker) in [(&mut heard_a, (true, false)), (&mut heard_b, (false, true))] {
+            let mut said = Vec::new();
+            while let Ok(Some(event)) =
+                tokio::time::timeout(Duration::from_secs(2), heard.recv()).await
+            {
                 match event {
-                    MediaEvent::Speaking { own, peer, .. } => all.push((own, peer)),
+                    MediaEvent::Speaking { own, peer, .. } => said.push((own, peer)),
+                    // A machine that stalls for a second looks like a hold.
+                    MediaEvent::PeerHeld { .. } => {}
                     other => panic!("{other:?}"),
                 }
             }
-            all
-        };
-        assert_eq!(said(&mut heard_a), [(true, false), (false, false)]);
-        assert_eq!(said(&mut heard_b), [(false, true), (false, false)]);
+            assert_eq!(said.first(), Some(&talker), "{said:?}");
+            assert_eq!(said.last(), Some(&(false, false)), "{said:?}");
+            let quiet_or_them = |now: &(bool, bool)| *now == talker || *now == (false, false);
+            assert!(said.iter().all(quiet_or_them), "{said:?}");
+        }
     }
 
     /// Neither side has a microphone that gives anything, which is not a hold.
     /// A real one is noticed by the other side, and so is its end.
     #[tokio::test]
     async fn the_other_side_notices_a_hold() {
+        let _alone = ONE_CALL.lock().await;
         let setup = |id: &str, offer| CallSetup {
             id: id.into(),
             offer,
@@ -1189,6 +1210,7 @@ mod tests {
     #[cfg(feature = "video")]
     #[tokio::test(flavor = "multi_thread")]
     async fn a_video_call_carries_pictures() {
+        let _alone = ONE_CALL.lock().await;
         use crate::video::{test_pattern, FPS, HEIGHT, WIDTH};
 
         let link = |camera| {

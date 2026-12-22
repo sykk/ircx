@@ -13,37 +13,6 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v7
-      # libvpx for video calls, built by vcpkg for the very target being built
-      # (the x86_64 Mac one included) and linked statically, so the app
-      # carries it: the deb and rpm name no libvpx, and its soname differs
-      # from one distribution to the next. ircx-media's build.rs finds it
-      # through pkg-config; VPX_STATIC and PKG_CONFIG_ALLOW_CROSS are that
-      # crate's own switches. bindgen needs libclang: apt's on Linux, Xcode's
-      # on macOS, the runner's LLVM on Windows.
-      - name: Build libvpx
-        shell: bash
-        run: |
-          case "${{ matrix.platform }} ${{ matrix.args }}" in
-            ubuntu*) triplet=x64-linux ;;
-            windows*) triplet=x64-windows-static-md ;;
-            *aarch64-apple-darwin*) triplet=arm64-osx ;;
-            *x86_64-apple-darwin*) triplet=x64-osx ;;
-          esac
-          case "${{ matrix.platform }}" in
-            windows*) choco install pkgconfiglite --no-progress -y ;;
-            macos*) brew install pkgconf nasm ;;
-          esac
-          root="${VCPKG_INSTALLATION_ROOT:-$RUNNER_TEMP/vcpkg}"
-          if [ ! -e "$root/.vcpkg-root" ]; then
-            git clone --depth 1 https://github.com/microsoft/vcpkg "$root"
-            "$root/bootstrap-vcpkg.sh" -disableMetrics
-          fi
-          "$root/vcpkg" install "libvpx:$triplet"
-          pc="$root/installed/$triplet/lib/pkgconfig"
-          if command -v cygpath > /dev/null; then pc="$(cygpath -m "$pc")"; fi
-          echo "PKG_CONFIG_PATH=$pc" >> "$GITHUB_ENV"
-          echo "VPX_STATIC=1" >> "$GITHUB_ENV"
-          echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -82,7 +51,40 @@ jobs:
         if: matrix.platform == 'ubuntu-22.04'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils libasound2-dev libclang-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils libasound2-dev libclang-dev nasm
+      # libvpx for video calls, built by vcpkg for the very target being built
+      # (the x86_64 Mac one included) and linked statically, so the app
+      # carries it: the deb and rpm name no libvpx, and its soname differs
+      # from one distribution to the next. ircx-media's build.rs finds it
+      # through pkg-config; VPX_STATIC and PKG_CONFIG_ALLOW_CROSS are that
+      # crate's own switches. bindgen needs libclang: apt's on Linux, Xcode's
+      # on macOS, the runner's LLVM on Windows. On x64 libvpx also needs nasm,
+      # which vcpkg fetches for itself only on Windows.
+      - name: Build libvpx
+        shell: bash
+        run: |
+          case "${{ matrix.platform }} ${{ matrix.args }}" in
+            ubuntu*) triplet=x64-linux ;;
+            windows*) triplet=x64-windows-static-md ;;
+            *aarch64-apple-darwin*) triplet=arm64-osx ;;
+            *x86_64-apple-darwin*) triplet=x64-osx ;;
+            *) echo "::error::No libvpx triplet for this build."; exit 1 ;;
+          esac
+          case "${{ matrix.platform }}" in
+            windows*) choco install pkgconfiglite --no-progress -y ;;
+            macos*) brew install pkgconf nasm ;;
+          esac
+          root="${VCPKG_INSTALLATION_ROOT:-$RUNNER_TEMP/vcpkg}"
+          if [ ! -e "$root/.vcpkg-root" ]; then
+            git clone --depth 1 https://github.com/microsoft/vcpkg "$root"
+            "$root/bootstrap-vcpkg.sh" -disableMetrics
+          fi
+          "$root/vcpkg" install "libvpx:$triplet"
+          pc="$root/installed/$triplet/lib/pkgconfig"
+          if command -v cygpath > /dev/null; then pc="$(cygpath -m "$pc")"; fi
+          echo "PKG_CONFIG_PATH=$pc" >> "$GITHUB_ENV"
+          echo "VPX_STATIC=1" >> "$GITHUB_ENV"
+          echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v6
         with:
           node-version: 24

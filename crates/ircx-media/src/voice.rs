@@ -1,5 +1,5 @@
-//! A call's voice: the microphone through echo cancellation into Opus, and
-//! Opus back out to the speaker.
+//! A call's voice: the microphone through echo cancellation into one Opus
+//! stream for every peer, and each peer's Opus back out to the speaker.
 
 use std::time::Instant;
 
@@ -19,13 +19,11 @@ const LONGEST: usize = FRAME * 12;
 pub(crate) struct Voice {
     processing: AudioProcessing,
     encoder: OpusEncoder,
-    decoder: OpusDecoder,
     /// Cleaned microphone audio waiting for a whole packet.
     captured: Vec<f32>,
     pub(crate) muted: bool,
     /// Whether this side is talking; never, while muted.
     pub(crate) own_speech: Speech,
-    pub(crate) peer_speech: Speech,
 }
 
 impl Voice {
@@ -47,15 +45,12 @@ impl Voice {
         encoder.bitrate_bps = 32_000;
         encoder.use_inband_fec = true;
         encoder.packet_loss_perc = 5;
-        let decoder = OpusDecoder::new(rate, 1).map_err(setup)?;
         Ok(Self {
             processing,
             encoder,
-            decoder,
             captured: Vec::with_capacity(PACKET),
             muted: false,
             own_speech: Speech::default(),
-            peer_speech: Speech::default(),
         })
     }
 
@@ -100,21 +95,37 @@ impl Voice {
         Some(packet)
     }
 
-    /// A packet from the other side, decoded for the speaker. The echo
-    /// canceller hears it too, so it can take it back out of the microphone.
-    pub(crate) fn play(&mut self, packet: &[u8]) -> Vec<f32> {
+    /// Ten milliseconds of what the speaker plays, so the echo canceller can
+    /// take it back out of the microphone.
+    pub(crate) fn render(&mut self, frame: &[f32; FRAME]) {
+        let mut heard = [0.0; FRAME];
+        let _ = self
+            .processing
+            .process_render_f32(&[&frame[..]], &mut [&mut heard[..]]);
+    }
+}
+
+/// One peer's sound: its Opus stream, and whether it is talking.
+pub(crate) struct Decoder {
+    decoder: OpusDecoder,
+    pub(crate) speech: Speech,
+}
+
+impl Decoder {
+    pub(crate) fn new() -> Result<Self, MediaError> {
+        Ok(Self {
+            decoder: OpusDecoder::new(RATE as i32, 1).map_err(setup)?,
+            speech: Speech::default(),
+        })
+    }
+
+    pub(crate) fn decode(&mut self, packet: &[u8]) -> Vec<f32> {
         let mut decoded = vec![0.0; LONGEST];
         let Ok(samples) = self.decoder.decode(packet, LONGEST, &mut decoded) else {
             return Vec::new();
         };
         decoded.truncate(samples);
-        self.peer_speech.hear(Instant::now(), &decoded);
-        for frame in decoded.as_chunks::<FRAME>().0 {
-            let mut heard = [0.0; FRAME];
-            let _ = self
-                .processing
-                .process_render_f32(&[&frame[..]], &mut [&mut heard[..]]);
-        }
+        self.speech.hear(Instant::now(), &decoded);
         decoded
     }
 }
@@ -138,8 +149,8 @@ mod tests {
             packets.extend(voice.capture(&frame));
         }
         assert_eq!(packets.len(), 25);
-        let mut other = Voice::new().unwrap();
-        let played: usize = packets.iter().map(|p| other.play(p).len()).sum();
+        let mut other = Decoder::new().unwrap();
+        let played: usize = packets.iter().map(|p| other.decode(p).len()).sum();
         assert_eq!(played, 25 * PACKET);
     }
 
@@ -149,10 +160,10 @@ mod tests {
         voice.muted = true;
         let loud = vec![0.5; FRAME];
         let packets: Vec<Vec<u8>> = (0..20).filter_map(|_| voice.capture(&loud)).collect();
-        let mut other = Voice::new().unwrap();
+        let mut other = Decoder::new().unwrap();
         let peak = packets
             .iter()
-            .flat_map(|p| other.play(p))
+            .flat_map(|p| other.decode(p))
             .fold(0.0f32, |peak, s| peak.max(s.abs()));
         assert!(peak < 0.01, "{peak}");
     }

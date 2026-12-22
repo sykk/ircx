@@ -34,7 +34,6 @@ async fn a_tone_said_on_one_side_is_heard_on_the_other() {
     let answered = start(
         CallSetup {
             id: "call".into(),
-            offer: None,
             addresses: loopback(),
             stun: None,
             turn: None,
@@ -44,6 +43,7 @@ async fn a_tone_said_on_one_side_is_heard_on_the_other() {
         ports_a,
         events_a,
     );
+    answered.add_peer("caller".into(), None);
     let MediaEvent::Handshake {
         handshake: offer, ..
     } = next(&mut heard_a).await
@@ -52,10 +52,9 @@ async fn a_tone_said_on_one_side_is_heard_on_the_other() {
     };
     assert!(offer.len() < 3000, "{} characters", offer.len());
 
-    let _caller = start(
+    let caller = start(
         CallSetup {
             id: "call".into(),
-            offer: Some(offer),
             addresses: loopback(),
             stun: None,
             turn: None,
@@ -65,21 +64,28 @@ async fn a_tone_said_on_one_side_is_heard_on_the_other() {
         ports_b,
         events_b,
     );
+    caller.add_peer("answered".into(), Some(offer));
     let MediaEvent::Handshake {
         handshake: answer, ..
     } = next(&mut heard_b).await
     else {
         panic!("the answer first");
     };
-    answered.complete(answer);
+    answered.complete("caller".into(), answer);
 
     assert_eq!(
         next(&mut heard_a).await,
-        MediaEvent::Connected { id: "call".into() }
+        MediaEvent::Connected {
+            id: "call".into(),
+            peer: "caller".into()
+        }
     );
     assert_eq!(
         next(&mut heard_b).await,
-        MediaEvent::Connected { id: "call".into() }
+        MediaEvent::Connected {
+            id: "call".into(),
+            peer: "answered".into()
+        }
     );
 
     // Two seconds of a tone, in real time, into the answering side.
@@ -128,10 +134,9 @@ async fn a_tone_said_on_one_side_is_heard_on_the_other() {
 async fn a_handshake_that_is_not_one_fails_the_call() {
     let (events, mut heard) = mpsc::unbounded_channel();
     let (ports, _ends) = AudioPorts::pair();
-    let _media = start(
+    let media = start(
         CallSetup {
             id: "call".into(),
-            offer: Some("bm90IGFuIG9mZmVy".into()),
             addresses: loopback(),
             stun: None,
             turn: None,
@@ -141,7 +146,11 @@ async fn a_handshake_that_is_not_one_fails_the_call() {
         ports,
         events,
     );
-    assert!(matches!(next(&mut heard).await, MediaEvent::Failed { .. }));
+    media.add_peer("caller".into(), Some("bm90IGFuIG9mZmVy".into()));
+    assert!(matches!(
+        next(&mut heard).await,
+        MediaEvent::Failed { peer: Some(_), .. }
+    ));
 }
 
 /// Opens this machine's own microphone and speaker for a moment. Ignored,

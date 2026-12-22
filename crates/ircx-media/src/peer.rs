@@ -121,9 +121,9 @@ impl Peer {
         source: SocketAddr,
         destination: SocketAddr,
         data: &[u8],
-    ) {
+    ) -> bool {
         let Ok(contents) = data.try_into() else {
-            return;
+            return false;
         };
         let receive = Receive {
             proto: Protocol::Udp,
@@ -132,9 +132,11 @@ impl Peer {
             contents,
         };
         let input = Input::Receive(now, receive);
-        if self.rtc.accepts(&input) {
+        let accepted = self.rtc.accepts(&input);
+        if accepted {
             let _ = self.rtc.handle_input(input);
         }
+        accepted
     }
 
     pub(crate) fn tick(&mut self, now: Instant) {

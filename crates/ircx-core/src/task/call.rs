@@ -4,7 +4,7 @@
 use std::sync::mpsc as sync;
 use std::thread;
 
-use ircx_media::video::Frame;
+use ircx_media::video::{Frame, Shown};
 use ircx_media::{camera, devices};
 use ircx_media::{Addresses, CallSetup, MediaEvent, TurnSetup, VideoLink};
 
@@ -68,10 +68,10 @@ pub(super) async fn run_call(
         if wanted.camera {
             camera = open_camera(&shown_as, chosen_camera.clone(), &inbox, &camera_gone).await;
         }
-        let (screen, mut shown) = mpsc::channel::<Frame>(2);
+        let (screen, mut shown) = mpsc::channel::<Shown>(2);
         let picture_of = shown_as.clone();
         tokio::spawn(async move {
-            while let Some(frame) = shown.recv().await {
+            while let Some(Shown { frame, .. }) = shown.recv().await {
                 call_video::show(&picture_of, false, frame);
             }
         });

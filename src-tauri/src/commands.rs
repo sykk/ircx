@@ -5,9 +5,9 @@ use std::path::PathBuf;
 
 use ircx_core::SessionCommand;
 use ircx_ipc::{
-    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, ChatMessage,
-    CommandOutcome, ComposerAction, HistoryRequest, IgnoredPerson, InstalledPlugin, Member,
-    MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
+    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, CallSettings,
+    ChatMessage, CommandOutcome, ComposerAction, HistoryRequest, IgnoredPerson, InstalledPlugin,
+    Member, MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
     PluginPermissionInfo, Query, SaslConfig, SaslMechanism, SearchHit, SearchRequest, TargetName,
     ThemeSource, Transfer, TransferSettings, TraySettings, WatchedPerson,
 };
@@ -16,6 +16,11 @@ use tauri::State;
 
 use crate::state::{describe, App};
 
+#[cfg(feature = "calls")]
+mod calls;
+#[cfg(not(feature = "calls"))]
+#[path = "commands/without_calls.rs"]
+mod calls;
 mod export;
 mod history;
 mod messages;
@@ -28,6 +33,7 @@ mod transfers;
 #[path = "commands/without_dcc.rs"]
 mod transfers;
 
+pub use self::calls::*;
 pub use self::export::*;
 pub use self::history::*;
 pub use self::messages::*;
@@ -47,6 +53,7 @@ pub async fn get_snapshot(app: State<'_, App>) -> Result<AppSnapshot, String> {
 pub async fn build_features() -> Result<BuildFeatures, String> {
     Ok(BuildFeatures {
         dcc: cfg!(feature = "dcc"),
+        calls: cfg!(feature = "calls"),
     })
 }
 

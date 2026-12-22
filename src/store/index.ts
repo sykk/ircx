@@ -230,7 +230,7 @@ const initialState: AppState = {
   searchOpen: false,
   searchMode: "search",
   setup: null,
-  features: { dcc: true },
+  features: { dcc: true, calls: true },
   channelsOpen: null,
   highlightWords: [],
   awayAfter: null,

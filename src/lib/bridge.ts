@@ -118,7 +118,7 @@ async function readFeatures(): Promise<BuildFeatures> {
     return await ipc.buildFeatures();
   } catch (reason) {
     console.warn("ircx could not ask which features this build has", reason);
-    return { dcc: true };
+    return { dcc: true, calls: true };
   }
 }
 

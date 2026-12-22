@@ -9,6 +9,7 @@ import type {
   AppSnapshot,
   BuildFeatures,
   Attachment,
+  CallSettings,
   ChatMessage,
   CommandOutcome,
   ComposerAction,
@@ -171,6 +172,10 @@ export const ipc = {
   setDraft: (network: string, target: string, text: string) =>
     invoke<void>("set_draft", { network, target, text }),
 
+  /** How calls reach the other side. The TURN password is never read back:
+   * leave it `null` to keep the one already kept. */
+  callSettings: () => invoke<CallSettings>("call_settings"),
+  setCallSettings: (settings: CallSettings) => invoke<void>("set_call_settings", { settings }),
   /** Where received files land and what this client can say about reaching it. */
   transferSettings: () => invoke<TransferSettings>("transfer_settings"),
   setTransferSettings: (settings: TransferSettings) =>

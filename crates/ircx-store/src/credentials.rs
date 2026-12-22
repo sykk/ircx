@@ -8,6 +8,9 @@ const SERVICE: &str = "ircx";
 /// Where the upload provider's token is kept.
 pub(crate) const UPLOAD_PROVIDER: &str = "upload-provider";
 
+/// Where the TURN server's password is kept.
+pub(crate) const TURN_PASSWORD: &str = "turn-password";
+
 /// Where a channel's key is kept, under a name no network can take for the
 /// reason `UPLOAD_PROVIDER` cannot be taken.
 pub(crate) fn channel_key(network: &str, channel: &str) -> String {

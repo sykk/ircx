@@ -236,6 +236,53 @@ mod tests {
         assert_eq!(saved[0].autojoin, vec!["#ircx".to_string()]);
     }
 
+    /// A desktop with no secret service.
+    struct NoKeyring;
+
+    impl NoKeyring {
+        fn missing<T>() -> Result<T, StoreError> {
+            Err(StoreError::Keyring(keyring::Error::NoStorageAccess(
+                "no secret service".into(),
+            )))
+        }
+    }
+
+    impl CredentialStore for NoKeyring {
+        fn get(&self, _: &str) -> Result<Option<String>, StoreError> {
+            Self::missing()
+        }
+        fn set(&self, _: &str, _: &str) -> Result<(), StoreError> {
+            Self::missing()
+        }
+        fn delete(&self, _: &str) -> Result<(), StoreError> {
+            Self::missing()
+        }
+    }
+
+    #[test]
+    fn choosing_a_microphone_needs_no_keyring() {
+        let conn = Connection::open_in_memory().unwrap();
+        let store = Store::init(conn, Box::new(NoKeyring)).unwrap();
+        let settings = CallSettings {
+            input: Some("alsa:pipewire".into()),
+            ..CallSettings::default()
+        };
+        store.save_call_settings(&settings).unwrap();
+        assert_eq!(store.call_settings().unwrap(), settings);
+
+        // A password that cannot be kept leaves the settings as they were.
+        let relayed = CallSettings {
+            turn: Some(ircx_ipc::TurnServer {
+                url: "turn:turn.example.org".into(),
+                username: "sykk".into(),
+                password: Some("hunter2".into()),
+            }),
+            ..CallSettings::default()
+        };
+        assert!(store.save_call_settings(&relayed).is_err());
+        assert_eq!(store.call_settings().unwrap(), settings);
+    }
+
     #[test]
     fn call_settings_keep_the_turn_password_in_the_keyring() {
         let store = Store::open_in_memory().unwrap();

@@ -1,6 +1,7 @@
+import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { Channel, ChatMessage, Member, Network, Query, Transfer } from "@/types";
-import { targetKey, type TargetKey } from "./keys";
+import { sameTarget, splitTargetKey, targetKey, type TargetKey } from "./keys";
 import { EMPTY_TIMELINE, serverMsgid, useAppStore } from "./index";
 import type { ActiveTarget, AppState, ChatView, TimelineState, ViewId } from "./types";
 
@@ -150,6 +151,40 @@ export function selectFirstConversation(s: AppState): ActiveTarget | null {
 
 /** A character no nick can contain. */
 const BOUNDARY = "[^\\w\\[\\]\\\\^{}|-]";
+
+/** What is known of one person on a network: their record in a channel shared
+ * with them, less their rank there, or what their query knows without one.
+ * `status` stands in for whether they are away, which only a channel tells. */
+export function usePerson(network: string, nick: string): { member: Member; status?: string } {
+  const shared = useAppStore((s) => {
+    let found: Member | undefined;
+    for (const [key, members] of Object.entries(s.members)) {
+      if (splitTargetKey(key as TargetKey).network !== network) continue;
+      const member = members.find((m) => sameTarget(m.nick, nick));
+      // The channels learn the same things at different times.
+      if (member && (!found || known(member) > known(found))) found = member;
+    }
+    return found;
+  });
+  const query = useAppStore((s) => s.queries[targetKey(network, nick)]);
+  const account = shared?.account ?? query?.account ?? null;
+  const member = useMemo(
+    () => ({
+      nick,
+      account,
+      prefixes: [],
+      away: shared?.away ?? null,
+      realname: shared?.realname ?? null,
+    }),
+    [nick, shared, account],
+  );
+  if (shared !== undefined) return { member };
+  return { member, status: query?.online === false ? "not on the network" : "online" };
+}
+
+function known(member: Member): number {
+  return Number(member.account !== null) + Number(member.realname !== null);
+}
 
 /** What makes a line loud: the reader's nickname, and the words they added
  * beside it on the settings window's Notifications page. */

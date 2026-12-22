@@ -2,11 +2,15 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use ircx_ipc::{IrcxEvent, NetworkId, TargetName, EVENT_CHANNEL};
+#[cfg(feature = "calls")]
+use tauri::Manager;
 use tauri::{AppHandle, Emitter};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 use tracing::warn;
 
+#[cfg(feature = "calls")]
+use crate::state::App;
 use crate::tray::{self, Attention};
 
 /// How long the pump keeps collecting before it hands a batch to the webview.
@@ -46,12 +50,27 @@ pub fn pump(app: AppHandle, mut inbox: mpsc::Receiver<IrcxEvent>) {
                 if crossed {
                     tray::mark(&app, attention.wanted());
                 }
+                #[cfg(feature = "calls")]
+                if let Some(network) = running_call(&ready) {
+                    app.state::<App>().hold_calls_elsewhere(network);
+                }
                 if let Err(error) = app.emit(EVENT_CHANNEL, &ready) {
                     warn!(%error, "could not deliver events to the window");
                 }
             }
         }
     });
+}
+
+/// The network whose call is running, going by the last word on any.
+#[cfg(feature = "calls")]
+fn running_call(events: &[IrcxEvent]) -> Option<&NetworkId> {
+    events.iter().rev().find_map(|event| match event {
+        IrcxEvent::CallUpdated { call } if call.state == ircx_ipc::CallState::Active => {
+            Some(&call.network)
+        }
+        _ => None,
+    })
 }
 
 /// The store slice an event writes to.

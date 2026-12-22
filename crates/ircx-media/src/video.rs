@@ -157,6 +157,12 @@ pub fn from_rgb(width: u32, height: u32, data: &[u8]) -> Option<Frame> {
     })
 }
 
+/// Whether a VP8 frame can be shown without the ones before it: the lowest
+/// bit of its first byte is clear (RFC 6386, 9.1).
+pub(crate) fn is_keyframe(vp8: &[u8]) -> bool {
+    vp8.first().is_some_and(|first| first & 1 == 0)
+}
+
 /// The middle of `frame` at 16:9, scaled to the call's size. Nearest
 /// neighbour: a call's picture is small and the camera's is rarely far off.
 pub fn fit(frame: &Frame) -> Frame {

@@ -237,6 +237,7 @@ export const SEED = `
     media: videoCall ? "audioVideo" : "audio",
     state,
     ended: null,
+    answered: state === "connecting" || state === "active" || state === "onHold",
     started: new Date().toISOString(),
     // Four minutes and twelve seconds in, for a clock that reads as one.
     connected:
@@ -331,10 +332,10 @@ export const SEED = `
       clearInterval(watching.microphone);
       return null;
     },
-    watch_call_video: ({ id, onPicture }) => {
-      clearInterval(watching[id]);
+    watch_call_video: ({ onPicture }) => {
+      const watcher = onPicture.id;
       let index = 0;
-      watching[id] = setInterval(() => {
+      watching[watcher] = setInterval(() => {
         const send = window["_" + onPicture.id];
         if (!send) return;
         send({ index: index, message: picture(false, 640, 360, index) });
@@ -344,10 +345,10 @@ export const SEED = `
           index += 1;
         }
       }, 80);
-      return null;
+      return watcher;
     },
-    unwatch_call_video: ({ id }) => {
-      clearInterval(watching[id]);
+    unwatch_call_video: ({ watcher }) => {
+      clearInterval(watching[watcher]);
       return null;
     },
     call_settings: () => callSettings,

@@ -122,6 +122,9 @@ impl SessionState {
     }
 
     fn send_quit(&mut self, reason: Option<&str>) {
+        // Before the QUIT, while the server still passes a hang-up on.
+        #[cfg(feature = "calls")]
+        self.hang_up_all();
         let default = self.config.quit_message.clone();
         match reason.or(default.as_deref()) {
             Some(reason) => self.send_command("QUIT", &[reason]),

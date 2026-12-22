@@ -256,6 +256,20 @@ pub enum SessionCommand {
     CallConnected {
         id: String,
     },
+    /// The other side closed the call's connection.
+    #[cfg(feature = "calls")]
+    CallClosed {
+        id: String,
+    },
+    /// Something the person in a call should know, for the conversation.
+    #[cfg(feature = "calls")]
+    CallNote {
+        id: String,
+        text: String,
+    },
+    /// A call on another network started running: hold every one here.
+    #[cfg(feature = "calls")]
+    HoldCalls,
     #[cfg(feature = "calls")]
     CallFailed {
         id: String,
@@ -417,7 +431,7 @@ async fn run(
     // Beside the tuple rather than in it: a fifth field read as `endpoint.4`
     // says nothing about what it is.
     let client_certificate = config.client_certificate.clone().map(PathBuf::from);
-    let session = SessionState::new(config);
+    let mut session = SessionState::new(config);
     let context = Context {
         network: session.network_id().clone(),
         archive,
@@ -435,11 +449,15 @@ async fn run(
         endpoint,
         socks5_proxy,
         client_certificate,
-        session,
+        &mut session,
         inbox,
         &context,
     )
     .await;
+    // A call that outlived its connection does not outlive the session: the
+    // window has to hear that it is over, however the session came to stop.
+    #[cfg(feature = "calls")]
+    context.deliver(session.end_calls(), None).await;
     // A transfer belongs to the network it was arranged on.
     #[cfg(feature = "dcc")]
     for (_, running) in context.running_transfers().drain() {
@@ -456,7 +474,7 @@ async fn drive(
     mut endpoint: (String, u16, bool, bool),
     socks5_proxy: Option<String>,
     client_certificate: Option<PathBuf>,
-    mut session: SessionState,
+    session: &mut SessionState,
     mut inbox: mpsc::Receiver<SessionCommand>,
     context: &Context,
 ) {
@@ -562,7 +580,7 @@ async fn drive(
                 if matches!(context.deliver(actions, None).await, Control::Stop) {
                     return;
                 }
-                if !wait_to_retry(&mut backoff, &mut session, context, &mut inbox).await {
+                if !wait_to_retry(&mut backoff, session, context, &mut inbox).await {
                     return;
                 }
                 continue;
@@ -590,7 +608,7 @@ async fn drive(
                     None => break,
                 },
                 command = inbox.recv() => match command {
-                    Some(command) => apply(command, &mut session, context).await,
+                    Some(command) => apply(command, session, context).await,
                     None => { stop = true; break }
                 },
                 // The writer ends with the connection, so a closed mark is the
@@ -603,7 +621,7 @@ async fn drive(
                     Err(_) => break,
                 },
                 _ = keepalive.tick() => session.keepalive(),
-                _ = call_clock.tick() => expire_calls(&mut session),
+                _ = call_clock.tick() => expire_calls(session),
             };
 
             match context.deliver(actions, Some(&sender)).await {
@@ -644,7 +662,7 @@ async fn drive(
         if stop || matches!(control, Control::Stop) {
             return;
         }
-        if !wait_to_retry(&mut backoff, &mut session, context, &mut inbox).await {
+        if !wait_to_retry(&mut backoff, session, context, &mut inbox).await {
             return;
         }
     }
@@ -805,6 +823,12 @@ async fn apply(
         SessionCommand::CallHandshake { id, handshake } => session.call_handshake(&id, &handshake),
         #[cfg(feature = "calls")]
         SessionCommand::CallConnected { id } => session.call_connected(&id),
+        #[cfg(feature = "calls")]
+        SessionCommand::CallClosed { id } => session.call_closed(&id),
+        #[cfg(feature = "calls")]
+        SessionCommand::CallNote { id, text } => session.call_note(&id, &text),
+        #[cfg(feature = "calls")]
+        SessionCommand::HoldCalls => session.hold_calls(),
         #[cfg(feature = "calls")]
         SessionCommand::CallFailed { id, problem } => session.call_failed(&id, problem),
         #[cfg(feature = "calls")]

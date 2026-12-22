@@ -179,15 +179,24 @@ export const ipc = {
     invoke<void>("set_call_camera", { network, id, on }),
   /** A call's pictures, each handed to `onPicture` as it arrives, until the
    * returned function is called. */
-  watchCallVideo: (id: string, onPicture: (buffer: ArrayBuffer) => void): (() => void) => {
+  watchCallVideo: (
+    network: string,
+    id: string,
+    onPicture: (buffer: ArrayBuffer) => void,
+  ): (() => void) => {
     const channel = new Channel<ArrayBuffer>();
     channel.onmessage = onPicture;
-    invoke<void>("watch_call_video", { id, onPicture: channel }).catch((reason: unknown) => {
-      console.warn("ircx could not watch the call's video", reason);
-    });
+    const watching = invoke<number>("watch_call_video", { network, id, onPicture: channel }).catch(
+      (reason: unknown) => {
+        console.warn("ircx could not watch the call's video", reason);
+        return null;
+      },
+    );
     return () => {
       channel.onmessage = () => {};
-      invoke<void>("unwatch_call_video", { id }).catch(() => {});
+      void watching.then((watcher) => {
+        if (watcher !== null) invoke<void>("unwatch_call_video", { watcher }).catch(() => {});
+      });
     };
   },
   /** Every network's calls, ringing, running or recently ended. */

@@ -30,7 +30,7 @@ pub async fn set_call_camera() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn watch_call_video() -> Result<(), String> {
+pub async fn watch_call_video() -> Result<u32, String> {
     Err(NO_CALLS.into())
 }
 

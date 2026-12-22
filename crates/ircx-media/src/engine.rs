@@ -17,7 +17,7 @@ use tracing::{debug, warn};
 use crate::peer::{Peer, PeerOutput};
 use crate::stun;
 use crate::turn::{self, Handled, Turn};
-use crate::video::{Decoding, Encoded, Encoding, Frame};
+use crate::video::{is_keyframe, Decoding, Encoded, Encoding, Frame};
 use crate::voice::{Voice, PACKET};
 use crate::{MediaError, FRAME, RATE};
 
@@ -37,6 +37,9 @@ const ASK_STUN_FOR: Duration = Duration::from_millis(1500);
 /// How long a TURN server has to hand over a relay. Longer than STUN's: it
 /// takes two round trips, the second signed.
 const ALLOCATE_FOR: Duration = Duration::from_secs(3);
+
+/// How long the other side has to send a keyframe before it is asked again.
+const KEYFRAME_WITHIN: Duration = Duration::from_millis(500);
 
 /// How much audio each ring buffer holds: half a second.
 const BUFFERED: usize = RATE as usize / 2;
@@ -111,6 +114,10 @@ pub enum MediaEvent {
         handshake: String,
     },
     Connected {
+        id: String,
+    },
+    /// The other side closed the connection: a hang-up.
+    Closed {
         id: String,
     },
     /// The connection never came up, or went and did not come back.
@@ -291,6 +298,11 @@ async fn run(
     let mut voice = Voice::new()?;
     let mut held = false;
     let mut connected = false;
+    // A frame only makes sense after the ones before it. Whenever some were
+    // left out, nothing is sent until this side's next keyframe, and nothing
+    // shown until the other side's.
+    let mut send_from_keyframe = true;
+    let mut asked_for_keyframe: Option<Instant> = None;
     let mut lost_since: Option<Instant> = None;
     let mut frame = [0.0; FRAME];
     let mut clock = interval(Duration::from_millis(10));
@@ -304,6 +316,9 @@ async fn run(
                 PeerOutput::Connected => {
                     if !connected {
                         connected = true;
+                        if let Some(encoding) = &encoding {
+                            encoding.want_keyframe();
+                        }
                         let _ = events.send(MediaEvent::Connected { id: id.clone() });
                     }
                 }
@@ -320,15 +335,34 @@ async fn run(
                         audio.speaker.push_slice(&decoded);
                     }
                 }
-                PeerOutput::Video(frame) => {
-                    if let (Some(decoding), false) = (&decoding, held) {
-                        decoding.decode(frame);
+                PeerOutput::Video { frame, follows } => {
+                    let Some(decoding) = decoding.as_ref().filter(|_| !held) else {
+                        continue;
+                    };
+                    let now = Instant::now();
+                    if is_keyframe(&frame) {
+                        asked_for_keyframe = None;
+                    } else if !follows && asked_for_keyframe.is_none() {
+                        peer.request_keyframe();
+                        asked_for_keyframe = Some(now);
+                    }
+                    match asked_for_keyframe {
+                        None => decoding.decode(frame),
+                        Some(asked) if now.duration_since(asked) > KEYFRAME_WITHIN => {
+                            peer.request_keyframe();
+                            asked_for_keyframe = Some(now);
+                        }
+                        Some(_) => {}
                     }
                 }
                 PeerOutput::KeyframeWanted => {
                     if let Some(encoding) = &encoding {
                         encoding.want_keyframe();
                     }
+                }
+                PeerOutput::HungUp => {
+                    let _ = events.send(MediaEvent::Closed { id: id.clone() });
+                    return Ok(());
                 }
                 PeerOutput::Closed => {
                     return Err(MediaError::Setup("the connection closed".into()));
@@ -356,9 +390,12 @@ async fn run(
             }
             encoded = next_encoded(&mut encoding) => match encoded {
                 Some(encoded) if connected && !held => {
-                    peer.send_video(Instant::now(), &encoded.data, encoded.time);
+                    if !send_from_keyframe || is_keyframe(&encoded.data) {
+                        send_from_keyframe = false;
+                        peer.send_video(Instant::now(), &encoded.data, encoded.time);
+                    }
                 }
-                Some(_) => {}
+                Some(_) => send_from_keyframe = true,
                 // The camera went: no pictures until another is set.
                 None => encoding = None,
             },
@@ -400,12 +437,27 @@ async fn run(
                 Some(Control::Complete(answer)) => peer.complete(&answer)?,
                 Some(Control::Muted(muted)) => voice.muted = muted,
                 Some(Control::Camera(camera)) => encoding = camera.map(Encoding::start),
-                Some(Control::Held(now_held)) => held = now_held,
+                Some(Control::Held(now_held)) => {
+                    if held && !now_held {
+                        if let Some(encoding) = &encoding {
+                            encoding.want_keyframe();
+                        }
+                        if decoding.is_some() {
+                            peer.request_keyframe();
+                            asked_for_keyframe = Some(Instant::now());
+                        }
+                    }
+                    held = now_held;
+                }
                 Some(Control::Stop) | None => {
                     peer.close();
                     // Let the close go out before the sockets do.
-                    while let PeerOutput::Transmit(transmit) = peer.poll() {
-                        send(&transmit, &sockets, &mut relay);
+                    loop {
+                        match peer.poll() {
+                            PeerOutput::Transmit(transmit) => send(&transmit, &sockets, &mut relay),
+                            PeerOutput::Timeout(_) | PeerOutput::Closed => break,
+                            _ => {}
+                        }
                     }
                     if let Some(relay) = relay.as_mut() {
                         if let Some(release) = relay.turn.release(Instant::now()) {
@@ -450,8 +502,11 @@ fn send(
     }
 }
 
-/// A relay from the TURN server, through the first socket of the server's
-/// address family, or why there is none.
+/// A relay from the TURN server, or why there is none. A computer has sockets
+/// that cannot reach it, such as a virtual machine's network, so the first
+/// request goes out of every one of the right address family. It is unsigned,
+/// and asks for nothing yet: the socket the server answers first is the one
+/// that signs in and gets the relay.
 async fn allocate(
     setup: &TurnSetup,
     sockets: &HashMap<SocketAddr, Arc<UdpSocket>>,
@@ -469,45 +524,61 @@ async fn allocate(
         Ok(Ok(found)) => found.collect(),
         _ => return Err(format!("the TURN server {host} could not be found")),
     };
-    let Some((base, socket, server)) = sockets.iter().find_map(|(local, socket)| {
-        let server = servers.iter().find(|s| s.is_ipv4() == local.is_ipv4())?;
-        Some((*local, socket.clone(), *server))
-    }) else {
+    let mut asking: Vec<(SocketAddr, Arc<UdpSocket>, SocketAddr, Turn)> = Vec::new();
+    for (local, socket) in sockets {
+        let Some(server) = servers.iter().find(|s| s.is_ipv4() == local.is_ipv4()) else {
+            continue;
+        };
+        let mut turn = Turn::new(&setup.username, &setup.password);
+        let request = turn.allocate(Instant::now());
+        if socket.send_to(&request, server).await.is_ok() {
+            asking.push((*local, socket.clone(), *server, turn));
+        }
+    }
+    if asking.is_empty() {
         return Err(format!(
             "the TURN server {host} is not reachable from this network"
         ));
-    };
-    let mut turn = Turn::new(&setup.username, &setup.password);
-    let _ = socket.send_to(&turn.allocate(Instant::now()), server).await;
+    }
     loop {
         let wait = (tokio::time::Instant::now() + Duration::from_millis(100)).min(deadline);
         match timeout_at(wait, inbound.recv()).await {
-            Ok(Some(packet)) if packet.local == base && packet.source == server => {
+            Ok(Some(packet)) => {
+                let Some(at) = asking.iter().position(|(base, _, server, _)| {
+                    packet.local == *base && packet.source == *server
+                }) else {
+                    continue;
+                };
+                let (_, socket, server, turn) = &mut asking[at];
                 match turn.handle(Instant::now(), &packet.data) {
                     Handled::Send(request) => {
-                        let _ = socket.send_to(&request, server).await;
+                        let _ = socket.send_to(&request, *server).await;
+                        // This one gets through; the rest are not needed.
+                        asking = vec![asking.swap_remove(at)];
                     }
                     Handled::Allocated { relayed, .. } => {
+                        let (base, socket, server, turn) = asking.swap_remove(at);
                         return Ok(Relay {
                             turn,
                             socket,
                             base,
                             server,
                             relayed,
-                        })
+                        });
                     }
                     Handled::Refused(why) => return Err(why),
                     Handled::Data(..) | Handled::Nothing => {}
                 }
             }
-            Ok(Some(_)) => {}
             Ok(None) => return Err("the call stopped".into()),
             Err(_) if tokio::time::Instant::now() >= deadline => {
                 return Err("the TURN server did not answer".into())
             }
             Err(_) => {
-                for packet in turn.tick(Instant::now())? {
-                    let _ = socket.send_to(&packet, server).await;
+                for (_, socket, server, turn) in &mut asking {
+                    for packet in turn.tick(Instant::now())? {
+                        let _ = socket.send_to(&packet, *server).await;
+                    }
                 }
             }
         }
@@ -768,6 +839,83 @@ mod tests {
         }
     }
 
+    /// An answer or an offer as it comes out of the media.
+    async fn handshake_of(heard: &mut mpsc::UnboundedReceiver<MediaEvent>) -> String {
+        match heard.recv().await {
+            Some(MediaEvent::Handshake { handshake, .. }) => handshake,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Hanging up reaches the other side over the call's own connection, and
+    /// long before it would have been given up as lost.
+    #[tokio::test]
+    async fn hanging_up_tells_the_other_side() {
+        let setup = |id: &str, offer| CallSetup {
+            id: id.into(),
+            offer,
+            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+            stun: None,
+            turn: None,
+            relay_only: false,
+            video: None,
+        };
+        let (events_a, mut heard_a) = mpsc::unbounded_channel();
+        let (events_b, mut heard_b) = mpsc::unbounded_channel();
+        let media_a = start(setup("a", None), AudioPorts::pair().0, events_a);
+        let offer = handshake_of(&mut heard_a).await;
+        let _media_b = start(setup("b", Some(offer)), AudioPorts::pair().0, events_b);
+        media_a.complete(handshake_of(&mut heard_b).await);
+        for heard in [&mut heard_a, &mut heard_b] {
+            let event = tokio::time::timeout(Duration::from_secs(10), heard.recv()).await;
+            assert!(matches!(event, Ok(Some(MediaEvent::Connected { .. }))));
+        }
+
+        drop(media_a);
+        let told = tokio::time::timeout(Duration::from_secs(3), heard_b.recv()).await;
+        assert!(
+            matches!(told, Ok(Some(MediaEvent::Closed { .. }))),
+            "{told:?}"
+        );
+    }
+
+    /// A socket that gets no answer does not cost the call its relay.
+    #[tokio::test]
+    async fn the_relay_comes_through_whichever_socket_reaches_the_server() {
+        let server = relaying_server().await;
+        // All but one take packets and never hear back.
+        let mut sockets = HashMap::new();
+        let (sender, mut inbound) = mpsc::channel(16);
+        for deaf in [true, false, true, true] {
+            let socket = Arc::new(UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap());
+            let local = socket.local_addr().unwrap();
+            sockets.insert(local, socket.clone());
+            let sender = sender.clone();
+            tokio::spawn(async move {
+                let mut buffer = vec![0; 2000];
+                while let Ok((read, source)) = socket.recv_from(&mut buffer).await {
+                    let data = buffer[..read].to_vec();
+                    if !deaf {
+                        let _ = sender
+                            .send(Inbound {
+                                local,
+                                source,
+                                data,
+                            })
+                            .await;
+                    }
+                }
+            });
+        }
+        let setup = TurnSetup {
+            url: format!("turn:{server}"),
+            username: "sykk".into(),
+            password: "hunter2".into(),
+        };
+        let relay = allocate(&setup, &sockets, &mut inbound).await;
+        assert!(relay.is_ok(), "{:?}", relay.err());
+    }
+
     /// Both sides relay-only: neither offers an address of its own, and the
     /// call connects and carries sound through the relay.
     #[tokio::test]
@@ -890,7 +1038,7 @@ mod tests {
             .unwrap()
             .to_string()
             .contains("VP8"));
-        let _media_b = start(
+        let media_b = start(
             setup("b", Some(offer), video_b),
             AudioPorts::pair().0,
             events_b,
@@ -928,5 +1076,17 @@ mod tests {
             "{} against {expected}",
             last.brightness()
         );
+
+        // Resuming from a hold on either side starts again with a keyframe,
+        // well before the encoder's next one of its own, three seconds apart.
+        for media in [&media_a, &media_b] {
+            media.set_held(true);
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            while shown_b.try_recv().is_ok() {}
+            media.set_held(false);
+            let resumed = tokio::time::timeout(Duration::from_millis(1500), shown_b.recv()).await;
+            let picture = resumed.expect("pictures again").expect("a picture");
+            assert!(picture.brightness().abs_diff(expected) < 12);
+        }
     }
 }

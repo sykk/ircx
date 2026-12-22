@@ -26,7 +26,7 @@ import {
   type Member,
   type Reaction,
 } from "@/types";
-import { networkPrefix, sameTarget, targetKey, type TargetKey } from "./keys";
+import { callKey, networkPrefix, sameTarget, targetKey, type TargetKey } from "./keys";
 import {
   fromStored,
   openStored,
@@ -1190,6 +1190,7 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
         inputHistory: dropByNetwork(s.inputHistory, event.network),
         drafts: dropByNetwork(s.drafts, event.network),
         lastLines: dropByNetwork(s.lastLines, event.network),
+        calls: dropByNetwork(s.calls, event.network),
         rawLog,
         channelList,
         recent: s.recent.filter((key) => !key.startsWith(prefix)),
@@ -1289,24 +1290,29 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
     case "messageRedacted": {
       const key = targetKey(event.network, event.target);
       const timeline = s.timelines[key];
+      // Out of the sidebar first: its line can come from the archive, for a
+      // conversation nobody has opened yet, and would go on quoting the words.
+      const preview = s.lastLines[key];
+      const lastLines =
+        preview !== undefined && serverMsgid(preview) === event.message
+          ? {
+              lastLines: {
+                ...s.lastLines,
+                [key]: { ...preview, text: "", redactedBy: event.by },
+              },
+            }
+          : {};
       // Like a reaction, a redaction can name a message that scrolled out of
       // this window or one said before the client connected.
-      if (!timeline) return {};
+      if (!timeline) return lastLines;
       const at = timeline.messages.findIndex((m) => serverMsgid(m) === event.message);
-      if (at === -1) return {};
+      if (at === -1) return lastLines;
 
       const held = timeline.messages[at]!;
       const messages = timeline.messages.slice();
       // The words go here as well as in the archive.
       messages[at] = { ...held, text: "", redactedBy: event.by };
-      const preview = s.lastLines[key];
-      return {
-        timelines: { ...s.timelines, [key]: { ...timeline, messages } },
-        // And out of the sidebar, which would otherwise keep quoting them.
-        ...(preview?.id === held.id
-          ? { lastLines: { ...s.lastLines, [key]: messages[at]! } }
-          : {}),
-      };
+      return { timelines: { ...s.timelines, [key]: { ...timeline, messages } }, ...lastLines };
     }
 
     case "reactionChanged": {
@@ -1338,7 +1344,11 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
 
     /** Whole every time, as transfers are. */
     case "callUpdated":
-      return { calls: { ...s.calls, [event.call.id]: event.call } };
+      // By network as well as id: the caller picks the id, and one used again
+      // on another network must not take the place of a call that is running.
+      return {
+        calls: { ...s.calls, [callKey(event.call.network, event.call.id)]: event.call },
+      };
 
     case "readMarkerUpdated": {
       const key = targetKey(event.network, event.target);

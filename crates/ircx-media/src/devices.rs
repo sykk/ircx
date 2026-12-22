@@ -2,21 +2,22 @@
 //!
 //! The streams live on a thread of their own, because a stream is not `Send`
 //! everywhere, and the call reaches them only through the ring buffers in
-//! `AudioEnds`.
+//! `AudioEnds`. That thread also moves the call to another device when one is
+//! unplugged.
 
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{mpsc, Arc};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{ErrorKind, FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
 use tracing::warn;
 
 use crate::resample::Resampler;
-use crate::{AudioEnds, AudioPorts, MediaError, FRAME, RATE};
+use crate::{AudioPorts, MediaError, FRAME, RATE};
 
 /// How much the speaker gathers before it starts, and again after it ran dry:
 /// enough to ride out a late packet.
@@ -77,9 +78,23 @@ fn worth_offering(id: &str) -> bool {
         || alsa.starts_with("hdmi:")
 }
 
+/// How often the sound thread looks for a device that went away, and how long
+/// it leaves between tries at finding another.
+const CHECK_EVERY: Duration = Duration::from_millis(200);
+const TRY_AGAIN_AFTER: Duration = Duration::from_secs(2);
+
 /// Open sound devices. Dropping this closes them.
 pub struct Sound {
     stop: Option<mpsc::Sender<()>>,
+    trouble: tokio::sync::mpsc::UnboundedReceiver<String>,
+}
+
+impl Sound {
+    /// What happened to a device during the call, as a sentence for the
+    /// person in it. `None` once there will be no more.
+    pub async fn trouble(&mut self) -> Option<String> {
+        self.trouble.recv().await
+    }
 }
 
 impl Drop for Sound {
@@ -97,19 +112,31 @@ pub fn open(
     let (ports, ends) = AudioPorts::pair();
     let (opened, result) = mpsc::channel();
     let (stop, stopped) = mpsc::channel::<()>();
+    let (tell, trouble) = tokio::sync::mpsc::unbounded_channel();
     thread::Builder::new()
         .name("ircx-sound".into())
         .spawn(move || {
-            let streams = streams(input.as_deref(), output.as_deref(), ends);
-            match streams {
-                Ok(streams) => {
-                    let _ = opened.send(Ok(()));
-                    // Blocks until `Sound` is dropped.
-                    let _ = stopped.recv();
-                    drop(streams);
-                }
-                Err(error) => {
-                    let _ = opened.send(Err(error));
+            let microphone = Arc::new(Mutex::new(ends.microphone));
+            let speaker = Arc::new(Mutex::new(ends.speaker));
+            let mut microphone = Line::new(MICROPHONE, input, move |chosen, lost| {
+                open_microphone(chosen, microphone.clone(), lost)
+            });
+            let mut speaker = Line::new(SPEAKER, output, move |chosen, lost| {
+                open_speaker(chosen, speaker.clone(), lost)
+            });
+            if let Err(error) = microphone.start().and_then(|()| speaker.start()) {
+                let _ = opened.send(Err(error));
+                return;
+            }
+            let _ = opened.send(Ok(()));
+            // Until `Sound` is dropped.
+            while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(CHECK_EVERY) {
+                let now = Instant::now();
+                for said in [microphone.check(now), speaker.check(now)]
+                    .into_iter()
+                    .flatten()
+                {
+                    let _ = tell.send(said);
                 }
             }
         })
@@ -117,14 +144,111 @@ pub fn open(
     result
         .recv()
         .map_err(|_| MediaError::Device("The sound devices stopped answering".into()))??;
-    Ok((ports, Sound { stop: Some(stop) }))
+    let sound = Sound {
+        stop: Some(stop),
+        trouble,
+    };
+    Ok((ports, sound))
+}
+
+/// The words for one side of the sound.
+struct Words {
+    what: &'static str,
+    without: &'static str,
+}
+
+const MICROPHONE: Words = Words {
+    what: "microphone",
+    without: "so the other person cannot hear you",
+};
+const SPEAKER: Words = Words {
+    what: "speaker or headphones",
+    without: "so you cannot hear the other person",
+};
+
+/// Set by a stream's error callback once its device is gone.
+type Lost = Arc<AtomicBool>;
+
+/// A stream, and the name of the device it is on.
+type Opened<S> = (S, String);
+
+/// One side of the sound for as long as the call lasts, on whichever device
+/// is there for it. `S` is the stream, dropped to close it.
+struct Line<S, F> {
+    words: Words,
+    chosen: Option<String>,
+    open: F,
+    stream: Option<S>,
+    lost: Lost,
+    name: String,
+    try_again: Option<Instant>,
+}
+
+impl<S, F> Line<S, F>
+where
+    F: FnMut(Option<&str>, Lost) -> Result<Opened<S>, MediaError>,
+{
+    fn new(words: Words, chosen: Option<String>, open: F) -> Self {
+        Self {
+            words,
+            chosen,
+            open,
+            stream: None,
+            lost: Lost::default(),
+            name: String::new(),
+            try_again: None,
+        }
+    }
+
+    fn start(&mut self) -> Result<(), MediaError> {
+        // A flag of its own, so a late word from the last stream is not
+        // taken for one about this.
+        self.lost = Lost::default();
+        let (stream, name) = (self.open)(self.chosen.as_deref(), self.lost.clone())?;
+        self.stream = Some(stream);
+        self.name = name;
+        self.try_again = None;
+        Ok(())
+    }
+
+    /// Finds another device when this one has gone, and says what changed.
+    fn check(&mut self, now: Instant) -> Option<String> {
+        let went = self.stream.is_some() && self.lost.load(Ordering::Relaxed);
+        if !went && self.try_again.is_none_or(|at| now < at) {
+            return None;
+        }
+        // Closed first: some systems give a device to one stream at a time.
+        self.stream = None;
+        let before = std::mem::take(&mut self.name);
+        let what = self.words.what;
+        match self.start() {
+            // The same device with new settings is nothing to mention.
+            Ok(()) if self.name == before => None,
+            Ok(()) if went => Some(format!(
+                "Your {what} went away, so the call is using {} now",
+                self.name
+            )),
+            Ok(()) => Some(format!("The call is using {} now", self.name)),
+            Err(error) => {
+                warn!(%error, what, "no device to go on with");
+                self.try_again = Some(now + TRY_AGAIN_AFTER);
+                went.then(|| {
+                    format!(
+                        "Your {what} went away and there is no other, {}",
+                        self.words.without
+                    )
+                })
+            }
+        }
+    }
 }
 
 /// A microphone open on its own, for Settings to show how loud it hears.
 /// Dropping it closes the microphone.
 pub struct Listening {
     level: Arc<AtomicU32>,
-    _sound: Sound,
+    /// Dropping it stops the thread the microphone is on.
+    _stop: mpsc::Sender<()>,
 }
 
 impl Listening {
@@ -156,7 +280,10 @@ pub fn listen(input: Option<String>) -> Result<Listening, MediaError> {
                 .and_then(|id| find(host.input_devices(), id).or_else(|| gone("microphone", id)))
                 .or_else(|| host.default_input_device())
                 .ok_or_else(|| MediaError::Device("No microphone was found".into()))
-                .and_then(|microphone| capture(&microphone, producer))
+                .and_then(|microphone| {
+                    let producer = Arc::new(Mutex::new(producer));
+                    capture(&microphone, producer, Lost::default())
+                })
                 .and_then(|stream| stream.play().map(|()| stream).map_err(device));
             let stream = match stream {
                 Ok(stream) => {
@@ -185,34 +312,48 @@ pub fn listen(input: Option<String>) -> Result<Listening, MediaError> {
     result
         .recv()
         .map_err(|_| MediaError::Device("The microphone stopped answering".into()))??;
-    Ok(Listening {
-        level,
-        _sound: Sound { stop: Some(stop) },
-    })
+    Ok(Listening { level, _stop: stop })
 }
 
-fn streams(
-    input: Option<&str>,
-    output: Option<&str>,
-    ends: AudioEnds,
-) -> Result<(Stream, Stream), MediaError> {
+/// Opens the chosen microphone. One that has gone, a headset unplugged, leaves
+/// the call with the system's choice rather than without sound.
+fn open_microphone(
+    chosen: Option<&str>,
+    microphone: Shared<HeapProd<f32>>,
+    lost: Lost,
+) -> Result<Opened<Stream>, MediaError> {
     let host = cpal::default_host();
-    // A chosen device that has gone, a headset unplugged, leaves the call
-    // with the system's choice rather than without sound.
-    let microphone = input
+    let found = chosen
         .and_then(|id| find(host.input_devices(), id).or_else(|| gone("microphone", id)))
         .or_else(|| host.default_input_device())
         .ok_or_else(|| MediaError::Device("No microphone was found".into()))?;
-    let speaker = output
+    let stream = capture(&found, microphone, lost)?;
+    stream.play().map_err(device)?;
+    Ok((stream, name_of(&found)))
+}
+
+/// The same for the speaker.
+fn open_speaker(
+    chosen: Option<&str>,
+    speaker: Shared<HeapCons<f32>>,
+    lost: Lost,
+) -> Result<Opened<Stream>, MediaError> {
+    let host = cpal::default_host();
+    let found = chosen
         .and_then(|id| find(host.output_devices(), id).or_else(|| gone("speaker", id)))
         .or_else(|| host.default_output_device())
         .ok_or_else(|| MediaError::Device("No speaker or headphones were found".into()))?;
+    let stream = playback(&found, speaker, lost)?;
+    stream.play().map_err(device)?;
+    Ok((stream, name_of(&found)))
+}
 
-    let capture = capture(&microphone, ends.microphone)?;
-    let playback = playback(&speaker, ends.speaker)?;
-    capture.play().map_err(device)?;
-    playback.play().map_err(device)?;
-    Ok((capture, playback))
+fn name_of(device: &cpal::Device) -> String {
+    let name = device
+        .description()
+        .map(|description| description.name().to_string())
+        .unwrap_or_else(|_| "another device".into());
+    name.trim().trim_end_matches(',').trim().to_string()
 }
 
 fn gone(what: &str, id: &str) -> Option<cpal::Device> {
@@ -233,15 +374,41 @@ fn device(error: impl std::fmt::Display) -> MediaError {
     MediaError::Device(format!("The sound device failed: {error}"))
 }
 
-fn capture(device: &cpal::Device, microphone: HeapProd<f32>) -> Result<Stream, MediaError> {
+/// Whether a stream is over, rather than having stumbled.
+fn is_gone(kind: ErrorKind) -> bool {
+    matches!(
+        kind,
+        ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated | ErrorKind::HostUnavailable
+    )
+}
+
+fn trouble_with(what: &'static str, lost: Lost) -> impl FnMut(cpal::Error) + Send + 'static {
+    move |error| {
+        warn!(%error, "{what}");
+        if is_gone(error.kind()) {
+            lost.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// The call's end of a ring buffer. Only one stream uses it at a time, so the
+/// lock is free whenever the sound callback asks; it is there to hand the
+/// buffer on when the device changes.
+type Shared<T> = Arc<Mutex<T>>;
+
+fn capture(
+    device: &cpal::Device,
+    microphone: Shared<HeapProd<f32>>,
+    lost: Lost,
+) -> Result<Stream, MediaError> {
     let supported = device.default_input_config().map_err(device_error)?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
     match format {
-        SampleFormat::F32 => capture_as::<f32>(device, config, microphone),
-        SampleFormat::I16 => capture_as::<i16>(device, config, microphone),
-        SampleFormat::U16 => capture_as::<u16>(device, config, microphone),
-        SampleFormat::I32 => capture_as::<i32>(device, config, microphone),
+        SampleFormat::F32 => capture_as::<f32>(device, config, microphone, lost),
+        SampleFormat::I16 => capture_as::<i16>(device, config, microphone, lost),
+        SampleFormat::U16 => capture_as::<u16>(device, config, microphone, lost),
+        SampleFormat::I32 => capture_as::<i32>(device, config, microphone, lost),
         other => Err(MediaError::Device(format!(
             "The microphone sends {other} samples, which ircx cannot read"
         ))),
@@ -251,7 +418,8 @@ fn capture(device: &cpal::Device, microphone: HeapProd<f32>) -> Result<Stream, M
 fn capture_as<T>(
     device: &cpal::Device,
     config: StreamConfig,
-    mut microphone: HeapProd<f32>,
+    microphone: Shared<HeapProd<f32>>,
+    lost: Lost,
 ) -> Result<Stream, MediaError>
 where
     T: SizedSample,
@@ -271,23 +439,29 @@ where
                 }));
                 resampled.clear();
                 resampler.process(&mono, &mut resampled);
-                microphone.push_slice(&resampled);
+                if let Ok(mut microphone) = microphone.try_lock() {
+                    microphone.push_slice(&resampled);
+                }
             },
-            |error| warn!(%error, "microphone"),
+            trouble_with("microphone", lost),
             None,
         )
         .map_err(device_error)
 }
 
-fn playback(device: &cpal::Device, speaker: HeapCons<f32>) -> Result<Stream, MediaError> {
+fn playback(
+    device: &cpal::Device,
+    speaker: Shared<HeapCons<f32>>,
+    lost: Lost,
+) -> Result<Stream, MediaError> {
     let supported = device.default_output_config().map_err(device_error)?;
     let format = supported.sample_format();
     let config: StreamConfig = supported.into();
     match format {
-        SampleFormat::F32 => playback_as::<f32>(device, config, speaker),
-        SampleFormat::I16 => playback_as::<i16>(device, config, speaker),
-        SampleFormat::U16 => playback_as::<u16>(device, config, speaker),
-        SampleFormat::I32 => playback_as::<i32>(device, config, speaker),
+        SampleFormat::F32 => playback_as::<f32>(device, config, speaker, lost),
+        SampleFormat::I16 => playback_as::<i16>(device, config, speaker, lost),
+        SampleFormat::U16 => playback_as::<u16>(device, config, speaker, lost),
+        SampleFormat::I32 => playback_as::<i32>(device, config, speaker, lost),
         other => Err(MediaError::Device(format!(
             "The speaker takes {other} samples, which ircx cannot write"
         ))),
@@ -297,7 +471,8 @@ fn playback(device: &cpal::Device, speaker: HeapCons<f32>) -> Result<Stream, Med
 fn playback_as<T>(
     device: &cpal::Device,
     config: StreamConfig,
-    mut speaker: HeapCons<f32>,
+    speaker: Shared<HeapCons<f32>>,
+    lost: Lost,
 ) -> Result<Stream, MediaError>
 where
     T: SizedSample + FromSample<f32>,
@@ -311,6 +486,10 @@ where
         .build_output_stream(
             config,
             move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                let Ok(mut speaker) = speaker.try_lock() else {
+                    data.fill(T::EQUILIBRIUM);
+                    return;
+                };
                 let wanted = data.len() / channels;
                 let queued = speaker.occupied_len();
                 if queued > MOST_QUEUED {
@@ -336,7 +515,7 @@ where
                     frame.fill(T::EQUILIBRIUM);
                 }
             },
-            |error| warn!(%error, "speaker"),
+            trouble_with("speaker", lost),
             None,
         )
         .map_err(device_error)
@@ -349,6 +528,48 @@ fn device_error(error: impl std::fmt::Display) -> MediaError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stand-in for a device: opening it fails while nothing is plugged in.
+    #[test]
+    fn moves_to_another_device_when_one_goes() {
+        let there = std::cell::RefCell::new(Some("Headset"));
+        let flag = std::cell::RefCell::new(Lost::default());
+        let mut line = Line::new(MICROPHONE, None, |_, lost| {
+            *flag.borrow_mut() = lost;
+            let name = there
+                .borrow()
+                .ok_or_else(|| MediaError::Device("none".into()))?;
+            Ok(((), name.to_string()))
+        });
+        let pull = || flag.borrow().store(true, Ordering::Relaxed);
+        let now = Instant::now();
+        line.start().unwrap();
+        assert_eq!(line.check(now), None);
+
+        // Its settings changed: opened again without a word.
+        pull();
+        assert_eq!(line.check(now), None);
+
+        *there.borrow_mut() = Some("Built-in");
+        pull();
+        assert_eq!(
+            line.check(now).unwrap(),
+            "Your microphone went away, so the call is using Built-in now"
+        );
+
+        // Nothing left: said once, then tried again until something is there.
+        *there.borrow_mut() = None;
+        pull();
+        assert!(line.check(now).unwrap().contains("cannot hear you"));
+        assert_eq!(line.check(now), None);
+        let later = now + TRY_AGAIN_AFTER;
+        assert_eq!(line.check(later), None);
+        *there.borrow_mut() = Some("Headset");
+        assert_eq!(
+            line.check(later + TRY_AGAIN_AFTER).unwrap(),
+            "The call is using Headset now"
+        );
+    }
 
     #[test]
     fn offers_alsa_servers_and_cards_but_not_its_plugins() {

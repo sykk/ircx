@@ -43,14 +43,15 @@ pub async fn set_call_camera(
 
 /// A call's pictures, each as one message of raw bytes: a byte that is 1 for
 /// this side's camera and 0 for the other side, the width and the height as
-/// two bytes each, big-endian, then the I420 planes. Watching a call again
-/// ends the earlier stream.
+/// two bytes each, big-endian, then the I420 planes. Gives back the number to
+/// stop them by, so two panes on one call do not stop each other's.
 #[tauri::command]
 pub async fn watch_call_video(
+    network: NetworkId,
     id: String,
     on_picture: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
-) -> Result<(), String> {
-    let mut pictures = ircx_core::watch_call_video(&id);
+) -> Result<u32, String> {
+    let (watcher, mut pictures) = ircx_core::watch_call_video(&network, &id);
     tauri::async_runtime::spawn(async move {
         while let Some(picture) = pictures.recv().await {
             let frame = picture.frame;
@@ -67,12 +68,12 @@ pub async fn watch_call_video(
             }
         }
     });
-    Ok(())
+    Ok(watcher)
 }
 
 #[tauri::command]
-pub async fn unwatch_call_video(id: String) -> Result<(), String> {
-    ircx_core::stop_watching_call_video(&id);
+pub async fn unwatch_call_video(watcher: u32) -> Result<(), String> {
+    ircx_core::stop_watching_call_video(watcher);
     Ok(())
 }
 
@@ -91,14 +92,21 @@ pub async fn test_microphone(
     input: Option<String>,
     on_level: tauri::ipc::Channel<f32>,
 ) -> Result<(), String> {
-    let listening =
-        tauri::async_runtime::spawn_blocking(move || ircx_core::listen_to_microphone(input))
-            .await
-            .map_err(|_| "The microphone could not be opened".to_string())??;
+    // Kept before the microphone opens, which can take a second: a stop in
+    // the meantime has to find something to stop.
     let (stop, mut stopped) = tokio::sync::oneshot::channel();
     *MICROPHONE_TEST
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(stop);
+    let listening =
+        tauri::async_runtime::spawn_blocking(move || ircx_core::listen_to_microphone(input))
+            .await
+            .map_err(|_| "The microphone could not be opened".to_string())??;
+    if stopped.try_recv() != Err(tokio::sync::oneshot::error::TryRecvError::Empty) {
+        drop(listening);
+        let _ = on_level.send(-1.0);
+        return Ok(());
+    }
     tauri::async_runtime::spawn(async move {
         let until = tokio::time::Instant::now() + MICROPHONE_TEST_FOR;
         let mut every = tokio::time::interval(std::time::Duration::from_millis(40));

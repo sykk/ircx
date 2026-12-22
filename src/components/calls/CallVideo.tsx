@@ -19,7 +19,7 @@ export function CallVideo({ call, colour }: { call: Call; colour: string }) {
     const theirs = rendererFor(remote.current);
     const mine = rendererFor(own.current);
     let lastSeen = 0;
-    const stop = ipc.watchCallVideo(call.id, (buffer) => {
+    const stop = ipc.watchCallVideo(call.network, call.id, (buffer) => {
       const picture = readPicture(buffer);
       if (picture === null) return;
       if (picture.own) {
@@ -39,7 +39,7 @@ export function CallVideo({ call, colour }: { call: Call; colour: string }) {
       theirs.dispose();
       mine.dispose();
     };
-  }, [call.id]);
+  }, [call.network, call.id]);
 
   return (
     <>

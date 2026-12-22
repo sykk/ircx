@@ -83,6 +83,15 @@ pub(crate) enum Handled {
     Nothing,
 }
 
+/// Leave for one peer's packets to pass.
+#[derive(Default)]
+struct Permission {
+    /// When it was last granted. It stays good while a renewal is on its way.
+    granted: Option<Instant>,
+    /// A request for it is with the server.
+    asked: bool,
+}
+
 pub(crate) struct Turn {
     username: String,
     password: String,
@@ -93,8 +102,7 @@ pub(crate) struct Turn {
     relayed: Option<SocketAddr>,
     lifetime: Duration,
     refresh_at: Option<Instant>,
-    /// When each peer's permission was last granted, or `None` while asked.
-    permissions: HashMap<IpAddr, Option<Instant>>,
+    permissions: HashMap<IpAddr, Permission>,
 }
 
 impl Turn {
@@ -124,15 +132,14 @@ impl Turn {
     /// asked for, and ICE sends its checks again anyway.
     pub(crate) fn send(&mut self, now: Instant, peer: SocketAddr, data: &[u8]) -> Vec<Vec<u8>> {
         match self.permissions.get(&peer.ip()) {
-            Some(Some(_)) => vec![Builder::new(SEND, stun::transaction_id())
+            Some(Permission {
+                granted: Some(_), ..
+            }) => vec![Builder::new(SEND, stun::transaction_id())
                 .address(XOR_PEER_ADDRESS, peer)
                 .attribute(DATA, data)
                 .build()],
-            Some(None) => Vec::new(),
-            None => {
-                self.permissions.insert(peer.ip(), None);
-                vec![self.request(now, Request::Permission(peer.ip()))]
-            }
+            Some(_) => Vec::new(),
+            None => vec![self.ask_permission(now, peer.ip())],
         }
     }
 
@@ -158,16 +165,23 @@ impl Turn {
         let due: Vec<IpAddr> = self
             .permissions
             .iter()
-            .filter(|(_, granted)| {
-                granted.is_some_and(|at| now.duration_since(at) >= PERMISSION_FOR)
+            .filter(|(_, permission)| {
+                !permission.asked
+                    && permission
+                        .granted
+                        .is_some_and(|at| now.duration_since(at) >= PERMISSION_FOR)
             })
             .map(|(ip, _)| *ip)
             .collect();
         for ip in due {
-            self.permissions.insert(ip, None);
-            out.push(self.request(now, Request::Permission(ip)));
+            out.push(self.ask_permission(now, ip));
         }
         Ok(out)
+    }
+
+    fn ask_permission(&mut self, now: Instant, ip: IpAddr) -> Vec<u8> {
+        self.permissions.entry(ip).or_default().asked = true;
+        self.request(now, Request::Permission(ip))
     }
 
     /// Gives the allocation back, for a call that is over.
@@ -214,7 +228,11 @@ impl Turn {
                 Handled::Nothing
             }
             Request::Permission(ip) => {
-                self.permissions.insert(ip, Some(now));
+                let permission = Permission {
+                    granted: Some(now),
+                    asked: false,
+                };
+                self.permissions.insert(ip, permission);
                 Handled::Nothing
             }
         }
@@ -470,6 +488,15 @@ pub(crate) mod tests {
             turn.handle(now, &back),
             Handled::Data(peer, b"reply".to_vec())
         );
+
+        // A permission being renewed still lets packets through.
+        let renewing = now + PERMISSION_FOR;
+        let asked = turn.tick(renewing).unwrap();
+        assert_eq!(asked.len(), 1);
+        assert!(turn.tick(renewing).unwrap().is_empty(), "asked once");
+        assert!(FakeServer::unwrap_send(&turn.send(renewing, peer, b"media")[0]).is_some());
+        let granted = server.answer(&asked[0], me).unwrap();
+        turn.handle(renewing, &granted);
 
         // Half the lifetime on, the allocation is refreshed, signed.
         let later = now + Duration::from_secs(301);

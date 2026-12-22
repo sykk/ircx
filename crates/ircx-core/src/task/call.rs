@@ -32,6 +32,7 @@ pub(crate) struct Media {
 const SELF_VIEW_EVERY: u32 = 3;
 
 pub(super) async fn run_call(
+    network: NetworkId,
     id: String,
     wanted: Media,
     offer: Option<String>,
@@ -42,7 +43,9 @@ pub(super) async fn run_call(
     // Opening a device can block for a moment, so not on a runtime thread.
     let (input, output) = (settings.input, settings.output);
     let opened = tokio::task::spawn_blocking(|| devices::open(input, output)).await;
-    let (ports, _sound) = match opened {
+    // What the window's pictures of this call go by.
+    let shown_as = (network, id.clone());
+    let (ports, mut sound) = match opened {
         Ok(Ok(opened)) => opened,
         Ok(Err(error)) => {
             report(&inbox, failed(&id, Some(error.to_string()))).await;
@@ -59,20 +62,21 @@ pub(super) async fn run_call(
     };
 
     let chosen_camera = settings.camera.clone();
-    let mut camera = None;
+    let mut camera: Option<OpenCamera> = None;
+    let (camera_gone, mut gone) = mpsc::unbounded_channel::<Arc<()>>();
     let video = if wanted.video {
         if wanted.camera {
-            camera = open_camera(&id, chosen_camera.clone(), &inbox).await;
+            camera = open_camera(&shown_as, chosen_camera.clone(), &inbox, &camera_gone).await;
         }
         let (screen, mut shown) = mpsc::channel::<Frame>(2);
-        let picture_of = id.clone();
+        let picture_of = shown_as.clone();
         tokio::spawn(async move {
             while let Some(frame) = shown.recv().await {
                 call_video::show(&picture_of, false, frame);
             }
         });
         Some(VideoLink {
-            camera: camera.as_mut().and_then(|(frames, _)| frames.take()),
+            camera: camera.as_mut().and_then(|camera| camera.frames.take()),
             screen,
         })
     } else {
@@ -104,6 +108,10 @@ pub(super) async fn run_call(
                         handshake,
                     },
                     Some(MediaEvent::Connected { .. }) => SessionCommand::CallConnected { id: id.clone() },
+                    Some(MediaEvent::Closed { .. }) => {
+                        report(&inbox, SessionCommand::CallClosed { id: id.clone() }).await;
+                        return;
+                    }
                     Some(MediaEvent::Failed { why, problem, .. }) => {
                         warn!(call = %id, %why, "call media failed");
                         report(&inbox, failed(&id, problem)).await;
@@ -113,13 +121,26 @@ pub(super) async fn run_call(
                 };
                 report(&inbox, command).await;
             }
+            // The devices look after themselves; the person hears about it.
+            Some(text) = sound.trouble() => {
+                report(&inbox, SessionCommand::CallNote { id: id.clone(), text }).await;
+            }
+            // Only for the camera open now: one turned off ends as well.
+            Some(which) = gone.recv() => {
+                if camera.as_ref().is_some_and(|camera| Arc::ptr_eq(&camera.which, &which)) {
+                    camera = None;
+                    media.set_camera(None);
+                    let problem = "Your camera stopped, so the call goes on without your picture";
+                    report(&inbox, camera_failed(&id, problem.into())).await;
+                }
+            }
             control = commands.recv() => match control {
                 Some(CallControl::Complete(answer)) => media.complete(answer),
                 Some(CallControl::Held(held)) => media.set_held(held),
                 Some(CallControl::Muted(muted)) => media.set_muted(muted),
                 Some(CallControl::Camera(true)) if wanted.video && camera.is_none() => {
-                    camera = open_camera(&id, chosen_camera.clone(), &inbox).await;
-                    media.set_camera(camera.as_mut().and_then(|(frames, _)| frames.take()));
+                    camera = open_camera(&shown_as, chosen_camera.clone(), &inbox, &camera_gone).await;
+                    media.set_camera(camera.as_mut().and_then(|camera| camera.frames.take()));
                 }
                 Some(CallControl::Camera(true)) => {}
                 Some(CallControl::Camera(false)) => {
@@ -127,7 +148,7 @@ pub(super) async fn run_call(
                     camera = None;
                     media.set_camera(None);
                 }
-                // The session let go: dropping `media`, `_sound` and the
+                // The session let go: dropping `media`, `sound` and the
                 // camera ends them all.
                 None => return,
             },
@@ -135,16 +156,25 @@ pub(super) async fn run_call(
     }
 }
 
-/// An open camera: its frames for the call, taken once, and the camera itself.
-type OpenCamera = (Option<sync::Receiver<Frame>>, camera::Camera);
+struct OpenCamera {
+    /// Its frames for the call, taken once.
+    frames: Option<sync::Receiver<Frame>>,
+    /// Tells this opening of the camera from an earlier one.
+    which: Arc<()>,
+    /// Dropping it closes the camera.
+    _camera: camera::Camera,
+}
 
 /// Opens the camera, and splits its frames between the call and the
 /// self-view. A camera that will not open is reported, and the call goes on.
+/// One whose frames end says so on `gone`.
 async fn open_camera(
-    id: &str,
+    call: &(NetworkId, String),
     chosen: Option<String>,
     inbox: &mpsc::WeakSender<SessionCommand>,
+    gone: &mpsc::UnboundedSender<Arc<()>>,
 ) -> Option<OpenCamera> {
+    let id = &call.1;
     let opened = tokio::task::spawn_blocking(move || camera::open(chosen)).await;
     let (frames, opened) = match opened {
         Ok(Ok(opened)) => opened,
@@ -160,7 +190,9 @@ async fn open_camera(
         }
     };
     let (to_call, for_call) = sync::sync_channel(2);
-    let own = id.to_string();
+    let own = call.clone();
+    let which = Arc::new(());
+    let (ended, gone) = (which.clone(), gone.clone());
     // A thread, since the camera's channel blocks; it ends with the camera.
     let _ = thread::Builder::new()
         .name("ircx-camera-split".into())
@@ -175,8 +207,13 @@ async fn open_camera(
                     return;
                 }
             }
+            let _ = gone.send(ended);
         });
-    Some((Some(for_call), opened))
+    Some(OpenCamera {
+        frames: Some(for_call),
+        which,
+        _camera: opened,
+    })
 }
 
 fn camera_failed(id: &str, problem: String) -> SessionCommand {

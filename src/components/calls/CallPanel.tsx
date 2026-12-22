@@ -14,7 +14,7 @@ import {
 } from "@/lib/calls";
 import { nickColor } from "@/lib/nickColor";
 import { useAppStore } from "@/store";
-import { useNetwork } from "@/store/selectors";
+import { useNetwork, usePerson } from "@/store/selectors";
 import type { Call } from "@/types";
 
 /** A query's call, in the column the member list takes in a channel: who it
@@ -26,18 +26,15 @@ export function CallPanel({ call }: { call: Call }) {
   const nickColors = useAppStore((s) => s.presentation.nickColors);
   const calls = useAppStore((s) => s.calls);
   const running = useMemo(
-    () => liveCalls(calls).find((other) => other.id !== call.id && other.state === "active"),
-    [calls, call.id],
+    () => liveCalls(calls).find((other) => other !== call && other.state === "active"),
+    [calls, call],
   );
   const elapsed = useCallClock(call);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"call" | "members">("call");
   // A call ringing here is answered from the Call tab, whichever was open.
   const shown = call.state === "incoming" ? "call" : tab;
-  const peer = useMemo(
-    () => ({ nick: call.peer, account: null, prefixes: [], away: null, realname: null }),
-    [call.peer],
-  );
+  const person = usePerson(call.network, call.peer);
   useAnnounce(error);
 
   const run = async (action: () => Promise<unknown>) => {
@@ -62,6 +59,8 @@ export function CallPanel({ call }: { call: Call }) {
         onKeyDown={(event) => {
           if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
           event.preventDefault();
+          // Members is shut while it rings, and must not open on answering.
+          if (call.state === "incoming") return;
           const next = shown === "call" ? "members" : "call";
           setTab(next);
           event.currentTarget.querySelector<HTMLElement>(`[data-tab="${next}"]`)?.focus();
@@ -94,7 +93,7 @@ export function CallPanel({ call }: { call: Call }) {
 
       {shown === "members" ? (
         <div role="tabpanel" aria-label="Members" className="-mx-3 flex min-h-0 flex-1 flex-col">
-          <UserInspector network={call.network} member={peer} />
+          <UserInspector network={call.network} member={person.member} status={person.status} />
         </div>
       ) : (
         <div role="tabpanel" aria-label="Call" className="flex min-h-0 flex-col gap-3">

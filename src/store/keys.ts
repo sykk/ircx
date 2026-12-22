@@ -8,6 +8,11 @@ export function targetKey(network: string, target: string): TargetKey {
   return `${network}${SEP}${target.toLowerCase()}` as TargetKey;
 }
 
+/** A call's place in the store. */
+export function callKey(network: string, id: string): string {
+  return `${network}${SEP}${id}`;
+}
+
 /** What every key belonging to `network` begins with. */
 export function networkPrefix(network: string): string {
   return `${network}${SEP}`;

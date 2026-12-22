@@ -28,6 +28,12 @@ fn unpack(handshake: &str) -> Result<String, MediaError> {
     String::from_utf8(sdp).map_err(|_| MediaError::Handshake)
 }
 
+/// Whether an offer has pictures in it. `false` for what is no offer, which
+/// answering it will say.
+pub fn offers_video(handshake: &str) -> bool {
+    unpack(handshake).is_ok_and(|sdp| sdp.lines().any(|line| line.starts_with("m=video ")))
+}
+
 pub(crate) fn offer(handshake: &str) -> Result<SdpOffer, MediaError> {
     SdpOffer::from_sdp_string(&unpack(handshake)?).map_err(|_| MediaError::Handshake)
 }
@@ -44,6 +50,13 @@ mod tests {
     fn packs_and_unpacks() {
         let sdp = "v=0\r\no=- 1 2 IN IP4 0.0.0.0\r\n".repeat(20);
         assert_eq!(unpack(&pack(&sdp)).unwrap(), sdp);
+    }
+
+    #[test]
+    fn says_whether_there_are_pictures() {
+        assert!(offers_video(&pack("v=0\r\nm=audio 9 X\r\nm=video 9 X\r\n")));
+        assert!(!offers_video(&pack("v=0\r\nm=audio 9 X\r\n")));
+        assert!(!offers_video("not base64!"));
     }
 
     #[test]

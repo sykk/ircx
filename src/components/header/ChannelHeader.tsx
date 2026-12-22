@@ -4,7 +4,8 @@ import { ipc, openExternal } from "@/lib/ipc";
 import { Icon } from "@/components/common/Icon";
 import { leavingLabel } from "@/components/common/LeavesTheClient";
 import { useAppStore } from "@/store";
-import { targetKey } from "@/store/keys";
+import { sameTarget, targetKey } from "@/store/keys";
+import { groupOf } from "@/components/drawer/members";
 import { useChannelForView, useNetwork } from "@/store/selectors";
 import type { ViewId } from "@/store/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
@@ -31,6 +32,21 @@ export function ChannelHeader({
   const openSearch = useAppStore((s) => s.openSearch);
   const clearBuffer = useAppStore((s) => s.clearBuffer);
   const openSetup = useAppStore((s) => s.openSetup);
+
+  // Only an op can give a channel a voice room, and only where the server
+  // keeps channel metadata.
+  const canSetVoice = useAppStore((s) => {
+    const nick = network?.currentNick;
+    if (channel === undefined || !s.features.calls || !nick) return false;
+    if (!network.capsEnabled.includes("draft/metadata-2")) return false;
+    const self = s.members[targetKey(channel.network, channel.name)]?.find((m) =>
+      sameTarget(m.nick, nick),
+    );
+    return self !== undefined && groupOf(self) === "operators";
+  });
+  const hasVoice = useAppStore((s) =>
+    channel === undefined ? false : s.voiceRooms[targetKey(channel.network, channel.name)] !== undefined,
+  );
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [topicExpanded, setTopicExpanded] = useState(false);
@@ -191,6 +207,24 @@ export function ChannelHeader({
                       {rosterShown ? "Hide member list" : "Show member list"}
                     </MenuItem>
                     <MenuItem onClick={() => setInviting(true)}>Invite</MenuItem>
+                    {canSetVoice && (
+                      <MenuItem
+                        onClick={() => {
+                          setError(null);
+                          ipc
+                            .setChannelVoice(channel.network, channel.name, !hasVoice)
+                            .then(closeMenu, (reason: unknown) => {
+                              setError(
+                                typeof reason === "string"
+                                  ? reason
+                                  : "The voice room could not be changed.",
+                              );
+                            });
+                        }}
+                      >
+                        {hasVoice ? "Remove the voice room" : "Give this channel a voice room"}
+                      </MenuItem>
+                    )}
                     <MenuItem
                       onClick={() => {
                         closeMenu();
@@ -208,6 +242,11 @@ export function ChannelHeader({
                     >
                       Clear buffer
                     </MenuItem>
+                    {error !== null && (
+                      <p role="alert" className="px-2 pt-1 text-[var(--danger)]">
+                        {error}
+                      </p>
+                    )}
                   </>
                 )}
               </div>

@@ -114,6 +114,31 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
     return peer && { call: running, peer, self };
   }, [running, members, self]);
 
+  const voiceRoom = useAppStore((s) =>
+    key === null || !s.features.calls ? undefined : s.voiceRooms[key],
+  );
+  const room = useMemo(() => {
+    if (voiceRoom === undefined) return undefined;
+    const people = voiceRoom.people.flatMap((person) => {
+      const member = members.find((m) => sameTarget(m.nick, person.nick));
+      return member ? [{ member, person }] : [];
+    });
+    return { room: voiceRoom, people, self };
+  }, [voiceRoom, members, self]);
+  const toggleRoom = useCallback(
+    (join: boolean) => {
+      if (channel === undefined) return;
+      setActionError(null);
+      const run = join
+        ? ipc.joinVoiceRoom(channel.network, channel.name)
+        : ipc.leaveVoiceRoom(channel.network);
+      run.catch((reason: unknown) => {
+        setActionError(typeof reason === "string" ? reason : "The voice room could not be changed.");
+      });
+    },
+    [channel],
+  );
+
   const openMemberMenu = useCallback(
     (member: Member, x: number, y: number) => {
       if (channel === undefined) return;
@@ -290,6 +315,8 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
             joined={joined.listed}
             joinedCount={joined.count}
             call={call}
+            room={room}
+            onRoom={toggleRoom}
             onShowCall={showCall}
             now={now}
             onSelect={(member) => {

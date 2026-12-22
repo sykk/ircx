@@ -746,6 +746,19 @@ function SidebarRow({
       ? s.draftText[row.id]
       : undefined,
   );
+  // A channel's voice room, once somebody is in it.
+  const room = useAppStore((s) =>
+    channel !== null && s.features.calls ? s.voiceRooms[row.id] : undefined,
+  );
+  const inVoice =
+    room === undefined
+      ? []
+      : [
+          ...(room.joined && network?.currentNick
+            ? [{ nick: network.currentNick, speaking: false }]
+            : []),
+          ...room.people,
+        ];
   const lostAt = useAppStore((s) =>
     offline && network !== undefined ? s.disconnectedAt[network.id] : undefined,
   );
@@ -754,7 +767,10 @@ function SidebarRow({
   let said = "";
   if (preview !== undefined) {
     const { now } = preview;
-    if (call) {
+    if (inVoice.length > 0) {
+      second = <VoiceLine count={inVoice.length} joined={room?.joined ?? false} />;
+      said = `${room?.joined ? "you're in voice" : "in voice"}: ${inVoice.map((person) => person.nick).join(", ")}`;
+    } else if (call) {
       second = <CallLine call={call} />;
       said = callSpoken(call);
     } else if (draft) {
@@ -828,7 +844,13 @@ function SidebarRow({
         // `min-w-0` so a long preview truncates rather than widening the row
         // and pushing its menu past the sidebar's edge.
         "flex w-full min-w-0 items-center gap-2 rounded-[var(--radius-sm)] pr-2.5 pl-2 text-left",
-        second ? "h-[46px]" : compact ? "h-6" : "h-[30px]",
+        inVoice.length > 0
+          ? "py-1.5"
+          : second
+            ? "h-[46px]"
+            : compact
+              ? "h-6"
+              : "h-[30px]",
         // One line has nowhere for the close button but beside its marks.
         !second && "group-hover:pr-7 group-has-[:focus-visible]:pr-7",
       )}
@@ -873,6 +895,24 @@ function SidebarRow({
           <span className="flex items-center gap-1.5">
             {second}
             {marks}
+          </span>
+        )}
+        {inVoice.length > 0 && (
+          <span aria-hidden data-ui="sidebar-voice" className="flex flex-wrap gap-1 pt-0.5">
+            {inVoice.map((person) => (
+              <span
+                key={person.nick}
+                className={clsx(
+                  "max-w-full truncate rounded-[var(--radius-sm)] border px-1 text-[10.5px] leading-[1.5]",
+                  person.speaking
+                    ? "border-[var(--state-connected)]"
+                    : "border-[var(--border-subtle)]",
+                )}
+                style={{ color: nickColor(person.nick) }}
+              >
+                {person.nick}
+              </span>
+            ))}
           </span>
         )}
       </span>
@@ -936,6 +976,23 @@ function SecondLine({ faint, children }: { faint?: boolean; children: ReactNode 
       )}
     >
       {children}
+    </span>
+  );
+}
+
+/** The second line given over to a channel's voice room. */
+function VoiceLine({ count, joined }: { count: number; joined: boolean }) {
+  return (
+    <span
+      aria-hidden
+      data-ui="sidebar-call"
+      className={clsx(
+        "flex min-w-0 flex-1 items-center gap-1 text-[11px] leading-[1.35]",
+        joined ? "text-[var(--accent)]" : "text-[var(--text-muted)]",
+      )}
+    >
+      <Icon name="voice" size={12} />
+      <span className="truncate tabular-nums">Voice · {count}</span>
     </span>
   );
 }

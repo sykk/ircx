@@ -19,6 +19,7 @@ import {
 } from "@/lib/theme";
 import {
   SERVER_TARGET,
+  type ArchiveScope,
   type BuildFeatures,
   type ChatMessage,
   type IrcxEvent,
@@ -134,6 +135,10 @@ export interface AppActions {
   /** Records a line as sent in this conversation, for the composer to recall. */
   rememberInput: (network: string, target: string, text: string) => void;
   setDraftPresence: (network: string, target: string, present: boolean) => void;
+  /** Takes the archive's last lines at startup; newer ones already held win. */
+  seedLastLines: (lines: ChatMessage[]) => void;
+  /** Drops the previews a deletion took the history of. */
+  forgetLastLines: (scope: ArchiveScope) => void;
   setBookmarked: (network: string, target: string, message: string, active: boolean) => void;
 
   /** Hides or shows one pane's member list, leaving every other pane alone. */
@@ -164,6 +169,7 @@ export interface AppActions {
   toggleNetworkCollapsed: (network: string) => void;
   setSidebarWidth: (px: number) => void;
   setSidebarCompact: (compact: boolean) => void;
+  setSidebarPreviews: (previews: boolean) => void;
   setSidebarFilter: (filter: SidebarFilter) => void;
   setPinnedNetworks: (networks: string[]) => void;
   togglePinnedNetwork: (network: string) => void;
@@ -200,6 +206,7 @@ const initialState: AppState = {
   replyTo: {},
   inputHistory: {},
   drafts: {},
+  lastLines: {},
   bookmarks: {},
   rawLog: {},
   channelList: {},
@@ -230,6 +237,7 @@ const initialState: AppState = {
   collapsedNetworks: {},
   sidebarWidth: 240,
   sidebarCompact: false,
+  sidebarPreviews: true,
   sidebarFilter: null,
   pinnedNetworks: [],
   pinnedTargets: [],
@@ -685,6 +693,27 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
       return { drafts };
     }),
 
+  seedLastLines: (lines) =>
+    set((s) => {
+      let lastLines = s.lastLines;
+      for (const line of lines) {
+        const key = targetKey(line.network, line.target);
+        const next = newerLine(lastLines[key], [line]);
+        if (next !== lastLines[key]) lastLines = { ...lastLines, [key]: next! };
+      }
+      return lastLines === s.lastLines ? {} : { lastLines };
+    }),
+
+  forgetLastLines: (scope) =>
+    set((s) => {
+      if (scope.type === "everything") return { lastLines: {} };
+      if (scope.type === "network") return { lastLines: dropByNetwork(s.lastLines, scope.network) };
+      const key = targetKey(scope.network, scope.target);
+      if (!(key in s.lastLines)) return {};
+      const { [key]: _forgotten, ...lastLines } = s.lastLines;
+      return { lastLines };
+    }),
+
   setBookmarked: (network, target, message, active) =>
     set((s) => {
       const key = targetKey(network, target);
@@ -749,6 +778,7 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
   setSidebarWidth: (px) => set({ sidebarWidth: Math.min(400, Math.max(180, px)) }),
 
   setSidebarCompact: (compact) => set({ sidebarCompact: compact }),
+  setSidebarPreviews: (previews) => set({ sidebarPreviews: previews }),
 
   setSidebarFilter: (sidebarFilter) => set({ sidebarFilter }),
 
@@ -1159,6 +1189,7 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
         replyTo: dropByNetwork(s.replyTo, event.network),
         inputHistory: dropByNetwork(s.inputHistory, event.network),
         drafts: dropByNetwork(s.drafts, event.network),
+        lastLines: dropByNetwork(s.lastLines, event.network),
         rawLog,
         channelList,
         recent: s.recent.filter((key) => !key.startsWith(prefix)),
@@ -1219,8 +1250,10 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       const focused = s.activeViewId ? s.views[s.activeViewId] : undefined;
       const isActive =
         focused?.network === event.network && focused.target === event.target;
+      const line = newerLine(s.lastLines[key], fresh);
 
       return {
+        ...(line === s.lastLines[key] ? {} : { lastLines: { ...s.lastLines, [key]: line! } }),
         timelines: {
           ...s.timelines,
           [key]: {
@@ -1243,7 +1276,14 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       // message, and dropping it loses the only copy there may ever be.
       if (at === -1) messages.splice(insertionPoint(messages, event.message), 0, event.message);
       else messages[at] = event.message;
-      return { timelines: { ...s.timelines, [key]: { ...timeline, messages } } };
+      const preview = s.lastLines[key];
+      return {
+        timelines: { ...s.timelines, [key]: { ...timeline, messages } },
+        // An edit or an echo of the line the preview shows is the same line.
+        ...(preview?.id === event.message.id
+          ? { lastLines: { ...s.lastLines, [key]: event.message } }
+          : {}),
+      };
     }
 
     case "messageRedacted": {
@@ -1259,7 +1299,14 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       const messages = timeline.messages.slice();
       // The words go here as well as in the archive.
       messages[at] = { ...held, text: "", redactedBy: event.by };
-      return { timelines: { ...s.timelines, [key]: { ...timeline, messages } } };
+      const preview = s.lastLines[key];
+      return {
+        timelines: { ...s.timelines, [key]: { ...timeline, messages } },
+        // And out of the sidebar, which would otherwise keep quoting them.
+        ...(preview?.id === held.id
+          ? { lastLines: { ...s.lastLines, [key]: messages[at]! } }
+          : {}),
+      };
     }
 
     case "reactionChanged": {
@@ -1319,14 +1366,16 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       const key = targetKey(event.network, event.name);
       const { [key]: _dropped, ...channels } = s.channels;
       const { [key]: _draft, ...drafts } = s.drafts;
-      return { channels, drafts, ...dropPanesOn(s, event.network, event.name) };
+      const { [key]: _line, ...lastLines } = s.lastLines;
+      return { channels, drafts, lastLines, ...dropPanesOn(s, event.network, event.name) };
     }
 
     case "queryRemoved": {
       const key = targetKey(event.network, event.nick);
       const { [key]: _dropped, ...queries } = s.queries;
       const { [key]: _draft, ...drafts } = s.drafts;
-      return { queries, drafts, ...dropPanesOn(s, event.network, event.nick) };
+      const { [key]: _line, ...lastLines } = s.lastLines;
+      return { queries, drafts, lastLines, ...dropPanesOn(s, event.network, event.nick) };
     }
 
     /** The person renamed, so the conversation goes with them. */
@@ -1345,6 +1394,7 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
         typing: moveKey(s.typing, from, to),
         replyTo: moveKey(s.replyTo, from, to),
         drafts: moveKey(s.drafts, from, to),
+        lastLines: moveKey(s.lastLines, from, to),
         recent: s.recent.map((held) => (held === from ? to : held)),
         pinnedTargets: s.pinnedTargets.map((held) => (held === from ? to : held)),
         views: Object.fromEntries(
@@ -1578,6 +1628,27 @@ function forgetPageBacks(
     forgot = true;
   }
   return forgot ? next : timelines;
+}
+
+/** What somebody said, as opposed to a join, a mode, or the client's own note. */
+function isSaid(message: ChatMessage): boolean {
+  return message.kind === "privmsg" || message.kind === "notice" || message.kind === "action";
+}
+
+/** The newer of `held` and the newest said line in `arriving`, by timestamp:
+ * a page of old history arriving after a live line leaves the live line. */
+function newerLine(
+  held: ChatMessage | undefined,
+  arriving: readonly ChatMessage[],
+): ChatMessage | undefined {
+  let newest = held;
+  for (const message of arriving) {
+    if (!isSaid(message)) continue;
+    if (newest === undefined || Date.parse(message.timestamp) >= Date.parse(newest.timestamp)) {
+      newest = message;
+    }
+  }
+  return newest;
 }
 
 function dropByNetwork<T>(map: Record<string, T>, network: string): Record<string, T> {

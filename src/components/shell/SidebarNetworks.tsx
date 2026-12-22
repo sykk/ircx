@@ -17,9 +17,13 @@ import { useHangingMenu } from "@/components/common/hangingMenu";
 import { OverflowIcon } from "@/components/header/icons";
 import { useAppStore } from "@/store";
 import { sameTarget, targetKey, type TargetKey } from "@/store/keys";
-import { useActiveTarget } from "@/store/selectors";
+import { splitOnHighlight, useActiveTarget, type HighlightRule } from "@/store/selectors";
 import type { SidebarFilter } from "@/store/types";
-import { SERVER_TARGET, type Channel, type Network, type Query } from "@/types";
+import { SERVER_TARGET, type Channel, type ChatMessage, type Network, type Query } from "@/types";
+import { plainText } from "@/components/timeline/Markdown";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
+import { longAgo, shortAgo } from "@/lib/ago";
+import { nickColor } from "@/lib/nickColor";
 import { connectionColor, connectionDetail, connectionLabel } from "./connection";
 
 type Row =
@@ -68,6 +72,13 @@ export function SidebarNetworks() {
   const drafts = useAppStore((s) => s.drafts);
   const collapsedNetworks = useAppStore((s) => s.collapsedNetworks);
   const compact = useAppStore((s) => s.sidebarCompact);
+  // A compact sidebar is one line a row by definition, so it has no room for
+  // the second.
+  const previews = useAppStore((s) => s.sidebarPreviews) && !compact;
+  const lastLines = useAppStore((s) => s.lastLines);
+  const highlightWords = useAppStore((s) => s.highlightWords);
+  const hushedNicks = useAppStore((s) => s.hushedNicks);
+  const now = useMinuteClock();
   const filter = useAppStore((s) => s.sidebarFilter);
   const pinnedNetworks = useAppStore((s) => s.pinnedNetworks);
   const pinnedTargets = useAppStore((s) => s.pinnedTargets);
@@ -327,6 +338,7 @@ export function SidebarNetworks() {
             onCollapse={() => toggleNetworkCollapsed(row.network.id)}
             registerButton={registerButton}
             compact={compact}
+            header={previews}
           />
           <NetworkMenu
             network={row.network}
@@ -384,6 +396,19 @@ export function SidebarNetworks() {
           compact={compact}
           level={networkLabel ? 1 : 2}
           networkLabel={networkLabel}
+          preview={
+            previews
+              ? {
+                  line: lastLines[row.id],
+                  now,
+                  rule: {
+                    nick: networks[conversation.network]?.currentNick ?? null,
+                    words: highlightWords,
+                    hushed: hushedNicks,
+                  },
+                }
+              : undefined
+          }
         />
         <CloseButton
           label={
@@ -553,7 +578,13 @@ function NetworkRow({
   onCollapse,
   registerButton,
   compact,
-}: RowProps & { row: Extract<Row, { kind: "network" }>; onCollapse: () => void }) {
+  header,
+}: RowProps & {
+  row: Extract<Row, { kind: "network" }>;
+  onCollapse: () => void;
+  /** Set small, as a heading over two-line rows rather than one row among them. */
+  header: boolean;
+}) {
   const detail = connectionDetail(row.network.status);
   const currentNick =
     row.network.currentNick !== null && row.network.currentNick !== row.network.configuredNick
@@ -573,7 +604,10 @@ function NetworkRow({
       aria-label={`${row.network.name}, ${connectionLabel(row.network.status)}${detail ? `, ${detail}` : ""}${currentNick ? `, current nick ${currentNick}` : ""}${row.pinned ? ", pinned" : ""}`}
       title={`Server messages from ${row.network.name}`}
       className={clsx(
-        "flex min-w-0 flex-1 items-center gap-2 px-3 text-[12px] font-medium text-[var(--text-primary)]",
+        "flex min-w-0 flex-1 items-center gap-2 px-3",
+        header
+          ? "text-[11px] font-semibold text-[var(--text-muted)]"
+          : "text-[12px] font-medium text-[var(--text-primary)]",
         compact ? "h-6" : "h-8",
       )}
     >
@@ -630,11 +664,17 @@ function SidebarRow({
   compact,
   level,
   networkLabel,
+  preview,
 }: RowProps & {
   row: Exclude<Row, { kind: "network" }>;
   level: 1 | 2;
   networkLabel: string | undefined;
+  /** Undefined when previews are off; `line` undefined when nothing has been
+   * said there that this client kept. */
+  preview: Preview | undefined;
 }) {
+  const line = preview?.line;
+  const twoLines = line !== undefined;
   const shared = {
     "data-row-id": row.id,
     role: "treeitem",
@@ -650,30 +690,34 @@ function SidebarRow({
         {...shared}
         aria-level={level}
         aria-selected={selected}
-        aria-label={`${row.query.nick}${networkLabel ? `, network ${networkLabel}` : ""}${row.query.online ? "" : ", offline"}${row.draft ? ", draft" : ""}${row.pinned ? ", pinned" : ""}`}
-        className={rowClass(selected, compact)}
+        aria-label={`${row.query.nick}${networkLabel ? `, network ${networkLabel}` : ""}${row.query.online ? "" : ", offline"}${row.draft ? ", draft" : ""}${row.pinned ? ", pinned" : ""}${line && preview ? `, ${spoken(line, preview.now, true)}` : ""}`}
+        className={rowClass(selected, compact, twoLines)}
       >
-        {/* Where a channel draws its sigil, a query draws whether the other
-            person is there — the network's own dot belonged here only while
-            queries were listed away from the network they are on. */}
-        <Dot
-          color={row.query.online ? "var(--state-connected)" : "var(--state-disconnected)"}
-        />
-        {/* Quieter rather than badged. `online` is false only because a quit
-            was seen and nothing has been heard since. */}
-        <span
-          className="truncate"
-          style={row.query.online ? undefined : { color: "var(--text-muted)" }}
-        >
-          {row.query.nick}
+        <span className="flex w-full min-w-0 items-center gap-2">
+          {/* Where a channel draws its sigil, a query draws whether the other
+              person is there — the network's own dot belonged here only while
+              queries were listed away from the network they are on. */}
+          <Dot
+            color={row.query.online ? "var(--state-connected)" : "var(--state-disconnected)"}
+          />
+          {/* Quieter rather than badged. `online` is false only because a quit
+              was seen and nothing has been heard since. */}
+          <span
+            className="truncate"
+            style={row.query.online ? undefined : { color: "var(--text-muted)" }}
+          >
+            {row.query.nick}
         </span>
         <span className="flex-1" />
         {networkLabel && <NetworkTag name={networkLabel} />}
+        {line && preview && <When line={line} now={preview.now} />}
         {row.draft && <DraftMark />}
         {row.pinned && <PinnedMark />}
         {row.query.muted && <MutedMark />}
         <CallMark network={row.query.network} nick={row.query.nick} />
         {row.query.unread > 0 && <Badge count={row.query.unread} />}
+        </span>
+        {line && preview && <PreviewLine line={line} rule={preview.rule} sender={false} />}
       </button>
     );
   }
@@ -686,15 +730,17 @@ function SidebarRow({
       {...shared}
       aria-level={level}
       aria-selected={selected}
-      aria-label={`${name}${networkLabel ? `, network ${networkLabel}` : ""}${restricted ? ", restricted" : ""}${row.draft ? ", draft" : ""}${row.pinned ? ", pinned" : ""}`}
-      className={rowClass(selected, compact)}
+      aria-label={`${name}${networkLabel ? `, network ${networkLabel}` : ""}${restricted ? ", restricted" : ""}${row.draft ? ", draft" : ""}${row.pinned ? ", pinned" : ""}${line && preview ? `, ${spoken(line, preview.now, false)}` : ""}`}
+      className={rowClass(selected, compact, twoLines)}
     >
-      <span className="flex w-2 shrink-0 justify-center text-[var(--text-faint)]">
-        {channelSigil(name)}
+      <span className="flex w-full min-w-0 items-center gap-2">
+        <span className="flex w-2 shrink-0 justify-center text-[var(--text-faint)]">
+          {channelSigil(name)}
       </span>
       <span className="truncate">{stripSigil(name)}</span>
       <span className="flex-1" />
       {networkLabel && <NetworkTag name={networkLabel} />}
+      {line && preview && <When line={line} now={preview.now} />}
       {row.draft && <DraftMark />}
       {row.pinned && <PinnedMark />}
       {restricted && (
@@ -707,7 +753,91 @@ function SidebarRow({
       {row.channel.highlights === 0 && row.channel.unread > 0 && (
         <UnreadMark count={row.channel.unread} />
       )}
+      </span>
+      {line && preview && <PreviewLine line={line} rule={preview.rule} sender />}
     </button>
+  );
+}
+
+interface Preview {
+  line: ChatMessage | undefined;
+  now: number;
+  /** Whose name, and which words, are the reader's own on this network. */
+  rule: HighlightRule;
+}
+
+/** The row read aloud: who said what, and when, so a screen reader hears what
+ * the second line shows. */
+function spoken(line: ChatMessage, now: number, query: boolean): string {
+  const when = longAgo(line.timestamp, now);
+  if (line.redactedBy) return `last message removed, ${when}`;
+  const who = line.sender.isSelf ? "you" : line.sender.nick;
+  const said = plainText(line.text);
+  return query && !line.sender.isSelf ? `${said}, ${when}` : `${who}: ${said}, ${when}`;
+}
+
+/** When the line was said, beside the name it was said under. */
+function When({ line, now }: { line: ChatMessage; now: number }) {
+  return (
+    <span
+      aria-hidden
+      className="shrink-0 text-[10px] text-[var(--text-faint)] tabular-nums"
+      title={new Date(line.timestamp).toLocaleString()}
+    >
+      {shortAgo(line.timestamp, now)}
+    </span>
+  );
+}
+
+/** The second line: who spoke, in their colour, and what they said, with the
+ * reader's own name marked where it was said. `sender` is off for a query,
+ * where everything is from the one person the row already names, except what
+ * the reader said there themselves. */
+function PreviewLine({
+  line,
+  rule,
+  sender,
+}: {
+  line: ChatMessage;
+  rule: HighlightRule;
+  sender: boolean;
+}) {
+  const redacted = Boolean(line.redactedBy);
+  const who = line.sender.isSelf ? "you" : line.sender.nick;
+  const named = sender || line.sender.isSelf;
+  const text = redacted ? "" : plainText(line.text);
+  return (
+    <span
+      aria-hidden
+      data-ui="sidebar-preview"
+      className="block w-full min-w-0 truncate pl-4 text-[11px] text-[var(--text-muted)]"
+    >
+      {named && (
+        <span style={line.sender.isSelf ? undefined : { color: nickColor(line.sender.nick) }}>
+          {line.kind === "action" ? `* ${who} ` : `${who}: `}
+        </span>
+      )}
+      {!named && line.kind === "action" && `* ${who} `}
+      {redacted ? (
+        <em className="text-[var(--text-faint)]">message removed</em>
+      ) : line.sender.isSelf ? (
+        text
+      ) : (
+        splitOnHighlight(text, rule).map((run, index) =>
+          run.mine ? (
+            <mark
+              key={index}
+              className="rounded-[var(--radius-sm)] px-0.5"
+              style={{ background: "var(--accent-muted)", color: "var(--text-primary)" }}
+            >
+              {run.text}
+            </mark>
+          ) : (
+            <span key={index}>{run.text}</span>
+          ),
+        )
+      )}
+    </span>
   );
 }
 
@@ -1025,10 +1155,13 @@ function MenuItem({ onClick, children }: { onClick: () => void; children: ReactN
   );
 }
 
-function rowClass(selected: boolean, compact: boolean): string {
+function rowClass(selected: boolean, compact: boolean, twoLines = false): string {
   return clsx(
-    "flex w-full items-center gap-2 rounded-[var(--radius-sm)] pr-3 pl-5 text-[12px]",
-    compact ? "h-6" : "h-7",
+    // `min-w-0` so a long preview truncates rather than widening the row and
+    // pushing its menu past the sidebar's edge.
+    "flex w-full min-w-0 rounded-[var(--radius-sm)] pr-3 pl-5 text-left text-[12px]",
+    twoLines ? "flex-col justify-center gap-0.5 py-1" : "items-center gap-2",
+    twoLines ? "min-h-11" : compact ? "h-6" : "h-7",
     selected
       ? "bg-[var(--surface-active)] text-[var(--text-primary)]"
       : "text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]",

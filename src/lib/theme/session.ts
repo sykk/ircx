@@ -26,7 +26,12 @@ import {
   storePresentationChoices,
   storedPresentationChoices,
 } from "./presentation";
-import { storeSidebarCompact, storedSidebarCompact } from "./sidebar";
+import {
+  storeSidebarCompact,
+  storeSidebarPreviews,
+  storedSidebarCompact,
+  storedSidebarPreviews,
+} from "./sidebar";
 import {
   type Typography,
   type TypographyChoices,
@@ -52,6 +57,7 @@ export function adoptAppearance(): void {
   const presentationChoices = storedPresentationChoices();
   const typographyChoices = storedTypographyChoices();
   const sidebarCompact = storedSidebarCompact();
+  const sidebarPreviews = storedSidebarPreviews();
 
   useAppStore.setState({
     themeId: wanted,
@@ -59,6 +65,7 @@ export function adoptAppearance(): void {
     overrides,
     classicEdits: storedClassicEdits(),
     sidebarCompact,
+    sidebarPreviews,
   });
   useAppStore.getState().setPresentationChoices(presentationChoices);
   useAppStore.getState().setTypographyChoices(typographyChoices);
@@ -91,6 +98,11 @@ export function selectDensity(id: DensityId): void {
 export function selectSidebarCompact(compact: boolean): void {
   useAppStore.getState().setSidebarCompact(compact);
   storeSidebarCompact(compact);
+}
+
+export function selectSidebarPreviews(previews: boolean): void {
+  useAppStore.getState().setSidebarPreviews(previews);
+  storeSidebarPreviews(previews);
 }
 
 /** One field of the presentation, recorded as the reader's choice and merged over their others. */

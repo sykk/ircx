@@ -82,7 +82,12 @@ export {
 } from "./session";
 export { lookChanges, themeFolder, themeFromLook } from "./saveAs";
 export type { Look } from "./saveAs";
-export { storeSidebarCompact, storedSidebarCompact } from "./sidebar";
+export {
+  storeSidebarCompact,
+  storeSidebarPreviews,
+  storedSidebarCompact,
+  storedSidebarPreviews,
+} from "./sidebar";
 export { TOKEN_CATALOGUE, TOKEN_GROUPS } from "./tokens";
 export type { TokenKind, TokenSpec } from "./tokens";
 export {

@@ -21,7 +21,13 @@ import {
   type TimelineAlign,
   type TimelineMeasure,
 } from "@/lib/theme";
-import { selectDensity, selectPresentation, selectSidebarCompact, selectTypography } from "@/lib/theme/session";
+import {
+  selectDensity,
+  selectPresentation,
+  selectSidebarCompact,
+  selectSidebarPreviews,
+  selectTypography,
+} from "@/lib/theme/session";
 import { useAppStore } from "@/store";
 
 /* The settings of the Appearance page, one component each. */
@@ -91,6 +97,18 @@ export function CompactSidebarField() {
       hint="Fits more networks and conversations without reducing text size."
       checked={compact}
       onChange={selectSidebarCompact}
+    />
+  );
+}
+
+export function SidebarPreviewsField() {
+  const previews = useAppStore((s) => s.sidebarPreviews);
+  return (
+    <CheckField
+      label="Message previews in the sidebar"
+      hint="Shows each conversation's last line under its name. Turn it off before sharing your screen."
+      checked={previews}
+      onChange={selectSidebarPreviews}
     />
   );
 }

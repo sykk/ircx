@@ -10,6 +10,7 @@ import {
   ClockFormatField,
   CompactRunsField,
   CompactSidebarField,
+  SidebarPreviewsField,
   DensityControl,
   IrcFormattingField,
   MeasureField,
@@ -135,7 +136,12 @@ function settingsFor(part: PartId, theme: Theme, modern: boolean): ReactNode {
         </>
       );
     case "window":
-      return <CompactSidebarField />;
+      return (
+        <>
+          <CompactSidebarField />
+          <SidebarPreviewsField />
+        </>
+      );
     case "mention":
     case "system":
       return null;

@@ -58,6 +58,32 @@ impl Store {
         }
     }
 
+    /// The newest thing somebody said in each of `targets`, for the sidebar's
+    /// preview of it. Joins, modes and the client's own notes are passed over:
+    /// a preview reading "kade joined" says nothing about the conversation. A
+    /// conversation with nothing said in it, or kept nowhere, is left out.
+    pub fn last_lines(&self, targets: &[(String, String)]) -> Result<Vec<ChatMessage>, StoreError> {
+        let conn = self.reading();
+        let sql = format!(
+            r#"SELECT {columns}
+             FROM messages m
+             WHERE m.network = ?1 AND m.target = ?2 COLLATE NOCASE
+               AND m.kind IN ('"privmsg"', '"notice"', '"action"')
+             ORDER BY m.timestamp DESC, m.id DESC
+             LIMIT 1"#,
+            columns = message::COLUMNS,
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let mut lines = Vec::new();
+        for (network, target) in targets {
+            let mut rows = stmt.query(params![network, target])?;
+            if let Some(row) = rows.next()? {
+                lines.push(message::from_row(row)?);
+            }
+        }
+        Ok(lines)
+    }
+
     /// Oldest first, so a caller can render the page in order.
     pub fn load_history(&self, req: &HistoryRequest) -> Result<Vec<ChatMessage>, StoreError> {
         let conn = self.reading();
@@ -450,4 +476,69 @@ fn keeps_anything(conn: &Connection, network: &str, target: &str) -> Result<bool
         .map(Some)
         .or(Some(None));
     Ok(!matches!(days, Some(Some(0))))
+}
+
+#[cfg(test)]
+mod tests {
+    use ircx_ipc::{Delivery, EncryptionState, MessageKind, MessageSource, Sender};
+
+    use super::*;
+
+    /// `at` is the minutes past ten on one morning, which is all the order needs.
+    fn said(id: &str, target: &str, kind: MessageKind, at: u32, text: &str) -> ChatMessage {
+        ChatMessage {
+            id: id.into(),
+            id_is_local: false,
+            network: "libera".into(),
+            target: target.into(),
+            kind,
+            sender: Sender {
+                nick: "sable".into(),
+                user: None,
+                host: None,
+                account: None,
+                is_self: false,
+            },
+            timestamp: format!("2026-12-22T10:{at:02}:00.000Z"),
+            timestamp_is_local: false,
+            text: text.into(),
+            tags: vec![],
+            reply_to: None,
+            batch: None,
+            delivery: Delivery::Delivered,
+            reactions: vec![],
+            attachments: vec![],
+            encryption: EncryptionState::Plaintext,
+            raw: String::new(),
+            source: MessageSource::Live,
+            redacted_by: None,
+        }
+    }
+
+    /// The preview is what was last said, not the join that came after it,
+    /// and a conversation with nothing said is left out rather than empty.
+    #[test]
+    fn the_last_line_is_the_newest_thing_said() {
+        let store = Store::open_in_memory().expect("in-memory store");
+        store
+            .append_messages(&[
+                said("1", "#ircx", MessageKind::Privmsg, 0, "first"),
+                said("2", "#ircx", MessageKind::Action, 1, "waves"),
+                said("3", "#ircx", MessageKind::Join, 2, ""),
+                said("4", "#quiet", MessageKind::Join, 3, ""),
+            ])
+            .unwrap();
+
+        let lines = store
+            .last_lines(&[
+                ("libera".into(), "#IRCX".into()),
+                ("libera".into(), "#quiet".into()),
+                ("libera".into(), "#nowhere".into()),
+            ])
+            .unwrap();
+
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].id, "2");
+        assert_eq!(lines[0].text, "waves");
+    }
 }

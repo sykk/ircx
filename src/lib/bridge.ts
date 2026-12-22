@@ -155,6 +155,7 @@ async function loadSnapshot(): Promise<void> {
   for (const query of snapshot.queries) applyEvent({ type: "queryUpdated", query });
   for (const transfer of transfers) applyEvent({ type: "transferUpdated", transfer });
   for (const call of calls) applyEvent({ type: "callUpdated", call });
+  useAppStore.getState().seedLastLines(snapshot.lastLines);
   for (const draft of snapshot.drafts) {
     useAppStore.getState().setDraftPresence(draft.network, draft.target, true);
   }

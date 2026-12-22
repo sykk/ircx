@@ -132,6 +132,9 @@ pub struct AppSnapshot {
     pub channels: Vec<Channel>,
     pub queries: Vec<Query>,
     pub drafts: Vec<DraftTarget>,
+    /// The newest thing said in each conversation the archive holds, for the
+    /// sidebar's preview line until something newer arrives.
+    pub last_lines: Vec<ChatMessage>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

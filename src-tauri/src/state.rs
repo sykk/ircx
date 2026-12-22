@@ -143,6 +143,7 @@ impl App {
                 .into_iter()
                 .map(|(network, target)| ircx_ipc::DraftTarget { network, target })
                 .collect(),
+            last_lines: Vec::new(),
         };
 
         for config in configs {
@@ -160,6 +161,24 @@ impl App {
                 }
                 Err(_) => snapshot.networks.push(offline(&id, &config)),
             }
+        }
+
+        // A preview that cannot be read leaves the row on one line; it is not
+        // a reason to refuse the window everything else.
+        let targets: Vec<(String, String)> = snapshot
+            .channels
+            .iter()
+            .map(|channel| (channel.network.clone(), channel.name.clone()))
+            .chain(
+                snapshot
+                    .queries
+                    .iter()
+                    .map(|query| (query.network.clone(), query.nick.clone())),
+            )
+            .collect();
+        match self.store.last_lines(&targets) {
+            Ok(lines) => snapshot.last_lines = lines,
+            Err(error) => warn!(%error, "could not read the sidebar's last lines"),
         }
 
         Ok(snapshot)

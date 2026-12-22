@@ -45,6 +45,7 @@ export const SEED = `
     encryption: "plaintext",
     raw: "",
     source: "live",
+    redactedBy: null,
   });
 
   // Stands in for what the previewer returns, which is a PNG. Any bytes the
@@ -180,6 +181,12 @@ export const SEED = `
     ],
     queries: [{ network: "net1", nick: "sable", account: "sable", unread: 0, online: true, muted: false }],
     drafts: [],
+    // What the archive would answer: the newest thing said in each.
+    lastLines: Object.values(history)
+      .map((lines) =>
+        [...lines].reverse().find((m) => ["privmsg", "notice", "action"].includes(m.kind)),
+      )
+      .filter((line) => line !== undefined),
   };
 
   // \`&video=1\` makes it a video call, its pictures a moving test pattern.

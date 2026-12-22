@@ -90,3 +90,13 @@ pub fn cameras() -> Vec<ircx_ipc::MediaDevice> {
         })
         .collect()
 }
+
+/// A microphone open on its own for Settings' test; dropping it closes it.
+#[cfg(feature = "calls")]
+pub use ircx_media::devices::Listening;
+
+/// Opens the microphone, by id or the system's choice, to show its level.
+#[cfg(feature = "calls")]
+pub fn listen_to_microphone(input: Option<String>) -> Result<Listening, String> {
+    ircx_media::devices::listen(input).map_err(|error| error.to_string())
+}

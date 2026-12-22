@@ -273,6 +273,21 @@ export const SEED = `
     set_call_muted: () => null,
     set_call_camera: () => null,
     list_cameras: () => [{ id: "0", name: "Integrated Camera" }],
+    // A voice that rises and falls, so the meter can be watched moving.
+    test_microphone: ({ onLevel }) => {
+      clearInterval(watching.microphone);
+      let index = 0;
+      watching.microphone = setInterval(() => {
+        const send = window["_" + onLevel.id];
+        if (send) send({ index: index, message: Math.abs(Math.sin(index / 6)) * 0.7 });
+        index += 1;
+      }, 40);
+      return null;
+    },
+    stop_microphone_test: () => {
+      clearInterval(watching.microphone);
+      return null;
+    },
     watch_call_video: ({ id, onPicture }) => {
       clearInterval(watching[id]);
       let index = 0;

@@ -465,4 +465,41 @@ mod tests {
         );
         assert!(decoder.decode(b"not vp8 at all").is_err());
     }
+
+    /// What one frame costs to encode and decode at the call's size, for
+    /// docs/measurements.md. Ignored: a measurement, not a test. Run with
+    /// `--release --ignored --nocapture` on an otherwise quiet machine.
+    #[cfg(feature = "video")]
+    #[test]
+    #[ignore]
+    fn measure_vp8_per_frame() {
+        use crate::vpx::{Decoder, Encoder};
+        use std::time::{Duration, Instant};
+        const FRAMES: u32 = 24 * 20;
+        let frames: Vec<Frame> = (0..FRAMES)
+            .map(|step| test_pattern(WIDTH, HEIGHT, step))
+            .collect();
+        let mut encoder = Encoder::new(WIDTH, HEIGHT, KBPS, FPS * 3).unwrap();
+        let mut decoder = Decoder::new().unwrap();
+        let (mut encoding, mut decoding, mut bytes) = (Duration::ZERO, Duration::ZERO, 0);
+        for (step, frame) in frames.iter().enumerate() {
+            let at = Instant::now();
+            let packets = encoder
+                .encode(frame, step as i64 * 3750, 3750, step == 0)
+                .unwrap();
+            encoding += at.elapsed();
+            for packet in packets {
+                bytes += packet.data.len();
+                let at = Instant::now();
+                decoder.decode(&packet.data).unwrap();
+                decoding += at.elapsed();
+            }
+        }
+        println!(
+            "{FRAMES} frames at {WIDTH}x{HEIGHT}: encode {:.2} ms, decode {:.2} ms a frame, {:.0} kbit/s",
+            encoding.as_secs_f64() * 1000.0 / f64::from(FRAMES),
+            decoding.as_secs_f64() * 1000.0 / f64::from(FRAMES),
+            bytes as f64 * 8.0 / (f64::from(FRAMES) / f64::from(FPS)) / 1000.0,
+        );
+    }
 }

@@ -181,6 +181,21 @@ export const ipc = {
   setCallSettings: (settings: CallSettings) => invoke<void>("set_call_settings", { settings }),
   listAudioDevices: () => invoke<AudioDevices>("list_audio_devices"),
   listCameras: () => invoke<MediaDevice[]>("list_cameras"),
+  /** Opens the microphone alone and hands its level, 0 to 1, to `onLevel`;
+   * a level below 0 means the test is over. Returns a function that stops it. */
+  testMicrophone: (
+    input: string | null,
+    onLevel: (level: number) => void,
+    onError: (reason: unknown) => void,
+  ): (() => void) => {
+    const channel = new Channel<number>();
+    channel.onmessage = onLevel;
+    invoke<void>("test_microphone", { input, onLevel: channel }).catch(onError);
+    return () => {
+      channel.onmessage = () => {};
+      invoke<void>("stop_microphone_test").catch(() => {});
+    };
+  },
   setCallCamera: (network: string, id: string, on: boolean) =>
     invoke<void>("set_call_camera", { network, id, on }),
   /** A call's pictures, each handed to `onPicture` as it arrives, until the

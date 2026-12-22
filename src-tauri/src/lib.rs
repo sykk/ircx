@@ -230,6 +230,8 @@ pub fn run() {
             commands::set_call_settings,
             commands::list_audio_devices,
             commands::list_cameras,
+            commands::test_microphone,
+            commands::stop_microphone_test,
             commands::set_call_camera,
             commands::watch_call_video,
             commands::unwatch_call_video,

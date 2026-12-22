@@ -10,6 +10,7 @@ import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage"
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { ipc, reasonOr } from "@/lib/ipc";
 import type { AudioDevices, CallSettings, MediaDevice } from "@/types";
+import { MicrophoneTest } from "./MicrophoneTest";
 
 /** The select's value for "whatever the system uses". */
 const SYSTEM = "";
@@ -150,6 +151,7 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
                     setSettings({ ...settings, input: input === SYSTEM ? null : input })
                   }
                 />
+                <MicrophoneTest input={settings.input} />
                 <SelectField
                   label="Speaker or headphones"
                   value={settings.output ?? SYSTEM}

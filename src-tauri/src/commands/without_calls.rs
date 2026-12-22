@@ -39,6 +39,16 @@ pub async fn unwatch_call_video() -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+pub async fn test_microphone() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn stop_microphone_test() -> Result<(), String> {
+    Ok(())
+}
+
 /// No calls to list, which is not an error.
 #[tauri::command]
 pub async fn list_calls() -> Result<Vec<Call>, String> {

@@ -38,6 +38,29 @@ impl Context {
         }
     }
 
+    #[cfg(feature = "calls")]
+    pub(super) fn running_calls(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<String, mpsc::UnboundedSender<call::CallControl>>> {
+        self.calls.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Puts a call's media on its own task.
+    #[cfg(feature = "calls")]
+    pub(super) fn start_call(&self, id: String, video: bool, remote: Option<String>) {
+        let (control, commands) = mpsc::unbounded_channel();
+        let inbox = self.own_inbox.clone();
+        tokio::spawn(call::run_call(id.clone(), video, remote, inbox, commands));
+        self.running_calls().insert(id, control);
+    }
+
+    #[cfg(feature = "calls")]
+    fn tell_call(&self, id: &str, control: call::CallControl) {
+        if let Some(call) = self.running_calls().get(id) {
+            let _ = call.send(control);
+        }
+    }
+
     pub(super) fn waiting_readers(
         &self,
     ) -> std::sync::MutexGuard<'_, HashMap<String, oneshot::Sender<PageBackOutcome>>> {
@@ -284,14 +307,24 @@ impl Context {
                         let _ = running.from.send(from);
                     }
                 }
-                // `ircx-media` is the next step. Until it lands nothing
-                // answers these, and an answered call ends as unreachable once
-                // its time to connect runs out.
                 #[cfg(feature = "calls")]
-                Action::PrepareCall { .. }
-                | Action::ConnectCall { .. }
-                | Action::HoldCall { .. }
-                | Action::EndCall { .. } => {}
+                Action::PrepareCall { id, video, remote } => self.start_call(id, video, remote),
+                #[cfg(feature = "calls")]
+                Action::ConnectCall { id, remote } => {
+                    self.tell_call(&id, call::CallControl::Complete(remote));
+                }
+                #[cfg(feature = "calls")]
+                Action::HoldCall { id, held } => self.tell_call(&id, call::CallControl::Held(held)),
+                #[cfg(feature = "calls")]
+                Action::MuteCall { id, muted } => {
+                    self.tell_call(&id, call::CallControl::Muted(muted));
+                }
+                // Dropping the sender ends the call's task, and with it the
+                // connection and the sound devices.
+                #[cfg(feature = "calls")]
+                Action::EndCall { id } => {
+                    self.running_calls().remove(&id);
+                }
                 Action::Close => control = Control::Stop,
             }
         }

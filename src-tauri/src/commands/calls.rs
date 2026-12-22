@@ -16,6 +16,81 @@ pub async fn set_call_settings(app: State<'_, App>, settings: CallSettings) -> R
     app.store().save_call_settings(&settings).map_err(describe)
 }
 
+/// Every network's calls, ringing, running or recently ended.
+#[tauri::command]
+pub async fn list_calls(app: State<'_, App>) -> Result<Vec<Call>, String> {
+    Ok(app.calls().await)
+}
+
+/// Rings one person. A call already running goes on hold.
+#[tauri::command]
+pub async fn start_call(
+    app: State<'_, App>,
+    network: NetworkId,
+    nick: TargetName,
+    video: bool,
+) -> Result<Call, String> {
+    app.ask(&network, |reply| SessionCommand::StartCall {
+        nick,
+        video,
+        reply,
+    })
+    .await?
+}
+
+/// Answers a call ringing here. A call already running goes on hold.
+#[tauri::command]
+pub async fn accept_call(
+    app: State<'_, App>,
+    network: NetworkId,
+    id: String,
+    video: bool,
+) -> Result<(), String> {
+    app.ask(&network, |reply| SessionCommand::AcceptCall {
+        id,
+        video,
+        reply,
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn decline_call(
+    app: State<'_, App>,
+    network: NetworkId,
+    id: String,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::DeclineCall { id }).await
+}
+
+/// Ends a call from this side, whatever it got to.
+#[tauri::command]
+pub async fn hang_up(app: State<'_, App>, network: NetworkId, id: String) -> Result<(), String> {
+    app.tell(&network, SessionCommand::HangUp { id }).await
+}
+
+#[tauri::command]
+pub async fn hold_call(
+    app: State<'_, App>,
+    network: NetworkId,
+    id: String,
+    held: bool,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::HoldCall { id, held })
+        .await
+}
+
+#[tauri::command]
+pub async fn set_call_muted(
+    app: State<'_, App>,
+    network: NetworkId,
+    id: String,
+    muted: bool,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::SetCallMuted { id, muted })
+        .await
+}
+
 /// What is wrong with these settings, in words, or `None`.
 fn refuse_save(settings: &CallSettings) -> Option<String> {
     if let Some(stun) = &settings.stun {

@@ -16,6 +16,7 @@ ircx-net = { path = "crates/ircx-net", default-features = false }
 ircx-core = { path = "crates/ircx-core", default-features = false }
 ircx-store = { path = "crates/ircx-store" }
 ircx-plugin = { path = "crates/ircx-plugin" }
+ircx-media = { path = "crates/ircx-media" }
 
 thiserror = "2.0"
 serde = { version = "1.0", features = ["derive"] }

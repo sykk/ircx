@@ -8,6 +8,8 @@ use ircx_core::{
     chosen_grants, describe_plugin, spawn_network_with_plugins, LibraryError, NetworkHandle,
     PluginRuntime, SessionCommand, SessionConfig,
 };
+#[cfg(feature = "calls")]
+use ircx_ipc::Call;
 #[cfg(feature = "dcc")]
 use ircx_ipc::Transfer;
 use ircx_ipc::{

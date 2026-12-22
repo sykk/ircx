@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use ircx_core::SessionCommand;
 use ircx_ipc::{
-    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, CallSettings,
+    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, Call, CallSettings,
     ChatMessage, CommandOutcome, ComposerAction, HistoryRequest, IgnoredPerson, InstalledPlugin,
     Member, MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
     PluginPermissionInfo, Query, SaslConfig, SaslMechanism, SearchHit, SearchRequest, TargetName,

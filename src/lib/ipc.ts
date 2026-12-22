@@ -9,6 +9,7 @@ import type {
   AppSnapshot,
   BuildFeatures,
   Attachment,
+  Call,
   CallSettings,
   ChatMessage,
   CommandOutcome,
@@ -176,6 +177,19 @@ export const ipc = {
    * leave it `null` to keep the one already kept. */
   callSettings: () => invoke<CallSettings>("call_settings"),
   setCallSettings: (settings: CallSettings) => invoke<void>("set_call_settings", { settings }),
+  /** Every network's calls, ringing, running or recently ended. */
+  listCalls: () => invoke<Call[]>("list_calls"),
+  /** Rings one person; a call already running goes on hold. */
+  startCall: (network: string, nick: string, video: boolean) =>
+    invoke<Call>("start_call", { network, nick, video }),
+  acceptCall: (network: string, id: string, video: boolean) =>
+    invoke<void>("accept_call", { network, id, video }),
+  declineCall: (network: string, id: string) => invoke<void>("decline_call", { network, id }),
+  hangUp: (network: string, id: string) => invoke<void>("hang_up", { network, id }),
+  holdCall: (network: string, id: string, held: boolean) =>
+    invoke<void>("hold_call", { network, id, held }),
+  setCallMuted: (network: string, id: string, muted: boolean) =>
+    invoke<void>("set_call_muted", { network, id, muted }),
   /** Where received files land and what this client can say about reaching it. */
   transferSettings: () => invoke<TransferSettings>("transfer_settings"),
   setTransferSettings: (settings: TransferSettings) =>

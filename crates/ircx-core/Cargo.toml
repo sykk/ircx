@@ -11,8 +11,9 @@ default = ["dcc", "calls"]
 # DCC file transfers: the handshake, the session's record of each transfer,
 # and the task that moves the bytes.
 dcc = ["ircx-net/dcc"]
-# Voice and video calls: the signalling and the session's record of each call.
-calls = []
+# Voice and video calls: the signalling, the session's record of each call,
+# and the media behind it.
+calls = ["dep:ircx-media"]
 
 [dependencies]
 ircx-proto.workspace = true
@@ -20,6 +21,7 @@ ircx-net.workspace = true
 ircx-ipc.workspace = true
 ircx-store.workspace = true
 ircx-plugin.workspace = true
+ircx-media = { workspace = true, optional = true }
 tokio.workspace = true
 tracing.workspace = true
 time.workspace = true

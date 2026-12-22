@@ -6,9 +6,15 @@ license.workspace = true
 repository.workspace = true
 
 # Everything a call carries once IRC has introduced the two ends: the WebRTC
-# connection, Opus, echo cancellation and the sound devices. It knows nothing
-# about IRC. Every piece is Rust, so a build needs no cmake, no libopus and no
-# system audio-processing library; cpal still links ALSA on Linux.
+# connection, Opus, echo cancellation, VP8 and the devices. It knows nothing
+# about IRC. The voice is all Rust, so it needs no cmake, no libopus and no
+# system audio-processing library; cpal still links ALSA on Linux. Video
+# links the system's libvpx, whose bindings are generated as it builds, so
+# the `video` feature needs libvpx's headers and libclang.
+
+[features]
+default = ["video"]
+video = ["dep:nokhwa", "dep:zune-jpeg", "dep:bindgen", "dep:pkg-config"]
 
 [dependencies]
 thiserror.workspace = true
@@ -26,6 +32,12 @@ if-addrs = "0.16"
 hmac = "0.12"
 sha1 = "0.10"
 md-5 = "0.10"
+nokhwa = { version = "0.10.11", default-features = false, features = ["input-native"], optional = true }
+zune-jpeg = { version = "0.5", optional = true }
+
+[build-dependencies]
+bindgen = { version = "0.72", optional = true }
+pkg-config = { version = "0.3", optional = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

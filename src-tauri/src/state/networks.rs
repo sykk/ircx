@@ -25,12 +25,7 @@ impl App {
         }
         networks.insert(
             network.clone(),
-            spawn_network_with_plugins(
-                session,
-                self.store.clone(),
-                self.events.clone(),
-                self.plugins.clone(),
-            ),
+            spawn_network(session, self.store.clone(), self.events.clone()),
         );
         Ok(())
     }

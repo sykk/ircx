@@ -850,8 +850,8 @@ the release profile. The prototype binaries differed only in the plugin backend;
 permission enforcement, not startup cost, selected QuickJS.
 
 Historical: this chose QuickJS in July 2026. Plugins moved to wasmtime in
-December, for the reasons `docs/plugins.md` gives; the figures are what the
-prototypes measured then and are not current for either.
+December, and the plugin system was removed later that month to be
+redesigned. The figures are what the prototypes measured then.
 
 | backend | median | added |
 |---|---|---|
@@ -864,6 +864,9 @@ Worst case is 0.37% of the startup budget, which is why the startup constraint
 did not decide that choice. Permission enforcement did.
 
 ## Plugin runtime
+
+Historical: the plugin system was removed in December 2026, so nothing here
+describes the current build.
 
 What the plugin system costs once it is built rather than compared. Medians in
 one process on the release profile, from `ircx-tests`:

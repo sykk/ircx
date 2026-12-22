@@ -6,7 +6,6 @@ export type SectionId =
   | "notifications"
   | "transfers"
   | "privacy"
-  | "plugins"
   | "diagnostics"
   | "networks";
 
@@ -22,7 +21,6 @@ export const SECTIONS: readonly Section[] = [
   { id: "notifications", name: "Notifications", icon: "bell" },
   { id: "transfers", name: "Transfers", icon: "tray" },
   { id: "privacy", name: "Privacy", icon: "shield" },
-  { id: "plugins", name: "Plugins", icon: "plug" },
   { id: "diagnostics", name: "Diagnostics", icon: "settings" },
   { id: "networks", name: "Networks", icon: "globe" },
 ];

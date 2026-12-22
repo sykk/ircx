@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import type { Annotation, ChatMessage } from "@/types";
+import type { ChatMessage } from "@/types";
 import { ipc } from "@/lib/ipc";
 import { nickColor } from "@/lib/nickColor";
 import { serverMsgid, useAppStore } from "@/store";
@@ -55,9 +55,6 @@ export function MessageRow({
   classicLine,
 }: MessageRowProps) {
   const loud = isHighlight(message, highlight, present);
-  // A rule raised this line to the same loudness a mention has, so it is marked
-  // the same way: the row tinted, and the reason said in the words for it.
-  const raised = (message.raisedBy ?? []).length > 0;
   const messageSize = useAppStore((s) => s.presentation.messageSize);
   const nickColors = useAppStore((s) => s.presentation.nickColors);
   // A reaction and a reply both travel as a `+reply` naming a msgid.
@@ -83,7 +80,7 @@ export function MessageRow({
         paddingBlock: "var(--timeline-row-pad-y)",
         background: flashing
           ? "var(--surface-active)"
-          : loud || raised
+          : loud
             ? "var(--mention-bg)"
             : undefined,
         // The rule marking a mention is the block's spine, which the block
@@ -110,8 +107,6 @@ export function MessageRow({
         }}
       >
         <div>
-          {raised && <RaisedLine by={message.raisedBy ?? []} />}
-
           {/* Read when the reader arrives at this row rather than announced.
               A paste queues a hundred of these at once, and the composer says
               a queue formed; a row saying so for itself would bury the
@@ -168,9 +163,6 @@ export function MessageRow({
             />
           )}
 
-          {(message.annotations ?? []).map((note) => (
-            <AnnotationLine key={note.plugin} note={note} />
-          ))}
           {bookmarkError && <p role="alert" className="text-[11px] text-[var(--danger)]">{bookmarkError}</p>}
 
           {/* One notice for the run rather than one for each of its lines:
@@ -329,34 +321,6 @@ function Body({
   // `bodyText` drops a bracket the sender typed to name a group, which the
   // block has already printed above the run.
   return <Markdown text={bodyText(message)} urls={urlsOf(message)} highlight={highlight} />;
-}
-
-/** Why this message made the conversation go loud, when it was not the reader's
- * own name that did it. */
-function RaisedLine({ by }: { by: string[] }) {
-  return (
-    <div className="mb-0.5 font-[family-name:var(--font-ui)] text-[11px]">
-      <span
-        className="rounded-[var(--radius-sm)] px-1 font-semibold"
-        style={{ background: "var(--accent-muted)", color: "var(--text-primary)" }}
-      >
-        raised by <span className="font-[family-name:var(--font-mono)]">{by.join(", ")}</span>
-      </span>
-    </div>
-  );
-}
-
-/** A plugin's note about somebody else's message. */
-function AnnotationLine({ note }: { note: Annotation }) {
-  return (
-    <div
-      className="mt-0.5 flex items-baseline gap-1.5 font-[family-name:var(--font-ui)] text-[11px]"
-      style={{ color: "var(--text-faint)" }}
-    >
-      <span className="shrink-0 font-[family-name:var(--font-mono)]">{note.plugin}</span>
-      <span className="min-w-0">{note.text}</span>
-    </div>
-  );
 }
 
 function FailureNotice({ message, run }: { message: ChatMessage; run: ChatMessage[] }) {

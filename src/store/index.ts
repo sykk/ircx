@@ -21,8 +21,6 @@ import {
   SERVER_TARGET,
   type BuildFeatures,
   type ChatMessage,
-  type ComposerAction,
-  type InstalledPlugin,
   type IrcxEvent,
   type Member,
   type Reaction,
@@ -163,13 +161,6 @@ export interface AppActions {
   /** After how many idle minutes to say the reader is away, `null` for never. */
   setAwayAfter: (minutes: number | null) => void;
   setHushedNicks: (nicks: string[]) => void;
-  setPlugins: (plugins: InstalledPlugin[]) => void;
-  /** Records that the library could not be read at all. */
-  setPluginsUnavailable: (reason: string) => void;
-  /** Replaces the entry with this id, or adds it. */
-  upsertPlugin: (plugin: InstalledPlugin) => void;
-  dropPlugin: (plugin: string) => void;
-  setPluginActions: (actions: ComposerAction[]) => void;
   toggleNetworkCollapsed: (network: string) => void;
   setSidebarWidth: (px: number) => void;
   setSidebarCompact: (compact: boolean) => void;
@@ -235,10 +226,6 @@ const initialState: AppState = {
   highlightWords: [],
   awayAfter: null,
   hushedNicks: [],
-  plugins: [],
-  pluginsUnavailable: null,
-  pluginActions: [],
-  pluginRequests: {},
   collapsedNetworks: {},
   sidebarWidth: 240,
   sidebarCompact: false,
@@ -749,23 +736,6 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
   setHighlightWords: (highlightWords) => set({ highlightWords }),
   setAwayAfter: (awayAfter) => set({ awayAfter }),
   setHushedNicks: (hushedNicks) => set({ hushedNicks }),
-  setPlugins: (plugins) => set({ plugins, pluginsUnavailable: null }),
-  setPluginsUnavailable: (reason) => set({ plugins: [], pluginsUnavailable: reason }),
-  upsertPlugin: (plugin) =>
-    set((s) => {
-      const at = s.plugins.findIndex((held) => held.id === plugin.id);
-      if (at !== -1) {
-        const plugins = s.plugins.slice();
-        plugins[at] = plugin;
-        return { plugins };
-      }
-      // `list_plugins` reads a BTreeMap, so the backend's order is by id.
-      const plugins = [...s.plugins, plugin].sort((a, b) => a.id.localeCompare(b.id));
-      return { plugins };
-    }),
-  dropPlugin: (plugin) =>
-    set((s) => ({ plugins: s.plugins.filter((held) => held.id !== plugin) })),
-  setPluginActions: (pluginActions) => set({ pluginActions }),
 
   toggleNetworkCollapsed: (network) =>
     set((s) => ({
@@ -1275,46 +1245,6 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       return { timelines: { ...s.timelines, [key]: { ...timeline, messages } } };
     }
 
-    /** #90. */
-    case "messageAnnotated": {
-      const key = targetKey(event.network, event.target);
-      const timeline = s.timelines[key];
-      if (!timeline) return {};
-      const at = timeline.messages.findIndex((m) => m.id === event.message);
-      if (at === -1) return {};
-
-      const held = timeline.messages[at]!;
-      const messages = timeline.messages.slice();
-      // One note per plugin per message: a plugin answering the same message
-      // twice replaces what it said rather than saying it twice.
-      messages[at] = {
-        ...held,
-        annotations: [
-          ...(held.annotations ?? []).filter((note) => note.plugin !== event.plugin),
-          { plugin: event.plugin, text: event.text },
-        ],
-      };
-      return { timelines: { ...s.timelines, [key]: { ...timeline, messages } } };
-    }
-
-    case "messageRaised": {
-      const key = targetKey(event.network, event.target);
-      const timeline = s.timelines[key];
-      if (!timeline) return {};
-      const at = timeline.messages.findIndex((m) => m.id === event.message);
-      if (at === -1) return {};
-
-      const held = timeline.messages[at]!;
-      const raisedBy = held.raisedBy ?? [];
-      // A rule raising the same message twice raises it once, as the archive
-      // records it once.
-      if (raisedBy.includes(event.plugin)) return {};
-
-      const messages = timeline.messages.slice();
-      messages[at] = { ...held, raisedBy: [...raisedBy, event.plugin] };
-      return { timelines: { ...s.timelines, [key]: { ...timeline, messages } } };
-    }
-
     case "messageRedacted": {
       const key = targetKey(event.network, event.target);
       const timeline = s.timelines[key];
@@ -1357,21 +1287,6 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       return {
         transfers: { ...s.transfers, [event.transfer.id]: event.transfer },
       };
-
-    case "pluginRequestUpdated": {
-      const key = `${event.network}\u0000${event.request.id}`;
-      if (event.request.done) {
-        if (!(key in s.pluginRequests)) return {};
-        const { [key]: _finished, ...rest } = s.pluginRequests;
-        return { pluginRequests: rest };
-      }
-      return {
-        pluginRequests: {
-          ...s.pluginRequests,
-          [key]: { ...event.request, network: event.network },
-        },
-      };
-    }
 
     case "readMarkerUpdated": {
       const key = targetKey(event.network, event.target);

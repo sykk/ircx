@@ -187,28 +187,16 @@ export function SystemMessage({
           {/* One line each, icon, words and then the time, as the digest is
               set: the clock leading on a line of its own put the time above
               what happened instead of beside it. */}
-          {runsOf(plain).map((run, index) => (
-            <div key={run.messages[0]!.id}>
-              {run.via !== null && (
-                <div
-                  className="text-[11px] font-[family-name:var(--font-mono)]"
-                  style={{ color: "var(--text-faint)" }}
-                >
-                  {run.via}
-                </div>
-              )}
-              {run.messages.map((message, at) => (
-                <SystemLine
-                  key={message.id}
-                  message={message}
-                  clock={
-                    !digest && !clockAtRail && index === 0 && at === 0 ? (
-                      <Clock at={message.timestamp} faint />
-                    ) : undefined
-                  }
-                />
-              ))}
-            </div>
+          {plain.map((message, index) => (
+            <SystemLine
+              key={message.id}
+              message={message}
+              clock={
+                !digest && !clockAtRail && index === 0 ? (
+                  <Clock at={message.timestamp} faint />
+                ) : undefined
+              }
+            />
           ))}
         </div>
       </div>
@@ -216,17 +204,6 @@ export function SystemMessage({
       {expanded && presence.map((message) => <SystemLine key={message.id} message={message} />)}
     </Block>
   );
-}
-
-/** Consecutive lines from the same place. */
-function runsOf(messages: ChatMessage[]): { via: string | null; messages: ChatMessage[] }[] {
-  const runs: { via: string | null; messages: ChatMessage[] }[] = [];
-  for (const message of messages) {
-    const last = runs.at(-1);
-    if (last && last.via === message.via) last.messages.push(message);
-    else runs.push({ via: message.via, messages: [message] });
-  }
-  return runs;
 }
 
 const LAID_OUT = "font-[family-name:var(--font-mono)] whitespace-pre-wrap";

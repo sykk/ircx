@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use ircx_ipc::{Annotation, ChatMessage, Delivery, MessageSource, Reaction, Sender};
+use ircx_ipc::{ChatMessage, Delivery, MessageSource, Reaction, Sender};
 use rusqlite::{params, Connection, Row, Transaction};
 
 use crate::{from_json_column, to_json, StoreError};
@@ -16,10 +16,9 @@ pub(crate) const COLUMN_COUNT: usize = 22;
 const INSERT: &str = "INSERT OR IGNORE INTO messages (
         message_id, server_msgid, network, target, kind, sender_nick, sender_user, sender_host,
         sender_account, sender_is_self, timestamp, timestamp_is_local, text, tags, reply_to,
-        batch, delivery, attachments, encryption, raw, via
+        batch, delivery, attachments, encryption, raw
      ) VALUES (
-        ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20,
-        ?21
+        ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20
      )";
 
 /// A replayed message claiming the copy this client drew when it was typed.
@@ -87,7 +86,6 @@ pub(crate) fn insert(tx: &Transaction, message: &ChatMessage) -> Result<(), Stor
             to_json(&message.attachments)?,
             to_json(&message.encryption)?,
             message.raw,
-            message.via,
         ],
     )?;
     Ok(())
@@ -156,11 +154,6 @@ pub(crate) fn from_row(row: &Row) -> Result<ChatMessage, StoreError> {
         // row here; `attach_reactions` fills them in for a page that has been
         // read.
         reactions: Vec::new(),
-        // Same: `attach_annotations` fills these in for a page that has been
-        // read.
-        annotations: Vec::new(),
-        // Same, from `attach_raised`.
-        raised_by: Vec::new(),
         redacted_by: row.get(21)?,
         reply_to: row.get(13)?,
         batch: row.get(14)?,
@@ -169,7 +162,6 @@ pub(crate) fn from_row(row: &Row) -> Result<ChatMessage, StoreError> {
         encryption: from_json_column(row, 17)?,
         raw: row.get(18)?,
         source: MessageSource::LocalArchive,
-        via: row.get(20)?,
     })
 }
 
@@ -276,86 +268,6 @@ pub(crate) fn attach_reactions(
     })?;
     for (message, reactions) in messages.iter_mut().zip(filled) {
         message.reactions = reactions;
-    }
-    Ok(())
-}
-
-const SET_ANNOTATION: &str =
-    "INSERT INTO annotations (network, msgid, plugin, text) VALUES (?1, ?2, ?3, ?4)
-     ON CONFLICT (network, msgid, plugin) DO UPDATE SET text = excluded.text";
-
-pub(crate) fn set_annotation(
-    conn: &Connection,
-    network: &str,
-    msgid: &str,
-    plugin: &str,
-    text: &str,
-) -> Result<(), StoreError> {
-    conn.execute(SET_ANNOTATION, params![network, msgid, plugin, text])?;
-    Ok(())
-}
-
-const ANNOTATIONS: &str = "SELECT msgid, plugin, text FROM annotations
-     WHERE network = ?1 AND msgid IN ({msgids}) ORDER BY plugin";
-
-/// Fills in the notes for messages already read.
-pub(crate) fn attach_annotations(
-    conn: &Connection,
-    messages: &mut [ChatMessage],
-) -> Result<(), StoreError> {
-    let at = positions(messages, |message| message.id.as_str());
-    let mut filled: Vec<Vec<Annotation>> = vec![Vec::new(); messages.len()];
-    rows_for_page(conn, ANNOTATIONS, &at, |network, row| {
-        let msgid: String = row.get(0)?;
-        let annotation = Annotation {
-            plugin: row.get(1)?,
-            text: row.get(2)?,
-        };
-        for index in at.get(&(network, msgid.as_str())).into_iter().flatten() {
-            filled[*index].push(annotation.clone());
-        }
-        Ok(())
-    })?;
-    for (message, annotations) in messages.iter_mut().zip(filled) {
-        message.annotations = annotations;
-    }
-    Ok(())
-}
-
-const SET_RAISED: &str =
-    "INSERT OR IGNORE INTO raised (network, msgid, plugin) VALUES (?1, ?2, ?3)";
-
-pub(crate) fn set_raised(
-    conn: &Connection,
-    network: &str,
-    msgid: &str,
-    plugin: &str,
-) -> Result<(), StoreError> {
-    conn.execute(SET_RAISED, params![network, msgid, plugin])?;
-    Ok(())
-}
-
-const RAISED: &str = "SELECT msgid, plugin FROM raised
-     WHERE network = ?1 AND msgid IN ({msgids}) ORDER BY plugin";
-
-/// Fills in who raised each message on a page already read, ordered by plugin
-/// for the reason the notes are.
-pub(crate) fn attach_raised(
-    conn: &Connection,
-    messages: &mut [ChatMessage],
-) -> Result<(), StoreError> {
-    let at = positions(messages, |message| message.id.as_str());
-    let mut filled: Vec<Vec<String>> = vec![Vec::new(); messages.len()];
-    rows_for_page(conn, RAISED, &at, |network, row| {
-        let msgid: String = row.get(0)?;
-        let plugin: String = row.get(1)?;
-        for index in at.get(&(network, msgid.as_str())).into_iter().flatten() {
-            filled[*index].push(plugin.clone());
-        }
-        Ok(())
-    })?;
-    for (message, raised) in messages.iter_mut().zip(filled) {
-        message.raised_by = raised;
     }
     Ok(())
 }

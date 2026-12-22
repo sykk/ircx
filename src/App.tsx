@@ -3,7 +3,6 @@ import { Onboarding } from "@/components/onboarding/Onboarding";
 import { CommandPalette, SearchOverlay, ShortcutReference } from "@/components/palette";
 import { PaneTree } from "@/components/panes/PaneTree";
 import { ChannelList } from "@/components/channels";
-import { DropFiles } from "@/components/drop/DropFiles";
 import { AppShell } from "@/components/shell/AppShell";
 import { StartupFailure } from "@/components/shell/StartupFailure";
 import { WindowFrame } from "@/components/shell/WindowFrame";
@@ -18,7 +17,6 @@ import { useIdleAway } from "@/hooks/useIdleAway";
 import { openIrcLink, startIrcLinks } from "@/lib/ircLinks";
 import { startNotifications } from "@/lib/notifications";
 import { startNotificationRouting } from "@/lib/notificationRouting";
-import { loadPlugins } from "@/lib/plugins";
 import { startThemes } from "@/lib/theme";
 import { useAppStore } from "@/store";
 
@@ -61,7 +59,6 @@ export function App() {
     // from arriving for the line somebody just watched appear.
     const notifications = startNotifications();
     const notificationRoutes = startNotificationRouting();
-    void loadPlugins();
     bridge.then(
       () => {
         const state = useAppStore.getState();
@@ -126,7 +123,6 @@ export function App() {
       <CommandPalette />
       <ShortcutReference />
       <SearchOverlay />
-      <DropFiles />
       <ChannelList />
 
       {/* Last, so the four pixels at the window's edge outrank whatever sheet

@@ -1,5 +1,4 @@
 mod announce;
-mod bundled;
 mod commands;
 mod events;
 mod message_notification;
@@ -12,7 +11,6 @@ mod tray;
 
 use std::sync::Arc;
 
-use ircx_core::{network_for_plugins, PluginLimits, PluginRuntime};
 use ircx_store::Store;
 use state::App;
 use tauri::{Manager, RunEvent};
@@ -202,15 +200,6 @@ pub fn run() {
             commands::install_theme,
             commands::save_theme,
             commands::themes_directory,
-            commands::list_plugins,
-            commands::plugin_permissions,
-            commands::install_plugin,
-            commands::set_plugin_grants,
-            commands::remove_plugin,
-            commands::set_plugin_setting,
-            commands::plugin_actions,
-            commands::press_plugin_action,
-            commands::cancel_plugin_request,
             commands::archive_summary,
             commands::set_retention,
             commands::highlight_words,
@@ -261,8 +250,7 @@ pub fn run() {
             let (events, inbox) = mpsc::channel(EVENT_QUEUE);
             events::pump(app.handle().clone(), inbox);
             themes::watch(app.handle().clone());
-            let plugins = open_plugins(app.handle(), &store);
-            app.manage(App::new(store, events, plugins));
+            app.manage(App::new(store, events));
 
             // Before the close handler, which asks whether one was built.
             tray::build(app.handle());
@@ -353,23 +341,6 @@ fn say_why_and_quit(app: &tauri::AppHandle, reason: &dyn std::error::Error) {
         .title("ircx cannot open its archive")
         .kind(MessageDialogKind::Error)
         .show(|_| std::process::exit(1));
-}
-
-/// The plugin library, or nothing.
-fn open_plugins(app: &tauri::AppHandle, store: &Arc<Store>) -> Option<Arc<PluginRuntime>> {
-    let directory = app
-        .path()
-        .app_data_dir()
-        .inspect_err(|error| warn!(%error, "could not find the data directory for plugins"))
-        .ok()?;
-    let fetch = network_for_plugins(tauri::async_runtime::handle().inner().clone());
-
-    PluginRuntime::open(directory.join("plugins"), PluginLimits::default(), fetch)
-        .inspect_err(|error| warn!(%error, "starting without plugins"))
-        .ok()
-        .map(|runtime| runtime.with_secrets(state::plugin_secrets(Arc::clone(store))))
-        .inspect(|runtime| bundled::offer(runtime, store))
-        .map(Arc::new)
 }
 
 #[cfg(all(test, debug_assertions))]

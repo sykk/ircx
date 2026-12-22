@@ -4,7 +4,6 @@ import { isTextEntry } from "@/lib/keybindings";
 import { useAppStore } from "@/store";
 import { AppearancePage } from "./appearance/AppearancePage";
 import { DiagnosticsPage } from "./diagnostics/DiagnosticsPage";
-import { PluginsPage } from "./plugins/PluginsPage";
 import { NetworksPage } from "./networks/NetworksPage";
 import { NotificationsPage } from "./notifications/NotificationsPage";
 import { PrivacyPage } from "./privacy/PrivacyPage";
@@ -73,7 +72,6 @@ function Dialog({ section }: { section: SectionId }) {
           {section === "notifications" && <NotificationsPage here={scope} onDone={close} />}
           {section === "transfers" && features.dcc && <TransfersPage onDone={close} />}
           {section === "privacy" && <PrivacyPage here={scope} onDone={close} />}
-          {section === "plugins" && <PluginsPage onDone={close} />}
           {section === "diagnostics" && <DiagnosticsPage onDone={close} />}
           {section === "networks" && <NetworksPage onDone={close} />}
         </main>

@@ -26,7 +26,7 @@ pub enum StoreError {
     SchemaTooNew { found: u32, supported: u32 },
 
     /// What it was about is not in the sentence: the key is a generated network
-    /// id or the upload provider's slot name, and a reader recognises neither.
+    /// id or a channel key's slot name, and a reader recognises neither.
     #[error("the system keyring would not answer: {0}")]
     Keyring(#[source] keyring::Error),
 

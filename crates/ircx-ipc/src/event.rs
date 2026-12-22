@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{
-    Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network, PluginRequestProgress,
-    Query, SaslStatus, Transfer,
+    Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network, Query, SaslStatus,
+    Transfer,
 };
 use crate::{NetworkId, TargetName};
 
@@ -132,31 +132,6 @@ pub enum IrcxEvent {
         emoji: String,
         /// `false` when the tag was `+draft/unreact`.
         active: bool,
-    },
-    /// A plugin's note about a message that arrived.
-    MessageAnnotated {
-        network: NetworkId,
-        target: TargetName,
-        /// The id of the message the note is about.
-        message: String,
-        /// Which plugin said it.
-        plugin: String,
-        text: String,
-    },
-    /// A rule thought a message worth interrupting the user for.
-    MessageRaised {
-        network: NetworkId,
-        target: TargetName,
-        /// The id of the message that was raised.
-        message: String,
-        /// Which rule raised it, so a reader can tell why a conversation went
-        /// loud without a word of it naming them.
-        plugin: String,
-    },
-    /// A request a plugin started, as far as it has got.
-    PluginRequestUpdated {
-        network: NetworkId,
-        request: PluginRequestProgress,
     },
     /// A file transfer that started, moved, or stopped.
     TransferUpdated {

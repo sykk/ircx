@@ -50,7 +50,7 @@ export function PrivacyPage({
   const [importPlan, setImportPlan] = useState<ProfileImportPlan | null>(null);
   const [busy, setBusyHere] = useState(false);
   /* An export or a delete is a request the window must not be closed out from
-     under, for the reason a plugin save is. */
+     under. */
   const report = useReportBusy();
   const setBusy = useCallback(
     (running: boolean) => {
@@ -299,13 +299,11 @@ export function PrivacyPage({
 
           <Group title="Move your setup">
             <p className="text-[12px] text-[var(--text-muted)]">
-              A versioned JSON profile with networks, autojoins, appearance, notifications,
-              upload settings, and a plugin inventory.
+              A versioned JSON profile with networks, autojoins, appearance, and notifications.
             </p>
             <p className="text-[12px] text-[var(--text-muted)]">
-              Passwords, upload credentials and form fields, certificate paths, connect commands,
-              history, drafts, custom theme files, plugin code, and plugin data stay on this
-              computer.
+              Passwords, certificate paths, connect commands, history, drafts, and custom theme
+              files stay on this computer.
             </p>
             <div className="flex flex-wrap gap-2">
               <SecondaryButton onClick={() => void exportProfile()} disabled={busy}>
@@ -362,29 +360,12 @@ export function PrivacyPage({
                     {importPlan.profile.notifications.highlightWords.length === 1 ? "" : "s"},{" "}
                     {importPlan.mutes.length} mute{importPlan.mutes.length === 1 ? "" : "s"}
                   </dd>
-                  {importPlan.uploadsInstalled && (
-                    <>
-                      <dt className="text-[var(--text-muted)]">Uploads</dt>
-                      <dd>
-                        {importPlan.upload.action === "save"
-                          ? "Credential-free provider will be restored"
-                          : importPlan.upload.action === "manual"
-                            ? "Provider needs fields or credentials; configure it manually"
-                            : "Current provider stays"}
-                      </dd>
-                    </>
-                  )}
                 </dl>
 
-                {(importPlan.missingThemes.length > 0 ||
-                  importPlan.missingPlugins.length > 0 ||
-                  importPlan.skippedMutes > 0) && (
+                {(importPlan.missingThemes.length > 0 || importPlan.skippedMutes > 0) && (
                   <ul className="list-disc pl-4 text-[11px] text-[var(--warning)]">
                     {importPlan.missingThemes.length > 0 && (
                       <li>Install these theme folders separately: {importPlan.missingThemes.join(", ")}.</li>
-                    )}
-                    {importPlan.missingPlugins.length > 0 && (
-                      <li>Install these plugins separately: {importPlan.missingPlugins.join(", ")}.</li>
                     )}
                     {importPlan.skippedMutes > 0 && (
                       <li>
@@ -396,8 +377,8 @@ export function PrivacyPage({
                 )}
 
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  Passwords, certificates, connect commands, theme files, plugin code and plugin
-                  permissions are not imported. Re-enter them where needed.
+                  Passwords, certificates, connect commands and theme files are not imported.
+                  Re-enter them where needed.
                 </p>
                 <div className="flex gap-2">
                   <PrimaryButton onClick={() => void importProfile()} disabled={busy}>

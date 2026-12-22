@@ -5,7 +5,6 @@ import type { ChatMessage } from "./ChatMessage";
 import type { ConnectionStatus } from "./ConnectionStatus";
 import type { Member } from "./Member";
 import type { Network } from "./Network";
-import type { PluginRequestProgress } from "./PluginRequestProgress";
 import type { Query } from "./Query";
 import type { SaslStatus } from "./SaslStatus";
 import type { Severity } from "./Severity";
@@ -36,21 +35,4 @@ message: string, nick: string, emoji: string,
 /**
  * `false` when the tag was `+draft/unreact`.
  */
-active: boolean, } | { "type": "messageAnnotated", network: string, target: string, 
-/**
- * The id of the message the note is about.
- */
-message: string, 
-/**
- * Which plugin said it.
- */
-plugin: string, text: string, } | { "type": "messageRaised", network: string, target: string, 
-/**
- * The id of the message that was raised.
- */
-message: string, 
-/**
- * Which rule raised it, so a reader can tell why a conversation went
- * loud without a word of it naming them.
- */
-plugin: string, } | { "type": "pluginRequestUpdated", network: string, request: PluginRequestProgress, } | { "type": "transferUpdated", transfer: Transfer, } | { "type": "lagChanged", network: string, lagMs: number, } | { "type": "rawLine", network: string, outgoing: boolean, line: string, } | { "type": "notice", network: string | null, severity: Severity, text: string, detail: string | null, };
+active: boolean, } | { "type": "transferUpdated", transfer: Transfer, } | { "type": "lagChanged", network: string, lagMs: number, } | { "type": "rawLine", network: string, outgoing: boolean, line: string, } | { "type": "notice", network: string | null, severity: Severity, text: string, detail: string | null, };

@@ -14,12 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      # Plugins are WebAssembly components: Uploads, which src-tauri/build.rs
-      # builds into the app, and the example plugins build for wasm32-wasip2.
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt, clippy
-          targets: wasm32-wasip2
       - uses: Swatinem/rust-cache@v2
       - name: Install Tauri system dependencies
         run: |
@@ -35,24 +32,6 @@ jobs:
       # exists on paper.
       - run: cargo clippy --workspace --all-targets --no-default-features -- -D warnings
       - run: cargo test --workspace --no-default-features
-
-      # Each example plugin is a crate of its own, outside the workspace. This
-      # holds them to the same lints.
-      - name: Example plugins
-        run: |
-          for example in examples/plugins/*/Cargo.toml; do
-            cargo fmt --check --manifest-path "$example"
-            cargo clippy --manifest-path "$example" --target wasm32-wasip2 -- -D warnings
-          done
-
-      # Uploads, the plugin ircx ships with: also a crate of its own. Its
-      # provider and signing logic is plain Rust, tested natively.
-      - name: Uploads plugin
-        run: |
-          cargo fmt --check --manifest-path plugins/uploads/Cargo.toml
-          cargo clippy --manifest-path plugins/uploads/Cargo.toml --target wasm32-wasip2 -- -D warnings
-          cargo clippy --manifest-path plugins/uploads/Cargo.toml --all-targets -- -D warnings
-          cargo test --manifest-path plugins/uploads/Cargo.toml
 
       # ts-rs writes the bindings during `cargo test`. A dirty tree here means
       # someone changed a Rust type without committing the regenerated TS.

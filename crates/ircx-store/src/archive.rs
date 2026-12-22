@@ -117,8 +117,6 @@ impl Store {
             page.push(message::from_row(row)?);
         }
         message::attach_reactions(&conn, &mut page)?;
-        message::attach_annotations(&conn, &mut page)?;
-        message::attach_raised(&conn, &mut page)?;
         page.reverse();
         Ok(page)
     }
@@ -176,8 +174,6 @@ impl Store {
             messages.push(message::from_row(row)?);
         }
         message::attach_reactions(&conn, &mut messages)?;
-        message::attach_annotations(&conn, &mut messages)?;
-        message::attach_raised(&conn, &mut messages)?;
         Ok(messages)
     }
 
@@ -201,24 +197,6 @@ impl Store {
             params![network, msgid, by],
         )?;
         Ok(())
-    }
-
-    /// Records what a plugin said about a message, replacing what that plugin
-    /// said before.
-    pub fn set_annotation(
-        &self,
-        network: &str,
-        msgid: &str,
-        plugin: &str,
-        text: &str,
-    ) -> Result<(), StoreError> {
-        message::set_annotation(&self.writing(), network, msgid, plugin, text)
-    }
-
-    /// Records that a rule thought this message worth interrupting the user
-    /// for.
-    pub fn set_raised(&self, network: &str, msgid: &str, plugin: &str) -> Result<(), StoreError> {
-        message::set_raised(&self.writing(), network, msgid, plugin)
     }
 
     /// `target` of `None` sets the network default.

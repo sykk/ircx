@@ -1,11 +1,10 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
 #[cfg(feature = "dcc")]
 use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use ircx_ipc::HistoryRequest;
 #[cfg(feature = "dcc")]
 use ircx_ipc::Transfer;
 use ircx_ipc::{
@@ -15,9 +14,6 @@ use ircx_ipc::{
 #[cfg(feature = "dcc")]
 use ircx_net::dcc::{self, TransferError};
 use ircx_net::{Backoff, BackoffPolicy, ConnectionConfig, LineSender, Transport, TransportEvent};
-use ircx_plugin::{
-    AnnotateRequest, ArrivedMessage, Failure, NotifyRequest, OutgoingRequest, PluginRuntime,
-};
 use ircx_store::{OpenTarget, Store, StsPolicy};
 #[cfg(feature = "dcc")]
 use tokio::sync::watch;
@@ -27,17 +23,13 @@ use tokio::time::{interval_at, Instant};
 use tracing::warn;
 
 use crate::archive::Archive;
-use crate::plugins::{self, PluginCall, CONTEXT_MESSAGES, HOOK_STRIKES};
 use crate::session::{Action, PageBack, Restored, SessionConfig, SessionState};
 #[cfg(feature = "dcc")]
 use crate::transfers::{TransferEndpoint, TransferJob};
 
 mod context;
-mod requests;
-mod strikes;
 #[cfg(feature = "dcc")]
 mod transfer;
-use self::strikes::{out, report_stopped, strike, strike_cleared, Hook, Strikes};
 #[cfg(feature = "dcc")]
 use self::transfer::run_transfer;
 
@@ -137,36 +129,6 @@ pub enum SessionCommand {
     },
     Snapshot {
         reply: oneshot::Sender<(Network, Vec<Channel>, Vec<Query>)>,
-    },
-    /// A rule raised a message in this conversation.
-    Raised {
-        target: TargetName,
-    },
-    /// A hook failed often enough that the host stopped calling it.
-    PluginStopped {
-        text: String,
-        detail: Option<String>,
-    },
-    /// This plugin's library entry was installed, granted or removed.
-    PluginChanged {
-        plugin: String,
-    },
-    /// The user pressed one of a plugin's buttons in `target`.
-    PressAction {
-        target: TargetName,
-        plugin: String,
-        action: String,
-        files: Vec<PathBuf>,
-        reply: oneshot::Sender<CommandOutcome>,
-    },
-    /// A request a plugin started has finished, from the task that sent it.
-    PluginRequestDone {
-        id: u64,
-        result: Result<ircx_plugin::PluginResponse, String>,
-    },
-    /// The user pressed Cancel on a plugin's request.
-    CancelPluginRequest {
-        id: u64,
     },
     /// The reader changed the words that raise a conversation beside their
     /// nick.
@@ -299,16 +261,6 @@ pub fn spawn_network(
     store: Arc<Store>,
     events: mpsc::Sender<IrcxEvent>,
 ) -> NetworkHandle {
-    spawn_network_with_plugins(config, store, events, None)
-}
-
-/// The same, with plugins.
-pub fn spawn_network_with_plugins(
-    config: SessionConfig,
-    store: Arc<Store>,
-    events: mpsc::Sender<IrcxEvent>,
-    plugins: Option<Arc<PluginRuntime>>,
-) -> NetworkHandle {
     let (commands, inbox) = mpsc::channel(COMMAND_QUEUE);
     let network = config.network.clone();
     let session = commands.downgrade();
@@ -320,7 +272,6 @@ pub fn spawn_network_with_plugins(
         store,
         events,
         inbox,
-        plugins,
         session,
         archive.clone(),
     ));
@@ -339,22 +290,12 @@ async fn supervise(
     store: Arc<Store>,
     events: mpsc::Sender<IrcxEvent>,
     inbox: mpsc::Receiver<SessionCommand>,
-    plugins: Option<Arc<PluginRuntime>>,
     session: mpsc::WeakSender<SessionCommand>,
     archive: Archive,
 ) {
     let network = config.network.clone();
     let name = config.name.clone();
-    let outcome = tokio::spawn(run(
-        config,
-        store,
-        events.clone(),
-        inbox,
-        plugins,
-        session,
-        archive,
-    ))
-    .await;
+    let outcome = tokio::spawn(run(config, store, events.clone(), inbox, session, archive)).await;
 
     if outcome.as_ref().is_err_and(|error| error.is_panic()) {
         let message = format!("The connection to {name} stopped unexpectedly");
@@ -382,7 +323,6 @@ async fn run(
     store: Arc<Store>,
     events: mpsc::Sender<IrcxEvent>,
     inbox: mpsc::Receiver<SessionCommand>,
-    plugins: Option<Arc<PluginRuntime>>,
     own_inbox: mpsc::WeakSender<SessionCommand>,
     archive: Archive,
 ) {
@@ -405,18 +345,14 @@ async fn run(
     let client_certificate = config.client_certificate.clone().map(PathBuf::from);
     let session = SessionState::new(config);
     let context = Context {
-        waiting: Arc::new(Waiting::default()),
         network: session.network_id().clone(),
         archive,
         store,
         events,
-        plugins,
-        strikes: Arc::default(),
         own_inbox,
         page_backs: Mutex::default(),
         #[cfg(feature = "dcc")]
         transfers: Mutex::default(),
-        requests: Mutex::default(),
     };
 
     drive(
@@ -433,9 +369,6 @@ async fn run(
     for (_, running) in context.running_transfers().drain() {
         running.task.abort();
     }
-    // For the same reason: a plugin's upload belongs to the conversation it
-    // was pressed in, which has just closed.
-    context.abandon_requests();
     // Every way out — a restore that could not be delivered, a connect that was
     // refused, the inbox closing.
     context.archive.drained().await;
@@ -682,16 +615,7 @@ async fn apply(
             reply_to,
             reply,
         } => {
-            if let Some(call) = context.plugin_call(session, &target, &input).await {
-                let (outcome, actions) = context.run_plugin(session, call).await;
-                let _ = reply.send(outcome);
-                return actions;
-            }
-            let (outcome, actions) = match context.transform_line(session, &target, &input).await {
-                Some(Ok(line)) => session.submit_line(&line, reply_to.as_deref()),
-                Some(Err(reason)) => (CommandOutcome::Rejected(reason), Vec::new()),
-                None => session.submit(&target, &input, reply_to.as_deref()),
-            };
+            let (outcome, actions) = session.submit(&target, &input, reply_to.as_deref());
             if let CommandOutcome::Sent(message) = &outcome {
                 context
                     .persist(std::slice::from_ref(message.as_ref()))
@@ -813,33 +737,6 @@ async fn apply(
             let _ = reply.send((session.snapshot(), session.channels(), session.queries()));
             Vec::new()
         }
-        SessionCommand::Raised { target } => session.raise(&target),
-        SessionCommand::PluginStopped { text, detail } => session.plugin_stopped(text, detail),
-        SessionCommand::PluginChanged { plugin } => {
-            // Both hooks, because the user repairing a plugin is repairing the
-            // plugin: which of its two hooks was the broken one is not
-            // something they were ever shown.
-            strike_cleared(&context.strikes, Hook::Annotate, &plugin);
-            strike_cleared(&context.strikes, Hook::Notify, &plugin);
-            Vec::new()
-        }
-        SessionCommand::PressAction {
-            target,
-            plugin,
-            action,
-            files,
-            reply,
-        } => {
-            let (outcome, actions) = context
-                .press_action(session, &target, &plugin, &action, files)
-                .await;
-            let _ = reply.send(outcome);
-            actions
-        }
-        SessionCommand::PluginRequestDone { id, result } => {
-            context.request_finished(session, id, result).await
-        }
-        SessionCommand::CancelPluginRequest { id } => context.cancel_request(session, id).await,
         SessionCommand::IdleChanged { idle } => session.on_idle(idle),
         SessionCommand::HighlightWordsChanged { words } => {
             session.set_highlight_words(words);
@@ -863,27 +760,16 @@ struct Context {
     network: NetworkId,
     store: Arc<Store>,
     events: mpsc::Sender<IrcxEvent>,
-    /// `None` when no runtime was given, which is the whole of what a launch
-    /// with no plugins costs on this path.
-    plugins: Option<Arc<PluginRuntime>>,
-    /// Consecutive failed batches per plugin per hook.
-    strikes: Arc<Strikes>,
-    /// The session's own inbox, for the one thing that has to reach back into
-    /// it: a rule raising a message after the badge was already counted.
+    /// The session's own inbox, for a transfer's task to report back to.
     own_inbox: mpsc::WeakSender<SessionCommand>,
     /// Where every change to the archive goes.
     archive: Archive,
-    /// Messages an annotator has not caught up with, and which conversations
-    /// already have a worker on them.
-    waiting: Arc<Waiting>,
     /// Readers waiting on a page of history from the server, by the label their
     /// request went out with.
     page_backs: Mutex<HashMap<String, oneshot::Sender<PageBackOutcome>>>,
     /// The file transfers with a task behind them.
     #[cfg(feature = "dcc")]
     transfers: Mutex<HashMap<String, RunningTransfer>>,
-    /// Plugin requests with a task behind them, by id.
-    requests: Mutex<HashMap<u64, requests::RunningRequest>>,
 }
 
 #[cfg(feature = "dcc")]
@@ -893,192 +779,13 @@ struct RunningTransfer {
     from: watch::Sender<u64>,
 }
 
-/// How late a hook may run and still be worth running.
-const HOOK_PATIENCE: Duration = Duration::from_secs(10);
-
-/// A backstop on the memory rather than on the lateness: ten seconds of a
-/// flood is thousands of messages, and they are held as clones until their
-/// turn.
-const HOOK_WAITING: usize = 128;
-
-/// What is queued for a hook, per conversation.
-#[derive(Default)]
-struct Waiting {
-    inner: Mutex<WaitingInner>,
-}
-
-type Queue = (Hook, TargetName);
-
-#[derive(Default)]
-struct WaitingInner {
-    arrivals: HashMap<Queue, VecDeque<(Instant, Vec<ArrivedMessage>)>>,
-    /// Queues with a worker already draining them.
-    draining: HashSet<Queue>,
-    /// Messages a hook was never run for, so the log says how many rather than
-    /// saying it per message.
-    missed: HashMap<Queue, usize>,
-}
-
 #[cfg(test)]
 mod tests {
-    use super::strikes::stopped_text;
+    use ircx_ipc::HistoryRequest;
+
     use super::*;
 
-    /// A broken annotator would report as often as the channel talks, so the
-    /// first failure is the report and the rest are silence.
-    #[test]
-    fn an_annotator_is_dropped_only_after_failing_repeatedly() {
-        let strikes = Mutex::new(HashMap::new());
-
-        for _ in 0..HOOK_STRIKES - 1 {
-            assert!(
-                !strike(&strikes, Hook::Annotate, "units", None),
-                "a plugin still being called has not stopped"
-            );
-        }
-        assert!(
-            out(&strikes, Hook::Annotate, "units") < HOOK_STRIKES,
-            "one bad batch is a message the plugin did not expect"
-        );
-
-        assert!(strike(&strikes, Hook::Annotate, "units", None));
-        assert_eq!(out(&strikes, Hook::Annotate, "units"), HOOK_STRIKES);
-    }
-
-    /// The hook is filtered out once it is dropped, so a later strike is a
-    /// batch already in flight rather than a second failure.
-    #[test]
-    fn a_hook_stops_once_however_many_batches_were_in_flight() {
-        let strikes = Mutex::new(HashMap::new());
-        for _ in 0..HOOK_STRIKES {
-            strike(&strikes, Hook::Notify, "deploys", None);
-        }
-
-        assert!(!strike(&strikes, Hook::Notify, "deploys", None));
-        assert!(!strike(&strikes, Hook::Notify, "deploys", None));
-    }
-
-    /// The sentence has to name the plugin the user installed and what they
-    /// have lost, or it is a status code with a name on it.
-    #[test]
-    fn what_stopped_says_which_plugin_and_what_it_was_doing() {
-        let annotate = stopped_text(Hook::Annotate, "units");
-        assert_eq!(
-            annotate,
-            "The units plugin failed 3 times in a row, so ircx stopped asking it to annotate \
-             messages. Install it again from Plugins once it is fixed."
-        );
-
-        let notify = stopped_text(Hook::Notify, "deploys");
-        assert!(notify.contains("deploys"));
-        assert!(
-            notify.contains("interrupting you"),
-            "a rule that stopped is a different loss from a note that stopped: {notify}"
-        );
-    }
-
-    /// Consecutive, not cumulative.
-    #[test]
-    fn a_batch_that_worked_clears_what_came_before_it() {
-        let strikes = Mutex::new(HashMap::new());
-
-        strike(&strikes, Hook::Annotate, "units", None);
-        strike(&strikes, Hook::Annotate, "units", None);
-        strike_cleared(&strikes, Hook::Annotate, "units");
-        strike(&strikes, Hook::Annotate, "units", None);
-
-        assert_eq!(out(&strikes, Hook::Annotate, "units"), 1);
-    }
-
-    #[test]
-    fn one_annotators_failures_are_not_anothers() {
-        let strikes = Mutex::new(HashMap::new());
-        strike(&strikes, Hook::Annotate, "units", None);
-        assert_eq!(out(&strikes, Hook::Annotate, "links"), 0);
-    }
-
-    /// The task holds the strikes and the session holds the console, so a drop
-    /// that does not cross between them is a drop nobody hears about.
-    #[tokio::test]
-    async fn a_dropped_hook_reaches_the_session_that_can_say_so() {
-        let (inbox, mut session) = mpsc::channel(1);
-        report_stopped(
-            &inbox.downgrade(),
-            Hook::Notify,
-            "deploys",
-            Some("TypeError: t.split is not a function".into()),
-        )
-        .await;
-
-        let Ok(SessionCommand::PluginStopped { text, detail }) = session.try_recv() else {
-            panic!("the session was never told the rule stopped");
-        };
-        assert!(text.contains("deploys"), "{text}");
-        assert_eq!(
-            detail.as_deref(),
-            Some("TypeError: t.split is not a function")
-        );
-    }
-
-    /// A batch can still be in flight when its network is torn down.
-    #[tokio::test]
-    async fn a_drop_with_no_session_left_is_quiet_rather_than_fatal() {
-        let (inbox, session) = mpsc::channel::<SessionCommand>(1);
-        let weak = inbox.downgrade();
-        drop(inbox);
-        drop(session);
-
-        report_stopped(&weak, Hook::Annotate, "units", None).await;
-    }
-
-    /// A plugin repaired and installed again is not the code that failed, so
-    /// the strikes against it must not outlive it.
-    #[tokio::test]
-    async fn a_plugin_that_changed_is_asked_again() {
-        let mut strikes = HashMap::new();
-        for hook in [Hook::Annotate, Hook::Notify] {
-            strikes.insert((hook, "units".to_owned()), HOOK_STRIKES);
-        }
-        let context = context(Mutex::new(strikes));
-        let mut session = SessionState::new(config());
-
-        let actions = apply(
-            SessionCommand::PluginChanged {
-                plugin: "units".into(),
-            },
-            &mut session,
-            &context,
-        )
-        .await;
-
-        assert!(actions.is_empty(), "nothing is said about a plugin working");
-        assert_eq!(out(&context.strikes, Hook::Annotate, "units"), 0);
-        assert_eq!(out(&context.strikes, Hook::Notify, "units"), 0);
-    }
-
-    /// Only the plugin that changed.
-    #[tokio::test]
-    async fn changing_one_plugin_does_not_revive_another() {
-        let mut strikes = HashMap::new();
-        strikes.insert((Hook::Annotate, "units".to_owned()), HOOK_STRIKES);
-        strikes.insert((Hook::Annotate, "links".to_owned()), HOOK_STRIKES);
-        let context = context(Mutex::new(strikes));
-        let mut session = SessionState::new(config());
-
-        apply(
-            SessionCommand::PluginChanged {
-                plugin: "units".into(),
-            },
-            &mut session,
-            &context,
-        )
-        .await;
-
-        assert_eq!(out(&context.strikes, Hook::Annotate, "units"), 0);
-        assert_eq!(out(&context.strikes, Hook::Annotate, "links"), HOOK_STRIKES);
-    }
-
-    fn context(strikes: Strikes) -> Context {
+    fn context() -> Context {
         let (events, _held) = mpsc::channel(8);
         let (inbox, _also_held) = mpsc::channel(8);
         let store = Arc::new(Store::open_in_memory().expect("an in-memory archive"));
@@ -1087,14 +794,10 @@ mod tests {
             archive: Archive::open(Arc::clone(&store)),
             store,
             events,
-            plugins: None,
-            strikes: Arc::new(strikes),
             own_inbox: inbox.downgrade(),
-            waiting: Arc::new(Waiting::default()),
             page_backs: Mutex::default(),
             #[cfg(feature = "dcc")]
             transfers: Mutex::default(),
-            requests: Mutex::default(),
         }
     }
 
@@ -1146,7 +849,6 @@ mod tests {
             ChatMessage {
                 id: id.into(),
                 id_is_local: false,
-                via: None,
                 network: "test".into(),
                 target: "#burst".into(),
                 kind: MessageKind::Privmsg,
@@ -1168,9 +870,7 @@ mod tests {
                 encryption: EncryptionState::Plaintext,
                 raw: String::new(),
                 source: MessageSource::Live,
-                raised_by: Vec::new(),
                 redacted_by: None,
-                annotations: Vec::new(),
                 reactions: Vec::new(),
             }
         }
@@ -1192,7 +892,7 @@ mod tests {
         /// chance, and in the order it was handed over.
         #[tokio::test]
         async fn what_arrived_is_written_in_the_order_it_arrived() {
-            let context = context(Strikes::default());
+            let context = context();
             for id in ["a", "b", "c"] {
                 context.persist(&[said(id)]).await;
             }
@@ -1207,7 +907,7 @@ mod tests {
         /// crash during one lost whole.
         #[tokio::test]
         async fn writes_a_long_burst_without_waiting_for_it_to_stop() {
-            let context = context(Strikes::default());
+            let context = context();
             for i in 0..500 {
                 context.persist(&[said(&format!("m{i}"))]).await;
             }
@@ -1222,7 +922,7 @@ mod tests {
         /// held would lose the delivery state it carries.
         #[tokio::test]
         async fn lets_an_echo_reach_a_message_still_held() {
-            let context = context(Strikes::default());
+            let context = context();
             let mut settled = said("a");
             settled.delivery = Delivery::Delivered;
 
@@ -1249,18 +949,5 @@ mod tests {
             assert_eq!(held.len(), 1);
             assert_eq!(held[0].delivery, Delivery::Delivered);
         }
-    }
-
-    /// One plugin can hold both hooks, and one of them failing says nothing
-    /// about the other.
-    #[test]
-    fn one_hooks_failures_are_not_the_others() {
-        let strikes = Mutex::new(HashMap::new());
-        for _ in 0..HOOK_STRIKES {
-            strike(&strikes, Hook::Notify, "deploys", None);
-        }
-
-        assert_eq!(out(&strikes, Hook::Notify, "deploys"), HOOK_STRIKES);
-        assert_eq!(out(&strikes, Hook::Annotate, "deploys"), 0);
     }
 }

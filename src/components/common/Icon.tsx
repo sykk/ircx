@@ -12,14 +12,6 @@ const PATHS = {
   // that makes one and the line it becomes carry the same glyph.
   paperclip: "M11.5 6.5 6.75 11.25a2 2 0 0 1-2.83-2.83l5.4-5.4a3 3 0 0 1 4.24 4.24l-5.4 5.4",
   draft: "M3 13l.7-3.1L10.9 2.7l2.4 2.4-7.2 7.2zM9.8 3.8l2.4 2.4",
-  // The rest of the set a plugin's button may name (`PluginActionIcon`).
-  upload: "M8 9.1V2.6M5.3 5.3 8 2.6l2.7 2.7M3.2 10.6v2.4h9.6v-2.4",
-  image: "M2.75 3.25h10.5v9.5H2.75zM2.75 10.5l3.25-3.25 3 3 1.75-1.75 2.5 2.5M10.25 5.5h.01",
-  link: "M7 9a2.5 2.5 0 0 0 3.54 0l2.12-2.12a2.5 2.5 0 0 0-3.54-3.54l-.7.7M9 7a2.5 2.5 0 0 0-3.54 0L3.34 9.12a2.5 2.5 0 0 0 3.54 3.54l.7-.7",
-  code: "M5.5 4.5 2 8l3.5 3.5M10.5 4.5 14 8l-3.5 3.5",
-  smile:
-    "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11M5.75 9.25a2.75 2.75 0 0 0 4.5 0M6 6.25h.01M10 6.25h.01",
-  clock: "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11M8 5v3.25l2 1.5",
   pin: "M5 2.5h6M6 2.5v4l-2 2h8l-2-2v-4M8 8.5v5",
   // A hub and eight spokes.
   settings:
@@ -34,9 +26,6 @@ const PATHS = {
   // drawn since the first one.
   bellOff:
     "M11.3 9.1V6a3.3 3.3 0 0 0-5-2.8M4.7 5.4V6v2.5l-1 2.1h6.6M6.7 12.9a1.4 1.4 0 0 0 2.6 0M3 3l10 10",
-  // Plugins, as the plug rather than the puzzle piece: a jigsaw tab loses its
-  // notch at 15px and reads as a rounded square.
-  plug: "M6.2 2.3v3M9.8 2.3v3M4.4 5.3h7.2v2.4a3.6 3.6 0 0 1-7.2 0zM8 11.3v2.4",
   // Transfers, as an arrow into a tray: a file arriving on this machine.
   tray: "M8 2.6v6.5M5.3 6.4 8 9.1l2.7-2.7M3.2 10.6v2.4h9.6v-2.4",
   // Networks, as the globe: the servers this client dials are somewhere else.

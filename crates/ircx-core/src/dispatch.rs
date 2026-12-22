@@ -599,20 +599,6 @@ pub(crate) fn is_builtin(name: &str) -> bool {
     BUILTIN.contains(&name)
 }
 
-/// The command and arguments in `/name args`, lowercased as `dispatch` reads
-/// them.
-pub(crate) fn slash_command(input: &str) -> Option<(String, &str)> {
-    let rest = input.strip_prefix('/')?;
-    if rest.starts_with('/') {
-        return None;
-    }
-    let (name, args) = rest.split_once(' ').unwrap_or((rest, ""));
-    match name.is_empty() {
-        true => None,
-        false => Some((name.to_ascii_lowercase(), args.trim())),
-    }
-}
-
 /// A connect command that names something ircx answers itself, as composer
 /// input — or `None` for the rest, which stay protocol lines.
 pub(crate) fn connect_builtin(line: &str) -> Option<String> {

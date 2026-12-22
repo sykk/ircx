@@ -417,16 +417,6 @@ const STATIC_ACTIONS: readonly { label: string; detail: string; action: Candidat
     action: { type: "sidebarFilter", filter: "drafts" },
   },
   {
-    label: "Plugins",
-    detail: "Install a plugin, or change what one is allowed to do",
-    action: { type: "settings", section: "plugins" },
-  },
-  {
-    label: "Uploads",
-    detail: "Where files go before their link is sent, in the Uploads plugin's settings",
-    action: { type: "settings", section: "plugins" },
-  },
-  {
     label: "Privacy",
     detail: "How long messages are kept, and how to export or delete them",
     action: { type: "settings", section: "privacy" },

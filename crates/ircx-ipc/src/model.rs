@@ -19,7 +19,7 @@ pub struct ChatMessage {
     pub timestamp: String,
     pub timestamp_is_local: bool,
     pub text: String,
-    /// Unescaped tag values, kept whole so plugins reach what the parser dropped.
+    /// Unescaped tag values, kept whole.
     pub tags: Vec<(String, Option<String>)>,
     pub reply_to: Option<String>,
     pub batch: Option<String>,
@@ -33,18 +33,6 @@ pub struct ChatMessage {
     pub encryption: EncryptionState,
     pub raw: String,
     pub source: MessageSource,
-    /// The plugin that produced this message, by its id.
-    pub via: Option<String>,
-    /// What plugins said *about* this message, which is not what `via` says:
-    /// `via` is a message a plugin wrote, these are notes beside one somebody
-    /// else wrote.
-    #[serde(default)]
-    #[ts(as = "Option<Vec<Annotation>>", optional)]
-    pub annotations: Vec<Annotation>,
-    /// The plugins that thought this message worth interrupting the user for.
-    #[serde(default)]
-    #[ts(as = "Option<Vec<String>>", optional)]
-    pub raised_by: Vec<String>,
     /// Who withdrew this message, if somebody did.
     #[serde(default)]
     #[ts(as = "Option<String>", optional)]
@@ -60,16 +48,6 @@ pub struct Reaction {
     pub emoji: String,
     /// Oldest first, cased as each reactor's nick was at the time.
     pub nicks: Vec<String>,
-}
-
-/// One plugin's note about one message.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct Annotation {
-    /// The plugin's id.
-    pub plugin: String,
-    pub text: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -394,22 +372,4 @@ pub struct TraySettings {
     pub close_to_tray: bool,
     /// Whether the desktop gave this client a status icon.
     pub available: bool,
-}
-
-/// One plugin request, drawn by the host with a Cancel.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[ts(export)]
-#[serde(rename_all = "camelCase")]
-pub struct PluginRequestProgress {
-    /// The host's id for it, as a string: a `u64` is past what a number in
-    /// the window holds exactly, and this one is compared, not counted.
-    pub id: String,
-    pub plugin: String,
-    /// The conversation the action that started it was pressed in.
-    pub target: TargetName,
-    pub label: String,
-    /// Bytes of the body sent, and its length.
-    pub sent: u64,
-    pub total: u64,
-    pub done: bool,
 }

@@ -72,7 +72,7 @@ export function AccountRegistrationForm({
   return (
     <SettingsPage
       title={`Register an account on ${network.name}`}
-      blurb="Register the nick on this connection and save it for SASL login. The password and email bypass conversations, archives, notifications, plugins, and the readable raw log."
+      blurb="Register the nick on this connection and save it for SASL login. The password and email bypass conversations, archives, notifications, and the readable raw log."
       onDone={onDone}
     >
       {sent ? (

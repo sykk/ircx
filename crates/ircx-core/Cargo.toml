@@ -17,7 +17,6 @@ ircx-proto.workspace = true
 ircx-net.workspace = true
 ircx-ipc.workspace = true
 ircx-store.workspace = true
-ircx-plugin.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 time.workspace = true

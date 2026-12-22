@@ -1,9 +1,7 @@
 // Vite config for driving the ircx frontend in a plain browser.
 //
 // The app normally runs inside a Tauri webview, where `window.__TAURI_INTERNALS__`
-// exists. Several call sites reach for it without checking — `onFileDrop` in
-// src/lib/ipc.ts calls `getCurrentWindow()` the moment <DropFiles> mounts —
-// and the resulting synchronous throw unmounts the whole React tree, leaving a
+// exists. Several call sites reach for it without checking, and the resulting synchronous throw unmounts the whole React tree, leaving a
 // window that is the right colour and completely empty.
 //
 // So this injects just enough of those globals for the app to mount, with every

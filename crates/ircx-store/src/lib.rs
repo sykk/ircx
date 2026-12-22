@@ -13,7 +13,6 @@ mod search;
 mod settings;
 
 pub use error::{in_words, StoreError};
-pub use settings::{LegacyForm, LegacyUploadProvider};
 
 use std::io::Write;
 use std::path::Path;

@@ -8,7 +8,6 @@ use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::plugins;
 use crate::session::{Action, BatchState, GapPage, SessionState, UnreadAt};
 use crate::text;
 
@@ -49,8 +48,6 @@ impl SessionState {
             text,
             tags: source.tags.clone(),
             reactions: Vec::new(),
-            annotations: Vec::new(),
-            raised_by: Vec::new(),
             redacted_by: None,
             reply_to: reply_to(source),
             source: batch
@@ -61,7 +58,6 @@ impl SessionState {
             delivery: Delivery::Delivered,
             encryption: EncryptionState::Plaintext,
             raw: source.raw.clone(),
-            via: None,
         }
     }
 
@@ -92,27 +88,13 @@ impl SessionState {
             text,
             tags: Vec::new(),
             reactions: Vec::new(),
-            annotations: Vec::new(),
-            raised_by: Vec::new(),
             redacted_by: None,
             reply_to: None,
             batch: None,
             delivery: Delivery::Delivered,
             source: MessageSource::Live,
-            via: None,
             encryption: EncryptionState::Plaintext,
             raw: String::new(),
-        }
-    }
-
-    /// Nobody on the network said this.
-    fn nobody(&self) -> Sender {
-        Sender {
-            nick: self.config.name.clone(),
-            user: None,
-            host: None,
-            account: None,
-            is_self: false,
         }
     }
 
@@ -159,28 +141,15 @@ impl SessionState {
             batch.messages.push(message);
             return;
         }
-        let counted = self.count_towards_unread(&message);
+        self.count_towards_unread(&message);
         self.remember_newest(&message);
         let target = message.target.clone();
-        // Some(false) is speech from somebody else that mentions nobody — the
-        // one case a rule could still raise.
-        let ask = match counted {
-            Some(false) => vec![plugins::arrived(&message)],
-            _ => Vec::new(),
-        };
         self.emit(IrcxEvent::MessagesAppended {
             network: self.config.network.clone(),
-            target: target.clone(),
+            target,
             messages: vec![message],
             answers: None,
         });
-        // After the emit, so the conversation is drawn before any rule runs.
-        if !ask.is_empty() {
-            self.actions.push(Action::Notify {
-                target,
-                messages: ask,
-            });
-        }
     }
 
     /// Whether an ignored person is behind this row.
@@ -215,21 +184,9 @@ impl SessionState {
 
     /// Client output of more than one line.
     pub(crate) fn note_block(&mut self, target: &str, text: &str) {
-        self.note_block_via(target, text, None);
-    }
-
-    /// The same, naming the plugin that produced it.
-    pub(crate) fn note_block_via(&mut self, target: &str, text: &str, via: Option<&str>) {
         let messages: Vec<ChatMessage> = text
             .lines()
-            .map(|line| {
-                let mut message = self.local_message(target, MessageKind::Client, line.to_string());
-                if let Some(plugin) = via {
-                    message.sender = self.nobody();
-                    message.via = Some(plugin.to_owned());
-                }
-                message
-            })
+            .map(|line| self.local_message(target, MessageKind::Client, line.to_string()))
             .collect();
         if messages.is_empty() {
             return;
@@ -432,11 +389,11 @@ impl SessionState {
             }
             self.remember_newest(&message);
             if run.last().is_some_and(|last| last.target != message.target) {
-                self.flush_run(&mut run, live, answers);
+                self.flush_run(&mut run, answers);
             }
             run.push(message);
         }
-        self.flush_run(&mut run, live, answers);
+        self.flush_run(&mut run, answers);
         let limit = self.page_limit();
         for (target, arrived, page) in filled {
             // Short of the limit is the end of the gap.
@@ -512,34 +469,20 @@ impl SessionState {
         }
     }
 
-    fn flush_run(&mut self, run: &mut Vec<ChatMessage>, live: bool, answers: Option<&str>) {
+    fn flush_run(&mut self, run: &mut Vec<ChatMessage>, answers: Option<&str>) {
         let Some(target) = run.first().map(|message| message.target.clone()) else {
             return;
         };
         let messages = std::mem::take(run);
-        // Which messages a rule is worth asking about, worked out before the
-        // batch is given away.
-        let ask = match live {
-            true => plugins::worth_raising(&messages, &self.nick, &self.highlight_words),
-            false => Vec::new(),
-        };
         self.emit(IrcxEvent::MessagesAppended {
             network: self.config.network.clone(),
-            target: target.clone(),
+            target,
             messages,
             answers: answers.map(str::to_owned),
         });
-        // After the emit, so the conversation is drawn before any rule runs.
-        if !ask.is_empty() {
-            self.actions.push(Action::Notify {
-                target,
-                messages: ask,
-            });
-        }
     }
 
-    /// `Some(highlight)` for speech from somebody else, `None` for the rest —
-    /// which is exactly the split `plugins::worth_raising` would recompute.
+    /// `Some(highlight)` for speech from somebody else, `None` for the rest.
     fn count_towards_unread(&mut self, message: &ChatMessage) -> Option<bool> {
         if message.sender.is_self
             || !matches!(

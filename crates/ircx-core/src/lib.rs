@@ -12,7 +12,6 @@ mod isupport;
 mod message;
 mod multiline;
 mod numeric;
-pub mod plugins;
 mod read_marker;
 mod sasl;
 mod scram;
@@ -22,30 +21,15 @@ mod task;
 mod text;
 #[cfg(feature = "dcc")]
 mod transfers;
-pub mod uploads;
 mod who;
 
 pub use caps::SUPPORTED as SUPPORTED_CAPS;
 pub use casemap::CaseMapping;
 pub use client::version_reply;
 pub use isupport::ISupport;
-pub use plugins::{
-    chosen_grants, describe_action, describe_permissions, describe_plugin, network_for_plugins,
-    press_action, run_plugin, spoken, transform_line, PluginCall,
-};
 pub use session::{
     Action, PageBack, Restored, SaslCredentials, SessionConfig, SessionState, SERVER_TARGET,
 };
-pub use task::{
-    spawn_network, spawn_network_with_plugins, ArchiveWrites, NetworkHandle, SessionCommand,
-};
+pub use task::{spawn_network, ArchiveWrites, NetworkHandle, SessionCommand};
 #[cfg(feature = "dcc")]
 pub use transfers::{TransferEndpoint, TransferJob};
-
-/// The plugin system, re-exported so the application installs and grants
-/// through the same types the session enforces against.
-pub use ircx_plugin::{
-    ActionSpec, CommandSpec, Grants, Installed, LibraryError, Limits as PluginLimits, Manifest,
-    Offered, OutgoingAnswer, OutgoingRequest, Permission, PluginFailure, PluginRuntime,
-    SecretStore, Secrets, Transformer,
-};

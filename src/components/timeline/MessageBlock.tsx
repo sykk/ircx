@@ -277,9 +277,6 @@ export function MessageBlock({
   const compactSingleton = compactSingletons && messages.length === 1 && !writesOwnNick(head.kind);
   const addressed = messages.some((message) => isHighlight(message, highlight, present));
   const failures = failureRuns(messages);
-  // A rule raises a message to the same loudness a mention has — the badge does
-  // not distinguish them — so the spine says so the same way.
-  const raised = messages.some((message) => (message.raisedBy ?? []).length > 0);
 
   // The group keeps the spine; a mention takes it only where there is no group
   // to lose.
@@ -289,7 +286,7 @@ export function MessageBlock({
   // name does.
   const speakerTint =
     spineColors === "speakers" && nickColors ? nickColor(head.sender.nick) : undefined;
-  const spineTint = groupTint ?? (addressed || raised ? "var(--accent)" : speakerTint);
+  const spineTint = groupTint ?? (addressed ? "var(--accent)" : speakerTint);
 
   const showsHead = !(writesOwnNick(head.kind) || everyLine || compactSingleton);
   const label = brackets ? `<${head.sender.nick}>` : head.sender.nick;

@@ -230,6 +230,14 @@ impl Context {
                 Action::EndCall { id } => {
                     self.running_calls().remove(&id);
                 }
+                #[cfg(feature = "calls")]
+                Action::OpenRoom { .. }
+                | Action::RoomPeer { .. }
+                | Action::RoomPeerAnswer { .. }
+                | Action::RoomPeerGone { .. }
+                | Action::MuteRoom { .. }
+                | Action::DeafenRoom { .. }
+                | Action::CloseRoom { .. } => {}
                 Action::Close => control = Control::Stop,
             }
         }

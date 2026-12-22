@@ -228,6 +228,45 @@ pub async fn list_voice_rooms(app: State<'_, App>) -> Result<Vec<VoiceRoom>, Str
     Ok(app.voice_rooms().await)
 }
 
+/// Joins a channel's voice room, leaving any other and holding any call.
+#[tauri::command]
+pub async fn join_voice_room(
+    app: State<'_, App>,
+    network: NetworkId,
+    channel: TargetName,
+) -> Result<(), String> {
+    app.ask(&network, |reply| SessionCommand::JoinVoiceRoom {
+        channel,
+        reply,
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn leave_voice_room(app: State<'_, App>, network: NetworkId) -> Result<(), String> {
+    app.tell(&network, SessionCommand::LeaveVoiceRoom).await
+}
+
+#[tauri::command]
+pub async fn set_room_muted(
+    app: State<'_, App>,
+    network: NetworkId,
+    muted: bool,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::SetRoomMuted { muted })
+        .await
+}
+
+#[tauri::command]
+pub async fn set_room_deafened(
+    app: State<'_, App>,
+    network: NetworkId,
+    deafened: bool,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::SetRoomDeafened { deafened })
+        .await
+}
+
 /// Gives a channel a voice room or takes it away. The server lets only ops.
 #[tauri::command]
 pub async fn set_channel_voice(

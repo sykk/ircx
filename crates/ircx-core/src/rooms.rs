@@ -1,10 +1,49 @@
-//! Channel voice rooms as metadata describes them: which channels have one and
-//! who is in each.
+//! Channel voice rooms: which channels have one and who is in each, as
+//! metadata says, and this end's links to the people in the one it joined.
+//!
+//! The joiner offers to everyone already in the room with a `meet`, and each
+//! answers with `connect`, or `full`. The media is somebody else's, as it is
+//! for a call: `Action::RoomPeer` asks for a link's handshake and
+//! `room_handshake` brings it back.
 
-use ircx_ipc::{IrcxEvent, RoomLink, RoomPerson, VoiceRoom};
+use std::time::{Duration, Instant};
 
-use crate::call::{ROOM_KEY, VOICE_KEY};
-use crate::session::SessionState;
+use ircx_ipc::{IrcxEvent, MessageKind, RoomLink, RoomPerson, Sender, VoiceRoom};
+use ircx_proto::{Message, MessageBuilder};
+use uuid::Uuid;
+
+use crate::call::{self, Signal, CONTEXT_TAG, ROOM_KEY, VOICE_KEY};
+use crate::session::{Action, SessionState};
+
+/// Everyone else a room may hold: five people in all.
+const OTHERS: usize = 4;
+
+/// How long a link may take to connect.
+const LINK_FOR: Duration = Duration::from_secs(20);
+
+pub(crate) struct RoomRecord {
+    /// What the media goes by.
+    id: String,
+    channel: String,
+    key: String,
+    muted: bool,
+    deafened: bool,
+    muted_before_deafened: bool,
+    links: Vec<Link>,
+}
+
+struct Link {
+    id: String,
+    nick: String,
+    folded: String,
+    state: RoomLink,
+    /// This end made the offer.
+    ours: bool,
+    /// The other end's handshake was handed on.
+    answered: bool,
+    deadline: Option<Instant>,
+    speaking: bool,
+}
 
 impl SessionState {
     pub fn voice_rooms(&self) -> Vec<VoiceRoom> {
@@ -22,18 +61,22 @@ impl SessionState {
         if !channel.joined || self.metadata(&channel.name, VOICE_KEY).is_none() {
             return None;
         }
-        let mut people: Vec<RoomPerson> = channel
-            .members
-            .values()
-            .filter(|member| !self.is_me(&member.nick))
-            .filter(|member| {
-                self.metadata(&member.nick, ROOM_KEY)
-                    .is_some_and(|room| self.isupport.casemapping.equal(room, &channel.name))
-            })
-            .map(|member| RoomPerson {
-                nick: member.nick.clone(),
-                link: RoomLink::None,
-                speaking: false,
+        let joined = self.room.as_ref().filter(|room| room.key == key);
+        let mut people: Vec<RoomPerson> = self
+            .in_room(key)
+            .into_iter()
+            .map(|nick| {
+                let folded = self.fold(&nick);
+                let link = joined.and_then(|room| room.links.iter().find(|l| l.folded == folded));
+                RoomPerson {
+                    nick,
+                    link: match (joined, link) {
+                        (_, Some(link)) => link.state,
+                        (Some(_), None) => RoomLink::Connecting,
+                        (None, None) => RoomLink::None,
+                    },
+                    speaking: link.is_some_and(|link| link.speaking),
+                }
             })
             .collect();
         people.sort_by_key(|person| self.fold(&person.nick));
@@ -41,14 +84,32 @@ impl SessionState {
             network: self.config.network.clone(),
             channel: channel.name.clone(),
             people,
-            joined: false,
-            muted: false,
-            deafened: false,
+            joined: joined.is_some(),
+            muted: joined.is_some_and(|room| room.muted),
+            deafened: joined.is_some_and(|room| room.deafened),
         })
+    }
+
+    /// The members of a channel, this end left out, whose key names its room.
+    fn in_room(&self, key: &str) -> Vec<String> {
+        let Some(channel) = self.channels.get(key) else {
+            return Vec::new();
+        };
+        channel
+            .members
+            .values()
+            .filter(|member| !self.is_me(&member.nick))
+            .filter(|member| {
+                self.metadata(&member.nick, ROOM_KEY)
+                    .is_some_and(|room| self.isupport.casemapping.equal(room, &channel.name))
+            })
+            .map(|member| member.nick.clone())
+            .collect()
     }
 
     /// Emits every room that changed since the window was last told.
     pub(crate) fn refresh_voice_rooms(&mut self) {
+        self.prune_room();
         let any = self
             .metadata
             .values()
@@ -100,6 +161,460 @@ impl SessionState {
             false => self.send_command("METADATA", &[channel, "SET", VOICE_KEY]),
         }
         Ok(())
+    }
+}
+
+impl SessionState {
+    /// Joins a channel's voice room, leaving any other and holding any call.
+    pub fn join_voice_room(&mut self, channel: &str) -> (Result<(), String>, Vec<Action>) {
+        let joined = self.join_room(channel);
+        (joined, self.room_drain())
+    }
+
+    fn join_room(&mut self, channel: &str) -> Result<(), String> {
+        if !self.calls_available() || !self.metadata_enabled() {
+            return Err(format!(
+                "{} does not pass on what a voice room needs",
+                self.network_name()
+            ));
+        }
+        let key = self.fold(channel);
+        let Some(state) = self.channels.get(&key).filter(|state| state.joined) else {
+            return Err(format!("You are not in {channel}"));
+        };
+        let name = state.name.clone();
+        let modes = state.modes.split(' ').next().unwrap_or_default();
+        if modes.contains('s') || modes.contains('p') {
+            return Err(format!(
+                "{name} is secret or private, and ircx cannot join voice rooms there yet"
+            ));
+        }
+        if self.metadata(&name, VOICE_KEY).is_none() {
+            return Err(format!("{name} has no voice room"));
+        }
+        if self.room.as_ref().is_some_and(|room| room.key == key) {
+            return Ok(());
+        }
+        let present = self.in_room(&key);
+        if present.len() >= OTHERS {
+            return Err(format!("The voice room in {name} is full"));
+        }
+        self.leave_room(None);
+        self.hold_others(None);
+
+        let id = Uuid::new_v4().simple().to_string();
+        self.set_own_metadata(ROOM_KEY, Some(&name));
+        self.actions.push(Action::OpenRoom { room: id.clone() });
+        let mut room = RoomRecord {
+            id: id.clone(),
+            channel: name,
+            key,
+            muted: false,
+            deafened: false,
+            muted_before_deafened: false,
+            links: Vec::new(),
+        };
+        for nick in present {
+            let link = new_link(&nick, self.fold(&nick), true);
+            self.actions.push(Action::RoomPeer {
+                room: id.clone(),
+                link: link.id.clone(),
+                remote: None,
+            });
+            room.links.push(link);
+        }
+        self.room = Some(room);
+        Ok(())
+    }
+
+    pub fn leave_voice_room(&mut self) -> Vec<Action> {
+        self.leave_room(None);
+        self.room_drain()
+    }
+
+    pub fn set_room_muted(&mut self, muted: bool) -> Vec<Action> {
+        if let Some(room) = self.room.as_mut() {
+            if room.muted != muted && !room.deafened {
+                room.muted = muted;
+                let room = room.id.clone();
+                self.actions.push(Action::MuteRoom { room, muted });
+            }
+        }
+        self.room_drain()
+    }
+
+    /// Deafened hears nothing and says nothing; undeafened is muted again
+    /// only if it was before.
+    pub fn set_room_deafened(&mut self, deafened: bool) -> Vec<Action> {
+        if let Some(room) = self.room.as_mut() {
+            if room.deafened != deafened {
+                room.deafened = deafened;
+                let muted = match deafened {
+                    true => {
+                        room.muted_before_deafened = room.muted;
+                        true
+                    }
+                    false => room.muted_before_deafened,
+                };
+                let id = room.id.clone();
+                if room.muted != muted {
+                    room.muted = muted;
+                    self.actions.push(Action::MuteRoom {
+                        room: id.clone(),
+                        muted,
+                    });
+                }
+                self.actions.push(Action::DeafenRoom { room: id, deafened });
+            }
+        }
+        self.room_drain()
+    }
+
+    /// The media's handshake for one link, ready to send.
+    pub fn room_handshake(&mut self, link: &str, handshake: &str) -> Vec<Action> {
+        let Some((channel, nick, ours)) = self.room.as_ref().and_then(|room| {
+            let found = room.links.iter().find(|l| l.id == link)?;
+            Some((room.channel.clone(), found.nick.clone(), found.ours))
+        }) else {
+            return self.room_drain();
+        };
+        if !call::is_handshake(handshake) {
+            self.link_lost(link);
+            return self.room_drain();
+        }
+        let (id, handshake) = (link.to_string(), handshake.to_string());
+        let signal = match ours {
+            true => Signal::Meet { id, handshake },
+            false => Signal::Connect { id, handshake },
+        };
+        self.send_room_signal(&nick, &channel, &signal);
+        self.room_drain()
+    }
+
+    pub fn room_link_connected(&mut self, link: &str) -> Vec<Action> {
+        if let Some(found) = self.link_mut(link) {
+            found.state = RoomLink::Connected;
+            found.deadline = None;
+        }
+        self.room_drain()
+    }
+
+    /// The media gave up on one link and let it go.
+    pub fn room_link_failed(&mut self, link: &str) -> Vec<Action> {
+        if let Some(found) = self.link_mut(link) {
+            found.state = RoomLink::Unreachable;
+            found.deadline = None;
+            found.speaking = false;
+        }
+        self.room_drain()
+    }
+
+    /// The other end closed its link: it left.
+    pub fn room_link_closed(&mut self, link: &str) -> Vec<Action> {
+        if let Some(room) = self.room.as_mut() {
+            room.links.retain(|l| l.id != link);
+        }
+        self.room_drain()
+    }
+
+    /// The room's media failed as a whole: a microphone that would not open.
+    pub fn room_failed(&mut self, problem: Option<String>) -> Vec<Action> {
+        if let Some(room) = &self.room {
+            let note = match problem {
+                Some(problem) => format!("Left the voice room in {}: {problem}", room.channel),
+                None => format!("Left the voice room in {}: its sound stopped", room.channel),
+            };
+            self.leave_room(Some(note));
+        }
+        self.room_drain()
+    }
+
+    /// Who is talking, by link, as the media hears it.
+    pub fn room_speaking(&mut self, links: &[String]) -> Vec<Action> {
+        if let Some(room) = self.room.as_mut() {
+            for link in &mut room.links {
+                link.speaking = links.contains(&link.id);
+            }
+        }
+        self.room_drain()
+    }
+
+    pub(crate) fn expire_room(&mut self, now: Instant) {
+        let due: Vec<String> = self
+            .room
+            .iter()
+            .flat_map(|room| &room.links)
+            .filter(|link| link.deadline.is_some_and(|at| at <= now))
+            .map(|link| link.id.clone())
+            .collect();
+        for link in due {
+            self.link_lost(&link);
+        }
+        self.refresh_voice_rooms();
+    }
+
+    /// A call line about a voice room, already past ignore and history.
+    /// `false` when it is about no room, and so maybe about a call.
+    pub(crate) fn room_signal(
+        &mut self,
+        message: &Message,
+        sender: &Sender,
+        signal: &Signal,
+    ) -> bool {
+        let folded = self.fold(&sender.nick);
+        match signal {
+            Signal::Meet { id, handshake } => {
+                self.met(message, sender, id, handshake);
+                true
+            }
+            Signal::Full { id } => {
+                if self.link_from(id, &folded).is_some_and(|link| link.ours) {
+                    let channel = self.room.as_ref().map(|room| room.channel.clone());
+                    let note =
+                        channel.map(|channel| format!("The voice room in {channel} is full"));
+                    self.leave_room(note);
+                }
+                true
+            }
+            Signal::Connect { id, handshake } => {
+                let Some(room) = self.room.as_mut() else {
+                    return false;
+                };
+                let room_id = room.id.clone();
+                let Some(link) = room
+                    .links
+                    .iter_mut()
+                    .find(|link| &link.id == id && link.folded == folded)
+                else {
+                    return false;
+                };
+                if link.ours && !link.answered {
+                    link.answered = true;
+                    self.actions.push(Action::RoomPeerAnswer {
+                        room: room_id,
+                        link: id.clone(),
+                        remote: handshake.clone(),
+                    });
+                }
+                true
+            }
+            Signal::Hangup { id } => {
+                if self.link_from(id, &folded).is_none() {
+                    return false;
+                }
+                self.drop_link(id);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn met(&mut self, message: &Message, sender: &Sender, id: &str, handshake: &str) {
+        let Some(context) = message.tag(CONTEXT_TAG) else {
+            return;
+        };
+        let folded = self.fold(&sender.nick);
+        let Some(room) = self.room.as_ref() else {
+            return;
+        };
+        if room.key != self.fold(context)
+            || !self
+                .channels
+                .get(&room.key)
+                .is_some_and(|channel| channel.members.contains_key(&folded))
+        {
+            return;
+        }
+        if let Some(existing) = room.links.iter().find(|link| link.folded == folded) {
+            // Both joined at once. Each side keeps the link whose id sorts
+            // first, so both keep the same one.
+            let glare = existing.ours && existing.state == RoomLink::Connecting;
+            if glare && existing.id.as_str() < id {
+                return;
+            }
+            let old = existing.id.clone();
+            self.drop_link(&old);
+        }
+        let Some(room) = self.room.as_mut() else {
+            return;
+        };
+        if room.links.len() >= OTHERS {
+            let channel = room.channel.clone();
+            self.send_room_signal(&sender.nick, &channel, &Signal::Full { id: id.into() });
+            return;
+        }
+        let mut link = new_link(&sender.nick, folded, false);
+        link.id = id.to_string();
+        link.answered = true;
+        self.actions.push(Action::RoomPeer {
+            room: room.id.clone(),
+            link: id.to_string(),
+            remote: Some(handshake.to_string()),
+        });
+        room.links.push(link);
+    }
+
+    /// Drops links to people who left the channel or the room, and leaves a
+    /// room whose channel this end left or that lost its voice key.
+    fn prune_room(&mut self) {
+        let Some(room) = self.room.as_ref() else {
+            return;
+        };
+        let channel_ok = self
+            .channels
+            .get(&room.key)
+            .is_some_and(|channel| channel.joined)
+            && self.metadata(&room.channel, VOICE_KEY).is_some();
+        if !channel_ok {
+            let note = format!("Left the voice room in {}", room.channel);
+            self.leave_room(Some(note));
+            return;
+        }
+        let present: Vec<String> = self
+            .in_room(&room.key)
+            .iter()
+            .map(|n| self.fold(n))
+            .collect();
+        let gone: Vec<String> = room
+            .links
+            .iter()
+            .filter(|link| !present.contains(&link.folded))
+            .map(|link| link.id.clone())
+            .collect();
+        for link in gone {
+            self.drop_link(&link);
+        }
+    }
+
+    pub(crate) fn room_peer_renamed(&mut self, old: &str, new: &str) {
+        let (old, folded) = (self.fold(old), self.fold(new));
+        if let Some(room) = self.room.as_mut() {
+            for link in room.links.iter_mut().filter(|link| link.folded == old) {
+                link.folded = folded.clone();
+                link.nick = new.to_string();
+            }
+        }
+    }
+
+    /// Leaves the room for a call with one person.
+    pub(crate) fn leave_room_for_call(&mut self, peer: &str) {
+        if let Some(room) = &self.room {
+            let note = format!(
+                "Left the voice room in {} for the call with {peer}",
+                room.channel
+            );
+            self.leave_room(Some(note));
+        }
+    }
+
+    /// The network went: the room's people can no longer be found or told.
+    pub(crate) fn room_disconnected(&mut self) {
+        if let Some(room) = self.room.take() {
+            self.actions.push(Action::CloseRoom { room: room.id });
+        }
+    }
+
+    pub(crate) fn leave_room(&mut self, note: Option<String>) {
+        let Some(room) = self.room.take() else {
+            return;
+        };
+        for link in room
+            .links
+            .iter()
+            .filter(|link| link.state == RoomLink::Connecting)
+        {
+            self.send_room_signal(
+                &link.nick,
+                &room.channel,
+                &Signal::Hangup {
+                    id: link.id.clone(),
+                },
+            );
+        }
+        self.set_own_metadata(ROOM_KEY, None);
+        self.actions.push(Action::CloseRoom { room: room.id });
+        if let Some(note) = note {
+            let target = self.canonical(&room.channel);
+            let line = self.local_message(&target, MessageKind::Client, note);
+            self.append(line);
+        }
+        self.refresh_voice_rooms();
+    }
+
+    fn room_drain(&mut self) -> Vec<Action> {
+        self.refresh_voice_rooms();
+        self.drain()
+    }
+
+    fn link_lost(&mut self, link: &str) {
+        let Some(room) = self.room.as_mut() else {
+            return;
+        };
+        let Some(found) = room.links.iter_mut().find(|l| l.id == link) else {
+            return;
+        };
+        found.state = RoomLink::Unreachable;
+        found.deadline = None;
+        found.speaking = false;
+        let room = room.id.clone();
+        self.actions.push(Action::RoomPeerGone {
+            room,
+            link: link.to_string(),
+        });
+    }
+
+    fn drop_link(&mut self, link: &str) {
+        let Some(room) = self.room.as_mut() else {
+            return;
+        };
+        let before = room.links.len();
+        room.links.retain(|l| l.id != link);
+        if room.links.len() != before {
+            let room = room.id.clone();
+            self.actions.push(Action::RoomPeerGone {
+                room,
+                link: link.to_string(),
+            });
+        }
+    }
+
+    fn link_from(&self, id: &str, folded: &str) -> Option<&Link> {
+        self.room
+            .as_ref()?
+            .links
+            .iter()
+            .find(|link| link.id == id && link.folded == folded)
+    }
+
+    fn link_mut(&mut self, id: &str) -> Option<&mut Link> {
+        self.room.as_mut()?.links.iter_mut().find(|l| l.id == id)
+    }
+
+    fn send_room_signal(&mut self, nick: &str, channel: &str, signal: &Signal) {
+        if !self.registered {
+            return;
+        }
+        if let Ok(line) = MessageBuilder::new("TAGMSG")
+            .tag(call::TAG, Some(signal.to_value()))
+            .tag(CONTEXT_TAG, Some(channel.to_string()))
+            .param(nick)
+            .build()
+        {
+            self.send_line(line.to_line());
+        }
+    }
+}
+
+fn new_link(nick: &str, folded: String, ours: bool) -> Link {
+    Link {
+        id: Uuid::new_v4().simple().to_string(),
+        nick: nick.to_string(),
+        folded,
+        state: RoomLink::Connecting,
+        ours,
+        answered: false,
+        deadline: Some(Instant::now() + LINK_FOR),
+        speaking: false,
     }
 }
 
@@ -222,5 +737,302 @@ mod tests {
     fn without_metadata_a_channel_cannot_get_a_room() {
         let mut session = session();
         assert!(session.set_channel_voice("#dev", true).is_err());
+    }
+
+    mod signalling {
+        use super::*;
+        use crate::call::{self, Signal, CONTEXT_TAG};
+        use crate::calls::tests::{from, HANDSHAKE};
+        use ircx_proto::Message;
+
+        fn opted_in(people: &[&str]) -> SessionState {
+            let mut session = with_rooms();
+            session.on_line(&format!(":ergo.test 761 * #dev {VOICE_KEY} * 1"));
+            for nick in people {
+                session.on_line(&format!(":ergo.test 761 * {nick} {ROOM_KEY} * #dev"));
+            }
+            session.drain();
+            session
+        }
+
+        fn in_room(session: &mut SessionState) -> Vec<Action> {
+            let (joined, actions) = session.join_voice_room("#dev");
+            joined.unwrap();
+            actions
+        }
+
+        fn sent(actions: &[Action]) -> Vec<Message> {
+            actions
+                .iter()
+                .filter_map(|action| match action {
+                    Action::Send { line, .. } => Message::parse(line).ok(),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn signals(actions: &[Action]) -> Vec<(String, Signal)> {
+            sent(actions)
+                .into_iter()
+                .filter_map(|message| {
+                    let signal = message.tag(call::TAG).and_then(call::parse)?;
+                    Some((message.param(0)?.to_string(), signal))
+                })
+                .collect()
+        }
+
+        fn links(actions: &[Action]) -> Vec<(String, Option<String>)> {
+            actions
+                .iter()
+                .filter_map(|action| match action {
+                    Action::RoomPeer { link, remote, .. } => Some((link.clone(), remote.clone())),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn gone(actions: &[Action]) -> Vec<String> {
+            actions
+                .iter()
+                .filter_map(|action| match action {
+                    Action::RoomPeerGone { link, .. } => Some(link.clone()),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        fn meet(nick: &str, id: &str, channel: &str) -> String {
+            format!(
+                "@{CONTEXT_TAG}={channel};{}",
+                &from(nick, &format!("meet {id} {HANDSHAKE}"))[1..]
+            )
+        }
+
+        fn room(session: &SessionState) -> VoiceRoom {
+            session.voice_rooms().remove(0)
+        }
+
+        #[test]
+        fn joining_offers_to_everyone_already_there() {
+            let mut session = opted_in(&["Ann", "bob"]);
+            let actions = in_room(&mut session);
+            let lines: Vec<String> = sent(&actions).iter().map(|m| m.raw.clone()).collect();
+            assert!(lines
+                .iter()
+                .any(|l| l == &format!("METADATA * SET {ROOM_KEY} #dev")));
+            assert!(actions.iter().any(|a| matches!(a, Action::OpenRoom { .. })));
+            let made = links(&actions);
+            assert_eq!(made.len(), 2);
+            assert!(made.iter().all(|(_, remote)| remote.is_none()));
+            let shown = room(&session);
+            assert!(shown.joined);
+            assert!(shown.people.iter().all(|p| p.link == RoomLink::Connecting));
+
+            let actions = session.room_handshake(&made[0].0, HANDSHAKE);
+            let message = &sent(&actions)[0];
+            assert_eq!(message.tag(CONTEXT_TAG), Some("#dev"));
+            assert!(matches!(
+                signals(&actions)[0].1,
+                Signal::Meet { ref id, .. } if id == &made[0].0
+            ));
+        }
+
+        #[test]
+        fn a_connect_completes_the_offer_once() {
+            let mut session = opted_in(&["Ann"]);
+            let link = links(&in_room(&mut session))[0].0.clone();
+            session.room_handshake(&link, HANDSHAKE);
+            let answered = |actions: &[Action]| {
+                actions
+                    .iter()
+                    .filter(|a| matches!(a, Action::RoomPeerAnswer { .. }))
+                    .count()
+            };
+            let line = from("Ann", &format!("connect {link} {HANDSHAKE}"));
+            assert_eq!(answered(&session.on_line(&line)), 1);
+            assert_eq!(answered(&session.on_line(&line)), 0);
+            session.room_link_connected(&link);
+            assert_eq!(room(&session).people[0].link, RoomLink::Connected);
+        }
+
+        #[test]
+        fn a_meet_is_answered_with_a_connect() {
+            let mut session = opted_in(&[]);
+            in_room(&mut session);
+            session.on_line(&format!(":ergo.test 761 * Ann {ROOM_KEY} * #dev"));
+            let actions = session.on_line(&meet("Ann", "abc", "#dev"));
+            assert_eq!(
+                links(&actions),
+                vec![("abc".into(), Some(HANDSHAKE.into()))]
+            );
+            let actions = session.room_handshake("abc", HANDSHAKE);
+            assert!(matches!(
+                &signals(&actions)[..],
+                [(to, Signal::Connect { id, .. })] if to == "Ann" && id == "abc"
+            ));
+        }
+
+        #[test]
+        fn a_meet_about_no_room_of_ours_is_dropped() {
+            let mut session = opted_in(&["Ann"]);
+            assert!(links(&session.on_line(&meet("Ann", "abc", "#dev"))).is_empty());
+            in_room(&mut session);
+            assert!(links(&session.on_line(&meet("Ann", "abc", "#other"))).is_empty());
+            let bare = from("Ann", &format!("meet abc {HANDSHAKE}"));
+            assert!(links(&session.on_line(&bare)).is_empty());
+            assert!(links(&session.on_line(&meet("stranger", "abc", "#dev"))).is_empty());
+        }
+
+        #[test]
+        fn a_full_room_cannot_be_joined_and_turns_a_sixth_away() {
+            let mut session = with_rooms();
+            session.on_line(":ergo.test 353 me = #dev :@me Ann bob c d e");
+            session.on_line(":ergo.test 366 me #dev :End of NAMES list");
+            session.on_line(&format!(":ergo.test 761 * #dev {VOICE_KEY} * 1"));
+            for nick in ["Ann", "bob", "c", "d"] {
+                session.on_line(&format!(":ergo.test 761 * {nick} {ROOM_KEY} * #dev"));
+            }
+            assert!(session.join_voice_room("#dev").0.is_err());
+
+            session.on_line(&format!(":ergo.test 766 * d {ROOM_KEY} :Key deleted"));
+            in_room(&mut session);
+            session.on_line(&format!(":ergo.test 761 * d {ROOM_KEY} * #dev"));
+            assert_eq!(
+                links(&session.on_line(&meet("d", "fifth", "#dev"))).len(),
+                1
+            );
+            session.on_line(&format!(":ergo.test 761 * e {ROOM_KEY} * #dev"));
+            let actions = session.on_line(&meet("e", "sixth", "#dev"));
+            assert!(matches!(
+                &signals(&actions)[..],
+                [(to, Signal::Full { id })] if to == "e" && id == "sixth"
+            ));
+        }
+
+        #[test]
+        fn being_told_the_room_is_full_leaves_it() {
+            let mut session = opted_in(&["Ann"]);
+            let link = links(&in_room(&mut session))[0].0.clone();
+            let actions = session.on_line(&from("Ann", &format!("full {link}")));
+            assert!(actions
+                .iter()
+                .any(|a| matches!(a, Action::CloseRoom { .. })));
+            assert!(!room(&session).joined);
+        }
+
+        #[test]
+        fn when_two_join_at_once_both_keep_the_lower_id() {
+            let mut session = opted_in(&["Ann"]);
+            let ours = links(&in_room(&mut session))[0].0.clone();
+            assert!(links(&session.on_line(&meet("Ann", "zzzz", "#dev"))).is_empty());
+            let actions = session.on_line(&meet("Ann", "0", "#dev"));
+            assert_eq!(gone(&actions), vec![ours]);
+            assert_eq!(links(&actions), vec![("0".into(), Some(HANDSHAKE.into()))]);
+        }
+
+        #[test]
+        fn leaving_clears_the_key_and_tells_who_never_connected() {
+            let mut session = opted_in(&["Ann", "bob"]);
+            let made = links(&in_room(&mut session));
+            session.room_link_connected(&made[0].0);
+            let actions = session.leave_voice_room();
+            let hangups: Vec<_> = signals(&actions)
+                .into_iter()
+                .filter(|(_, s)| matches!(s, Signal::Hangup { .. }))
+                .collect();
+            assert_eq!(hangups.len(), 1);
+            assert!(sent(&actions)
+                .iter()
+                .any(|m| m.raw == format!("METADATA * SET {ROOM_KEY}")));
+            assert!(actions
+                .iter()
+                .any(|a| matches!(a, Action::CloseRoom { .. })));
+            assert!(!room(&session).joined);
+        }
+
+        #[test]
+        fn someone_leaving_the_room_or_the_channel_drops_their_link() {
+            let mut session = opted_in(&["Ann", "bob"]);
+            in_room(&mut session);
+            let actions = session.on_line(&format!(":ergo.test 766 * Ann {ROOM_KEY} :Key deleted"));
+            assert_eq!(gone(&actions).len(), 1);
+            let actions = session.on_line(":bob!u@h PART #dev");
+            assert_eq!(gone(&actions).len(), 1);
+            assert!(room(&session).people.is_empty());
+        }
+
+        #[test]
+        fn a_link_that_never_connects_is_shown_unreachable() {
+            let mut session = opted_in(&["Ann"]);
+            in_room(&mut session);
+            let actions = session.expire_calls(Instant::now() + LINK_FOR + Duration::from_secs(1));
+            assert_eq!(gone(&actions).len(), 1);
+            assert_eq!(room(&session).people[0].link, RoomLink::Unreachable);
+        }
+
+        #[test]
+        fn deafening_mutes_and_undeafening_gives_the_mute_back() {
+            let mut session = opted_in(&[]);
+            in_room(&mut session);
+            session.set_room_deafened(true);
+            assert!(room(&session).muted && room(&session).deafened);
+            session.set_room_muted(false);
+            assert!(room(&session).muted);
+            session.set_room_deafened(false);
+            assert!(!room(&session).muted);
+        }
+
+        #[test]
+        fn only_an_opted_in_open_channel_has_a_room_to_join() {
+            let mut session = with_rooms();
+            assert!(session.join_voice_room("#dev").0.is_err());
+            session.on_line(&format!(":ergo.test 761 * #dev {VOICE_KEY} * 1"));
+            session.on_line(":ergo.test 324 me #dev +ns");
+            assert!(session.join_voice_room("#dev").0.is_err());
+            assert!(session.join_voice_room("#nowhere").0.is_err());
+        }
+
+        #[test]
+        fn accepting_a_call_leaves_the_room() {
+            let mut session = opted_in(&["Ann"]);
+            in_room(&mut session);
+            session.on_line(&from("sable", "ring c1 1 audio"));
+            let (answered, actions) = session.accept_call("c1", false);
+            answered.unwrap();
+            assert!(actions
+                .iter()
+                .any(|a| matches!(a, Action::CloseRoom { .. })));
+            assert!(!room(&session).joined);
+        }
+
+        #[test]
+        fn joining_another_room_leaves_the_first() {
+            let mut session = opted_in(&[]);
+            in_room(&mut session);
+            session.on_line(":me!u@h JOIN #ops");
+            session.on_line(":ergo.test 366 me #ops :End");
+            session.on_line(&format!(":ergo.test 761 * #ops {VOICE_KEY} * 1"));
+            let (joined, actions) = session.join_voice_room("#ops");
+            joined.unwrap();
+            let closed = actions
+                .iter()
+                .filter(|a| matches!(a, Action::CloseRoom { .. }))
+                .count();
+            assert_eq!(closed, 1);
+            assert!(session
+                .voice_rooms()
+                .iter()
+                .any(|r| r.channel == "#ops" && r.joined));
+        }
+
+        #[test]
+        fn a_disconnect_closes_the_room() {
+            let mut session = opted_in(&[]);
+            in_room(&mut session);
+            let actions = session.on_disconnected("gone");
+            assert!(actions
+                .iter()
+                .any(|a| matches!(a, Action::CloseRoom { .. })));
+        }
     }
 }

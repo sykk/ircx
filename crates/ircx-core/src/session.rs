@@ -159,6 +159,45 @@ pub enum Action {
         id: String,
         on: bool,
     },
+    /// Open the sound devices for a voice room, with no links yet.
+    #[cfg(feature = "calls")]
+    OpenRoom {
+        room: String,
+    },
+    /// Make one link in a room and gather its handshake, which comes back
+    /// through `room_handshake`. With `remote`, the other end offered.
+    #[cfg(feature = "calls")]
+    RoomPeer {
+        room: String,
+        link: String,
+        remote: Option<String>,
+    },
+    /// The other end's answer to this end's offer on one link.
+    #[cfg(feature = "calls")]
+    RoomPeerAnswer {
+        room: String,
+        link: String,
+        remote: String,
+    },
+    #[cfg(feature = "calls")]
+    RoomPeerGone {
+        room: String,
+        link: String,
+    },
+    #[cfg(feature = "calls")]
+    MuteRoom {
+        room: String,
+        muted: bool,
+    },
+    #[cfg(feature = "calls")]
+    DeafenRoom {
+        room: String,
+        deafened: bool,
+    },
+    #[cfg(feature = "calls")]
+    CloseRoom {
+        room: String,
+    },
     /// Close the connection and stop retrying.
     Close,
 }
@@ -434,6 +473,9 @@ pub struct SessionState {
     /// Each voice room as the window was last told it, by folded channel.
     #[cfg(feature = "calls")]
     pub(crate) rooms_shown: HashMap<String, ircx_ipc::VoiceRoom>,
+    /// The voice room this end is in; one at a time.
+    #[cfg(feature = "calls")]
+    pub(crate) room: Option<crate::rooms::RoomRecord>,
     /// Files moving between this session and one other person, oldest first.
     #[cfg(feature = "dcc")]
     pub(crate) transfers: Vec<TransferRecord>,
@@ -511,6 +553,8 @@ impl SessionState {
             own_metadata: HashSet::new(),
             #[cfg(feature = "calls")]
             rooms_shown: HashMap::new(),
+            #[cfg(feature = "calls")]
+            room: None,
             #[cfg(feature = "dcc")]
             transfers: Vec::new(),
             #[cfg(feature = "dcc")]
@@ -638,6 +682,8 @@ impl SessionState {
         self.away_since = self.newest_held();
         #[cfg(feature = "calls")]
         self.calls_disconnected();
+        #[cfg(feature = "calls")]
+        self.room_disconnected();
         self.reset_connection_state();
         #[cfg(feature = "calls")]
         self.refresh_voice_rooms();

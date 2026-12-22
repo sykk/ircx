@@ -12,7 +12,9 @@ const NOBODY: string[] = [];
 interface UserInspectorProps {
   network: string;
   member: Member;
-  onBack: () => void;
+  /** Back to the list; left out where there is no list to go back to, as in
+   * a call's Members tab. */
+  onBack?: () => void;
 }
 
 export function UserInspector({
@@ -55,14 +57,16 @@ export function UserInspector({
   // The column carries the mono family so its width can be counted in `ch`.
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto font-[family-name:var(--font-ui)]">
-      <button
-        type="button"
-        onClick={onBack}
-        className="flex items-center gap-1 px-2 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-      >
-        <BackIcon />
-        Members
-      </button>
+      {onBack && (
+        <button
+          type="button"
+          onClick={onBack}
+          className="flex items-center gap-1 px-2 py-2 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        >
+          <BackIcon />
+          Members
+        </button>
+      )}
 
       <div className="flex items-center gap-2 px-3 pb-3">
         <span

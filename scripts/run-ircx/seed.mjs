@@ -247,9 +247,14 @@ export const SEED = `
     camera: videoCall,
   });
   const callState = new URLSearchParams(location.search).get("call");
+  // And ?missed=1 one sable rang and nobody answered, newer than anything
+  // said there, which is what the sidebar's call line is for.
+  const missed = new URLSearchParams(location.search).get("missed") === "1";
   const calls = callState
     ? [call("net1", "sable", callState === "incoming" ? "incoming" : "outgoing", callState)]
-    : [];
+    : missed
+      ? [{ ...call("net1", "sable", "incoming", "ended"), ended: "noAnswer" }]
+      : [];
 
   // A headset chosen once and since unplugged, to show how the page keeps it.
   let callSettings = {

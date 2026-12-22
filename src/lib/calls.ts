@@ -19,6 +19,36 @@ export function liveCallWith(
   );
 }
 
+/** A call that rang here and was never picked up: not answered, and not
+ * turned down by the reader either, which they already know about. */
+export function isMissed(call: Call): boolean {
+  return (
+    call.state === "ended" &&
+    call.direction === "incoming" &&
+    call.connected === null &&
+    call.ended !== "declined"
+  );
+}
+
+/**
+ * The call a conversation's row should talk about: the live one, or else the
+ * newest call with this person when it was missed. A call that was answered
+ * and has ended says nothing the timeline's own line does not.
+ */
+export function callToShow(
+  calls: Record<string, Call>,
+  network: string,
+  nick: string,
+): Call | undefined {
+  let newest: Call | undefined;
+  for (const call of Object.values(calls)) {
+    if (call.network !== network || !sameTarget(call.peer, nick)) continue;
+    if (isLive(call)) return call;
+    if (newest === undefined || call.started > newest.started) newest = call;
+  }
+  return newest !== undefined && isMissed(newest) ? newest : undefined;
+}
+
 /** Every live call, the one ringing here first. */
 export function liveCalls(calls: Record<string, Call>): Call[] {
   return Object.values(calls)

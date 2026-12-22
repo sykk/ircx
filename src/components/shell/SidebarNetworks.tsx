@@ -9,7 +9,7 @@ import {
 } from "react";
 import clsx from "clsx";
 import { Badge } from "@/components/common/Badge";
-import { liveCallWith } from "@/lib/calls";
+import { callToShow, isLive, liveCallWith, stateWords, useCallClock } from "@/lib/calls";
 import { ipc } from "@/lib/ipc";
 import { sendFileTo } from "@/lib/transfers";
 import { Icon } from "@/components/common/Icon";
@@ -19,7 +19,14 @@ import { useAppStore } from "@/store";
 import { sameTarget, targetKey, type TargetKey } from "@/store/keys";
 import { splitOnHighlight, useActiveTarget, type HighlightRule } from "@/store/selectors";
 import type { SidebarFilter } from "@/store/types";
-import { SERVER_TARGET, type Channel, type ChatMessage, type Network, type Query } from "@/types";
+import {
+  SERVER_TARGET,
+  type Call,
+  type Channel,
+  type ChatMessage,
+  type Network,
+  type Query,
+} from "@/types";
 import { plainText } from "@/components/timeline/Markdown";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { longAgo, shortAgo } from "@/lib/ago";
@@ -674,7 +681,18 @@ function SidebarRow({
   preview: Preview | undefined;
 }) {
   const line = preview?.line;
-  const twoLines = line !== undefined;
+  // A call with this person takes the second line while it is live, or when
+  // it was missed after the last thing said, which is what the row would
+  // otherwise be showing.
+  const call = useAppStore((s) =>
+    row.kind === "query" && preview !== undefined && s.features.calls
+      ? callToShow(s.calls, row.query.network, row.query.nick)
+      : undefined,
+  );
+  const showCall =
+    call !== undefined &&
+    (isLive(call) || line === undefined || Date.parse(call.started) > Date.parse(line.timestamp));
+  const twoLines = line !== undefined || showCall;
   const shared = {
     "data-row-id": row.id,
     role: "treeitem",
@@ -690,7 +708,7 @@ function SidebarRow({
         {...shared}
         aria-level={level}
         aria-selected={selected}
-        aria-label={`${row.query.nick}${networkLabel ? `, network ${networkLabel}` : ""}${row.query.online ? "" : ", offline"}${row.draft ? ", draft" : ""}${row.pinned ? ", pinned" : ""}${line && preview ? `, ${spoken(line, preview.now, true)}` : ""}`}
+        aria-label={`${row.query.nick}${networkLabel ? `, network ${networkLabel}` : ""}${row.query.online ? "" : ", offline"}${row.draft ? ", draft" : ""}${row.pinned ? ", pinned" : ""}${showCall ? `, ${callSpoken(call)}` : line && preview ? `, ${spoken(line, preview.now, true)}` : ""}`}
         className={rowClass(selected, compact, twoLines)}
       >
         <span className="flex w-full min-w-0 items-center gap-2">
@@ -710,14 +728,22 @@ function SidebarRow({
         </span>
         <span className="flex-1" />
         {networkLabel && <NetworkTag name={networkLabel} />}
-        {line && preview && <When line={line} now={preview.now} />}
+        {showCall && preview ? (
+          <CallWhen call={call} now={preview.now} />
+        ) : (
+          line && preview && <When line={line} now={preview.now} />
+        )}
         {row.draft && <DraftMark />}
         {row.pinned && <PinnedMark />}
         {row.query.muted && <MutedMark />}
-        <CallMark network={row.query.network} nick={row.query.nick} />
+        {!showCall && <CallMark network={row.query.network} nick={row.query.nick} />}
         {row.query.unread > 0 && <Badge count={row.query.unread} />}
         </span>
-        {line && preview && <PreviewLine line={line} rule={preview.rule} sender={false} />}
+        {showCall ? (
+          <CallLine call={call} />
+        ) : (
+          line && preview && <PreviewLine line={line} rule={preview.rule} sender={false} />
+        )}
       </button>
     );
   }
@@ -774,6 +800,53 @@ function spoken(line: ChatMessage, now: number, query: boolean): string {
   const who = line.sender.isSelf ? "you" : line.sender.nick;
   const said = plainText(line.text);
   return query && !line.sender.isSelf ? `${said}, ${when}` : `${who}: ${said}, ${when}`;
+}
+
+/** A call in the row's words, for a screen reader. */
+function callSpoken(call: Call): string {
+  return isLive(call) ? stateWords(call.state, call.peer).toLowerCase() : "missed call";
+}
+
+/** "now" for a call that is live; when it rang, for one that was missed. */
+function CallWhen({ call, now }: { call: Call; now: number }) {
+  return (
+    <span
+      aria-hidden
+      className="shrink-0 text-[10px] text-[var(--text-faint)] tabular-nums"
+      title={new Date(call.started).toLocaleString()}
+    >
+      {isLive(call) ? "now" : shortAgo(call.started, now)}
+    </span>
+  );
+}
+
+/** The second line given over to a call: how long it has run, that it is
+ * ringing, or that it was missed. */
+function CallLine({ call }: { call: Call }) {
+  const elapsed = useCallClock(call);
+  const live = isLive(call);
+  const connected = call.state === "active" || call.state === "onHold";
+  const words = !live
+    ? "Missed call"
+    : connected && elapsed !== null
+      ? `${stateWords(call.state, call.peer)} · ${elapsed}`
+      : stateWords(call.state, call.peer);
+  const color = !live
+    ? "var(--danger)"
+    : call.state === "incoming" || call.state === "onHold"
+      ? "var(--warning)"
+      : "var(--accent)";
+  return (
+    <span
+      aria-hidden
+      data-ui="sidebar-call"
+      className="flex w-full min-w-0 items-center gap-1 pl-4 text-[11px]"
+      style={{ color }}
+    >
+      <Icon name="phone" size={12} />
+      <span className="truncate tabular-nums">{words}</span>
+    </span>
+  );
 }
 
 /** When the line was said, beside the name it was said under. */

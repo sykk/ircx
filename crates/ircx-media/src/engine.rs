@@ -1,7 +1,7 @@
-//! One call's media, running as a task: the sockets, the connection, and the
-//! voice between them and the sound devices.
+//! One call's media, running as a task: the sockets, a connection to each
+//! peer, and the voice between them and the sound devices.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -18,7 +18,7 @@ use crate::peer::{Peer, PeerOutput};
 use crate::stun;
 use crate::turn::{self, Handled, Turn};
 use crate::video::{is_keyframe, Decoding, Encoded, Encoding, Frame};
-use crate::voice::{Voice, PACKET};
+use crate::voice::{Decoder, Voice, PACKET};
 use crate::{MediaError, FRAME, RATE};
 
 /// How long a connection may take to come up before the call gives up on it.
@@ -53,6 +53,22 @@ const MICROPHONE_DRY_AFTER: Duration = Duration::from_millis(300);
 /// How much audio each ring buffer holds: half a second.
 const BUFFERED: usize = RATE as usize / 2;
 
+/// How far ahead of the speaker the mix may run.
+const AHEAD: usize = RATE as usize / 10;
+
+/// How much of one peer's sound may wait to be mixed before the oldest goes.
+const MOST_HEARD: usize = RATE as usize / 5;
+
+/// How long a peer's sound may run ahead of another's before it is mixed
+/// without it.
+const JITTER: usize = FRAME * 6;
+
+/// A peer heard within this long is still sending, and the mix waits for it.
+const SENDING_WITHIN: Duration = Duration::from_millis(100);
+
+/// The most peers in one call: a room of five.
+const MOST_PEERS: usize = 4;
+
 /// Where this side may be reached.
 #[derive(Clone, Debug)]
 pub enum Addresses {
@@ -65,9 +81,6 @@ pub enum Addresses {
 
 pub struct CallSetup {
     pub id: String,
-    /// `None` on the side that answered the ring, which makes the offer;
-    /// the caller's side has the offer already.
-    pub offer: Option<String>,
     pub addresses: Addresses,
     /// A `stun:` URL to ask for this side's address beyond a NAT, or `None`
     /// to offer only the interfaces' own.
@@ -117,39 +130,44 @@ impl Relay {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MediaEvent {
-    /// This side's handshake, for IRC to carry.
+    /// This side's handshake for one peer, for IRC to carry.
     Handshake {
         id: String,
+        peer: String,
         handshake: String,
     },
     Connected {
         id: String,
+        peer: String,
     },
-    /// The other side put the call on hold, or took it off.
+    /// A peer put the call on hold, or took it off.
     PeerHeld {
         id: String,
+        peer: String,
         held: bool,
     },
-    /// Who is talking changed.
+    /// Who is talking changed: this side, and the peers that are.
     Speaking {
         id: String,
         own: bool,
-        peer: bool,
+        peers: Vec<String>,
     },
-    /// The other side closed the connection: a hang-up.
+    /// A peer closed its connection: a hang-up.
     Closed {
         id: String,
+        peer: String,
     },
-    /// The connection never came up, or went and did not come back.
+    /// A peer's connection never came up, or went and did not come back.
+    /// With no peer, the whole call's media failed.
     Failed {
         id: String,
+        peer: Option<String>,
         why: String,
         /// Why, in words for the person calling, where it is something they
         /// can act on: a TURN login that was refused, say.
         problem: Option<String>,
     },
 }
-
 /// The call's ends of the sound, as 48 kHz mono samples.
 pub struct AudioPorts {
     microphone: HeapCons<f32>,
@@ -179,7 +197,9 @@ impl AudioPorts {
 }
 
 enum Control {
-    Complete(String),
+    AddPeer(String, Option<String>),
+    RemovePeer(String),
+    Complete(String, String),
     Camera(Option<std::sync::mpsc::Receiver<Frame>>),
     Muted(bool),
     Held(bool),
@@ -192,9 +212,20 @@ pub struct CallMedia {
 }
 
 impl CallMedia {
-    /// The other side's answer to this side's offer.
-    pub fn complete(&self, answer: String) {
-        let _ = self.control.send(Control::Complete(answer));
+    /// Connects to one more peer. `None` offers, and the offer comes back as
+    /// a handshake; `Some` answers the peer's offer.
+    pub fn add_peer(&self, key: String, offer: Option<String>) {
+        let _ = self.control.send(Control::AddPeer(key, offer));
+    }
+
+    /// Hangs up on one peer; the rest stay.
+    pub fn remove_peer(&self, key: String) {
+        let _ = self.control.send(Control::RemovePeer(key));
+    }
+
+    /// A peer's answer to this side's offer.
+    pub fn complete(&self, key: String, answer: String) {
+        let _ = self.control.send(Control::Complete(key, answer));
     }
 
     pub fn set_muted(&self, muted: bool) {
@@ -207,7 +238,7 @@ impl CallMedia {
         let _ = self.control.send(Control::Camera(camera));
     }
 
-    /// Held, nothing is sent or played; the connection stays up.
+    /// Held, nothing is sent or played; the connections stay up.
     pub fn set_held(&self, held: bool) {
         let _ = self.control.send(Control::Held(held));
     }
@@ -219,8 +250,8 @@ impl Drop for CallMedia {
     }
 }
 
-/// Starts a call's media on the current Tokio runtime. Its handshake, and
-/// how it goes, come back on `events`.
+/// Starts a call's media on the current Tokio runtime, with no peers yet.
+/// How it goes comes back on `events`.
 pub fn start(
     setup: CallSetup,
     audio: AudioPorts,
@@ -233,6 +264,7 @@ pub fn start(
             let problem = matches!(error, MediaError::Relay(_)).then(|| error.to_string());
             let _ = events.send(MediaEvent::Failed {
                 id,
+                peer: None,
                 why: error.to_string(),
                 problem,
             });
@@ -245,6 +277,54 @@ struct Inbound {
     local: SocketAddr,
     source: SocketAddr,
     data: Vec<u8>,
+}
+
+enum Gone {
+    HungUp,
+    Failed(String),
+}
+
+/// One peer of the call: its connection, its sound, and how it is doing.
+struct Member {
+    key: String,
+    peer: Peer,
+    voice: Decoder,
+    started: Instant,
+    connected: bool,
+    held: bool,
+    /// When the peer was last heard speaking, and last heard at all.
+    last_sound: Option<Instant>,
+    last_packet: Instant,
+    lost_since: Option<Instant>,
+    asked_for_keyframe: Option<Instant>,
+    /// Decoded sound waiting to be mixed.
+    heard: VecDeque<f32>,
+    gone: Option<Gone>,
+}
+
+impl Member {
+    fn new(key: String, peer: Peer, now: Instant) -> Result<Self, MediaError> {
+        Ok(Self {
+            key,
+            peer,
+            voice: Decoder::new()?,
+            started: now,
+            connected: false,
+            held: false,
+            last_sound: None,
+            last_packet: now,
+            lost_since: None,
+            asked_for_keyframe: None,
+            heard: VecDeque::new(),
+            gone: None,
+        })
+    }
+
+    fn hear(&mut self, decoded: &[f32]) {
+        self.heard.extend(decoded);
+        let over = self.heard.len().saturating_sub(MOST_HEARD);
+        self.heard.drain(..over);
+    }
 }
 
 async fn run(
@@ -298,16 +378,8 @@ async fn run(
             Err(_) => {}
         }
     }
-    let started = Instant::now();
-    let (mut peer, handshake) = match &setup.offer {
-        None => Peer::offer(started, &candidates, setup.video.is_some())?,
-        Some(offer) => Peer::answer(started, &candidates, offer)?,
-    };
-    let _ = events.send(MediaEvent::Handshake {
-        id: id.clone(),
-        handshake,
-    });
 
+    let video = setup.video.is_some();
     let (mut encoding, decoding) = match setup.video {
         Some(link) => (
             link.camera.map(Encoding::start),
@@ -316,96 +388,103 @@ async fn run(
         None => (None, None),
     };
     let mut voice = Voice::new()?;
+    let mut members: Vec<Member> = Vec::new();
     let mut held = false;
-    let mut connected = false;
-    let mut peer_held = false;
-    let mut speaking = (false, false);
-    // When the other side was last heard speaking, and last heard at all.
-    let mut last_sound: Option<Instant> = None;
-    let mut last_packet = started;
-    let mut microphone_gave = started;
+    let mut speaking = (false, Vec::new());
+    let mut microphone_gave = Instant::now();
     // A frame only makes sense after the ones before it. Whenever some were
     // left out, nothing is sent until this side's next keyframe, and nothing
     // shown until the other side's.
     let mut send_from_keyframe = true;
-    let mut asked_for_keyframe: Option<Instant> = None;
-    let mut lost_since: Option<Instant> = None;
     let mut frame = [0.0; FRAME];
     let mut clock = interval(Duration::from_millis(10));
     clock.set_missed_tick_behavior(MissedTickBehavior::Skip);
 
     loop {
-        let wake = loop {
-            match peer.poll() {
-                PeerOutput::Timeout(at) => break at,
-                PeerOutput::Transmit(transmit) => send(&transmit, &sockets, &mut relay),
-                PeerOutput::Connected => {
-                    if !connected {
-                        connected = true;
+        let mut wake = Instant::now() + Duration::from_secs(1);
+        for member in &mut members {
+            let outcome = loop {
+                match member.peer.poll() {
+                    PeerOutput::Timeout(at) => break Ok(at),
+                    PeerOutput::Transmit(transmit) => send(&transmit, &sockets, &mut relay),
+                    PeerOutput::Connected => {
+                        if !member.connected {
+                            member.connected = true;
+                            if let Some(encoding) = &encoding {
+                                encoding.want_keyframe();
+                            }
+                            let _ = events.send(MediaEvent::Connected {
+                                id: id.clone(),
+                                peer: member.key.clone(),
+                            });
+                        }
+                    }
+                    PeerOutput::Ice(state) => {
+                        debug!(call = %id, peer = %member.key, ?state, "call connection");
+                        member.lost_since = match state {
+                            IceConnectionState::Disconnected => {
+                                member.lost_since.or(Some(Instant::now()))
+                            }
+                            _ => None,
+                        };
+                    }
+                    PeerOutput::Audio(packet) => {
+                        member.last_sound = Some(Instant::now());
+                        if member.held {
+                            member.held = false;
+                            let _ = events.send(MediaEvent::PeerHeld {
+                                id: id.clone(),
+                                peer: member.key.clone(),
+                                held: false,
+                            });
+                        }
+                        if !held {
+                            let decoded = member.voice.decode(&packet);
+                            member.hear(&decoded);
+                        }
+                    }
+                    PeerOutput::Video { frame, follows } => {
+                        let Some(decoding) = decoding.as_ref().filter(|_| !held) else {
+                            continue;
+                        };
+                        let now = Instant::now();
+                        if is_keyframe(&frame) {
+                            member.asked_for_keyframe = None;
+                        } else if !follows && member.asked_for_keyframe.is_none() {
+                            member.peer.request_keyframe();
+                            member.asked_for_keyframe = Some(now);
+                        }
+                        match member.asked_for_keyframe {
+                            None => decoding.decode(frame),
+                            Some(asked) if now.duration_since(asked) > KEYFRAME_WITHIN => {
+                                member.peer.request_keyframe();
+                                member.asked_for_keyframe = Some(now);
+                            }
+                            Some(_) => {}
+                        }
+                    }
+                    PeerOutput::KeyframeWanted => {
                         if let Some(encoding) = &encoding {
                             encoding.want_keyframe();
                         }
-                        let _ = events.send(MediaEvent::Connected { id: id.clone() });
                     }
+                    PeerOutput::HungUp => break Err(Gone::HungUp),
+                    PeerOutput::Closed => break Err(Gone::Failed("the connection closed".into())),
                 }
-                PeerOutput::Ice(state) => {
-                    debug!(call = %id, ?state, "call connection");
-                    lost_since = match state {
-                        IceConnectionState::Disconnected => lost_since.or(Some(Instant::now())),
-                        _ => None,
-                    };
-                }
-                PeerOutput::Audio(packet) => {
-                    last_sound = Some(Instant::now());
-                    if peer_held {
-                        peer_held = false;
-                        let _ = events.send(MediaEvent::PeerHeld {
-                            id: id.clone(),
-                            held: false,
-                        });
-                    }
-                    if !held {
-                        let decoded = voice.play(&packet);
-                        audio.speaker.push_slice(&decoded);
-                    }
-                }
-                PeerOutput::Video { frame, follows } => {
-                    let Some(decoding) = decoding.as_ref().filter(|_| !held) else {
-                        continue;
-                    };
-                    let now = Instant::now();
-                    if is_keyframe(&frame) {
-                        asked_for_keyframe = None;
-                    } else if !follows && asked_for_keyframe.is_none() {
-                        peer.request_keyframe();
-                        asked_for_keyframe = Some(now);
-                    }
-                    match asked_for_keyframe {
-                        None => decoding.decode(frame),
-                        Some(asked) if now.duration_since(asked) > KEYFRAME_WITHIN => {
-                            peer.request_keyframe();
-                            asked_for_keyframe = Some(now);
-                        }
-                        Some(_) => {}
-                    }
-                }
-                PeerOutput::KeyframeWanted => {
-                    if let Some(encoding) = &encoding {
-                        encoding.want_keyframe();
-                    }
-                }
-                PeerOutput::HungUp => {
-                    let _ = events.send(MediaEvent::Closed { id: id.clone() });
-                    return Ok(());
-                }
-                PeerOutput::Closed => {
-                    return Err(MediaError::Setup("the connection closed".into()));
-                }
+            };
+            match outcome {
+                Ok(at) => wake = wake.min(at),
+                Err(gone) => member.gone = Some(gone),
             }
-        };
+        }
+        part(&mut members, &id, events);
+        mix(&mut members, &mut voice, &mut audio.speaker);
 
         tokio::select! {
-            _ = sleep_until(wake.into()) => peer.tick(Instant::now()),
+            _ = sleep_until(wake.into()) => {
+                let now = Instant::now();
+                members.iter_mut().for_each(|member| member.peer.tick(now));
+            }
             Some(packet) = inbound.recv() => {
                 let now = Instant::now();
                 let from_server = relay
@@ -414,36 +493,37 @@ async fn run(
                 match from_server {
                     Some(relay) => match relay.turn.handle(now, &packet.data) {
                         Handled::Data(from, data) => {
-                            last_packet = now;
-                            peer.receive(now, from, relay.relayed, &data);
+                            receive(&mut members, now, from, relay.relayed, &data);
                         }
                         Handled::Send(request) => relay.to_server(&request),
                         Handled::Refused(why) if relay_only => return Err(MediaError::Relay(why)),
                         Handled::Refused(why) => warn!(%why, "the TURN server stopped relaying"),
                         Handled::Allocated { .. } | Handled::Nothing => {}
                     },
-                    None => {
-                        last_packet = now;
-                        peer.receive(now, packet.source, packet.local, &packet.data);
-                    }
+                    None => receive(&mut members, now, packet.source, packet.local, &packet.data),
                 }
             }
             encoded = next_encoded(&mut encoding) => match encoded {
-                Some(encoded) if connected && !held => {
-                    if !send_from_keyframe || is_keyframe(&encoded.data) {
-                        send_from_keyframe = false;
-                        peer.send_video(Instant::now(), &encoded.data, encoded.time);
+                Some(encoded) => match members.first_mut().filter(|member| member.connected && !held) {
+                    Some(member) => {
+                        if !send_from_keyframe || is_keyframe(&encoded.data) {
+                            send_from_keyframe = false;
+                            member.peer.send_video(Instant::now(), &encoded.data, encoded.time);
+                        }
                     }
-                }
-                Some(_) => send_from_keyframe = true,
+                    None => send_from_keyframe = true,
+                },
                 // The camera went: no pictures until another is set.
                 None => encoding = None,
             },
             _ = clock.tick() => {
                 let now = Instant::now();
                 if decoding.as_ref().is_some_and(Decoding::wants_keyframe) {
-                    peer.request_keyframe();
+                    if let Some(member) = members.first_mut() {
+                        member.peer.request_keyframe();
+                    }
                 }
+                let connected = members.iter().any(|member| member.connected);
                 loop {
                     let gave = audio.microphone.occupied_len() >= FRAME;
                     if gave {
@@ -465,25 +545,43 @@ async fn run(
                         false => voice.silence(),
                     };
                     if let Some(packet) = packet {
-                        if connected {
-                            peer.send_audio(now, &packet, PACKET);
+                        for member in members.iter_mut().filter(|member| member.connected) {
+                            member.peer.send_audio(now, &packet, PACKET);
                         }
                     }
                 }
                 let talking = (
                     connected && !held && voice.own_speech.talking(now),
-                    connected && !held && voice.peer_speech.talking(now),
+                    members
+                        .iter()
+                        .filter(|member| member.connected && !held && member.voice.speech.talking(now))
+                        .map(|member| member.key.clone())
+                        .collect::<Vec<_>>(),
                 );
                 if talking != speaking {
-                    speaking = talking;
-                    let (own, peer) = talking;
-                    let _ = events.send(MediaEvent::Speaking { id: id.clone(), own, peer });
+                    speaking = talking.clone();
+                    let (own, peers) = talking;
+                    let _ = events.send(MediaEvent::Speaking { id: id.clone(), own, peers });
                 }
-                let silent = last_sound
-                    .is_some_and(|sound| last_packet.saturating_duration_since(sound) > HELD_AFTER);
-                if silent && !peer_held {
-                    peer_held = true;
-                    let _ = events.send(MediaEvent::PeerHeld { id: id.clone(), held: true });
+                for member in &mut members {
+                    let silent = member.last_sound.is_some_and(|sound| {
+                        member.last_packet.saturating_duration_since(sound) > HELD_AFTER
+                    });
+                    if silent && !member.held {
+                        member.held = true;
+                        let _ = events.send(MediaEvent::PeerHeld {
+                            id: id.clone(),
+                            peer: member.key.clone(),
+                            held: true,
+                        });
+                    }
+                    if !member.connected && now.duration_since(member.started) > CONNECT_FOR {
+                        member.gone = Some(Gone::Failed("no way through to the other side".into()));
+                    }
+                    if member.lost_since.is_some_and(|since| now.duration_since(since) > LOST_FOR) {
+                        member.gone = Some(Gone::Failed("the connection dropped".into()));
+                    }
+                    member.peer.tick(now);
                 }
                 if let Some(active) = relay.as_mut() {
                     match active.turn.tick(now) {
@@ -495,16 +593,58 @@ async fn run(
                         }
                     }
                 }
-                if !connected && now.duration_since(started) > CONNECT_FOR {
-                    return Err(MediaError::Setup("no way through to the other side".into()));
-                }
-                if lost_since.is_some_and(|since| now.duration_since(since) > LOST_FOR) {
-                    return Err(MediaError::Setup("the connection dropped".into()));
-                }
-                peer.tick(now);
+                part(&mut members, &id, events);
             }
             command = commands.recv() => match command {
-                Some(Control::Complete(answer)) => peer.complete(&answer)?,
+                Some(Control::AddPeer(key, offer)) => {
+                    let refused = if members.iter().any(|member| member.key == key) {
+                        Some("that peer is in the call already")
+                    } else if video && !members.is_empty() {
+                        Some("a video call has room for one peer only")
+                    } else if members.len() >= MOST_PEERS {
+                        Some("the call is full")
+                    } else {
+                        None
+                    };
+                    let now = Instant::now();
+                    let made = match (refused, &offer) {
+                        (Some(why), _) => Err(MediaError::Setup(why.into())),
+                        (None, None) => Peer::offer(now, &candidates, video),
+                        (None, Some(offer)) => Peer::answer(now, &candidates, offer),
+                    };
+                    match made {
+                        Ok((peer, handshake)) => {
+                            members.push(Member::new(key.clone(), peer, now)?);
+                            let _ = events.send(MediaEvent::Handshake {
+                                id: id.clone(),
+                                peer: key,
+                                handshake,
+                            });
+                        }
+                        Err(error) => {
+                            let _ = events.send(MediaEvent::Failed {
+                                id: id.clone(),
+                                peer: Some(key),
+                                why: error.to_string(),
+                                problem: None,
+                            });
+                        }
+                    }
+                }
+                Some(Control::RemovePeer(key)) => {
+                    if let Some(at) = members.iter().position(|member| member.key == key) {
+                        let mut member = members.remove(at);
+                        close(&mut member.peer, &sockets, &mut relay);
+                    }
+                }
+                Some(Control::Complete(key, answer)) => {
+                    if let Some(member) = members.iter_mut().find(|member| member.key == key) {
+                        if let Err(error) = member.peer.complete(&answer) {
+                            member.gone = Some(Gone::Failed(error.to_string()));
+                        }
+                    }
+                    part(&mut members, &id, events);
+                }
                 Some(Control::Muted(muted)) => voice.muted = muted,
                 Some(Control::Camera(camera)) => encoding = camera.map(Encoding::start),
                 Some(Control::Held(now_held)) => {
@@ -512,22 +652,16 @@ async fn run(
                         if let Some(encoding) = &encoding {
                             encoding.want_keyframe();
                         }
-                        if decoding.is_some() {
-                            peer.request_keyframe();
-                            asked_for_keyframe = Some(Instant::now());
+                        if let Some(member) = members.first_mut().filter(|_| decoding.is_some()) {
+                            member.peer.request_keyframe();
+                            member.asked_for_keyframe = Some(Instant::now());
                         }
                     }
                     held = now_held;
                 }
                 Some(Control::Stop) | None => {
-                    peer.close();
-                    // Let the close go out before the sockets do.
-                    loop {
-                        match peer.poll() {
-                            PeerOutput::Transmit(transmit) => send(&transmit, &sockets, &mut relay),
-                            PeerOutput::Timeout(_) | PeerOutput::Closed => break,
-                            _ => {}
-                        }
+                    for member in &mut members {
+                        close(&mut member.peer, &sockets, &mut relay);
                     }
                     if let Some(relay) = relay.as_mut() {
                         if let Some(release) = relay.turn.release(Instant::now()) {
@@ -541,6 +675,92 @@ async fn run(
     }
 }
 
+/// Hands a packet to the peer whose connection it belongs to.
+fn receive(
+    members: &mut [Member],
+    now: Instant,
+    source: SocketAddr,
+    destination: SocketAddr,
+    data: &[u8],
+) {
+    for member in members {
+        if member.peer.receive(now, source, destination, data) {
+            member.last_packet = now;
+            return;
+        }
+    }
+}
+
+/// Lets go of the peers that hung up or failed, and says so.
+fn part(members: &mut Vec<Member>, id: &str, events: &mpsc::UnboundedSender<MediaEvent>) {
+    members.retain(|member| {
+        let Some(gone) = &member.gone else {
+            return true;
+        };
+        let (id, peer) = (id.to_string(), member.key.clone());
+        let _ = events.send(match gone {
+            Gone::HungUp => MediaEvent::Closed { id, peer },
+            Gone::Failed(why) => MediaEvent::Failed {
+                id,
+                peer: Some(peer),
+                why: why.clone(),
+                problem: None,
+            },
+        });
+        false
+    });
+}
+
+/// Sums every peer's sound into the speaker, a frame at a time. A frame
+/// waits for each peer still sending, but no longer than `JITTER` allows. The
+/// echo canceller hears the mix.
+fn mix(members: &mut [Member], voice: &mut Voice, speaker: &mut HeapProd<f32>) {
+    let now = Instant::now();
+    while speaker.occupied_len() < AHEAD {
+        let ready = |member: &Member| member.heard.len() >= FRAME;
+        let sending = |member: &Member| {
+            !member.held
+                && member
+                    .last_sound
+                    .is_some_and(|sound| now.duration_since(sound) < SENDING_WITHIN)
+        };
+        let all_in = members.iter().any(ready)
+            && members
+                .iter()
+                .all(|member| ready(member) || !sending(member));
+        let overdue = members.iter().any(|member| member.heard.len() >= JITTER);
+        if !(all_in || overdue) {
+            return;
+        }
+        let mut mixed = [0.0f32; FRAME];
+        for member in members.iter_mut().filter(|member| ready(member)) {
+            for (out, sample) in mixed.iter_mut().zip(member.heard.drain(..FRAME)) {
+                *out += sample;
+            }
+        }
+        mixed
+            .iter_mut()
+            .for_each(|sample| *sample = sample.clamp(-1.0, 1.0));
+        voice.render(&mixed);
+        speaker.push_slice(&mixed);
+    }
+}
+
+/// Says goodbye to a peer, and lets the close go out before anything else.
+fn close(
+    peer: &mut Peer,
+    sockets: &HashMap<SocketAddr, Arc<UdpSocket>>,
+    relay: &mut Option<Relay>,
+) {
+    peer.close();
+    loop {
+        match peer.poll() {
+            PeerOutput::Transmit(transmit) => send(&transmit, sockets, relay),
+            PeerOutput::Timeout(_) | PeerOutput::Closed => break,
+            _ => {}
+        }
+    }
+}
 /// The next frame the camera's encoder has made, or never without one.
 async fn next_encoded(encoding: &mut Option<Encoding>) -> Option<Encoded> {
     match encoding {
@@ -795,6 +1015,19 @@ mod tests {
     use super::*;
     use crate::handshake;
 
+    const PEER: &str = "peer";
+
+    /// A call of one peer, as a 1:1 call is.
+    fn start(
+        (setup, offer): (CallSetup, Option<String>),
+        audio: AudioPorts,
+        events: mpsc::UnboundedSender<MediaEvent>,
+    ) -> CallMedia {
+        let media = super::start(setup, audio, events);
+        media.add_peer(PEER.into(), offer);
+        media
+    }
+
     /// Held by each test that runs a whole call against the clock. A debug
     /// build's sound processing is slow enough that two at once, on a machine
     /// with few cores, make each other late.
@@ -818,14 +1051,13 @@ mod tests {
         let (events, mut happened) = mpsc::unbounded_channel();
         let setup = CallSetup {
             id: "call".into(),
-            offer: None,
             addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
             stun: Some(url),
             turn: None,
             relay_only: false,
             video: None,
         };
-        let _media = start(setup, AudioPorts::pair().0, events);
+        let _media = start((setup, None), AudioPorts::pair().0, events);
         let Some(MediaEvent::Handshake { handshake, .. }) = happened.recv().await else {
             panic!("no handshake");
         };
@@ -842,7 +1074,6 @@ mod tests {
         let (events, mut happened) = mpsc::unbounded_channel();
         let setup = CallSetup {
             id: "call".into(),
-            offer: None,
             addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
             stun: Some(format!("stun:{}", silent.local_addr().unwrap())),
             turn: None,
@@ -850,7 +1081,7 @@ mod tests {
             video: None,
         };
         let asked = Instant::now();
-        let _media = start(setup, AudioPorts::pair().0, events);
+        let _media = start((setup, None), AudioPorts::pair().0, events);
         let Some(MediaEvent::Handshake { handshake, .. }) = happened.recv().await else {
             panic!("no handshake");
         };
@@ -898,10 +1129,14 @@ mod tests {
         address
     }
 
-    fn relayed(id: &str, offer: Option<String>, server: SocketAddr, password: &str) -> CallSetup {
-        CallSetup {
+    fn relayed(
+        id: &str,
+        offer: Option<String>,
+        server: SocketAddr,
+        password: &str,
+    ) -> (CallSetup, Option<String>) {
+        let setup = CallSetup {
             id: id.into(),
-            offer,
             addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
             stun: None,
             turn: Some(TurnSetup {
@@ -911,7 +1146,8 @@ mod tests {
             }),
             relay_only: true,
             video: None,
-        }
+        };
+        (setup, offer)
     }
 
     /// An answer or an offer as it comes out of the media.
@@ -926,21 +1162,25 @@ mod tests {
     /// long before it would have been given up as lost.
     #[tokio::test]
     async fn hanging_up_tells_the_other_side() {
-        let setup = |id: &str, offer| CallSetup {
-            id: id.into(),
-            offer,
-            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
-            stun: None,
-            turn: None,
-            relay_only: false,
-            video: None,
+        let setup = |id: &str, offer| {
+            (
+                CallSetup {
+                    id: id.into(),
+                    addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+                    stun: None,
+                    turn: None,
+                    relay_only: false,
+                    video: None,
+                },
+                offer,
+            )
         };
         let (events_a, mut heard_a) = mpsc::unbounded_channel();
         let (events_b, mut heard_b) = mpsc::unbounded_channel();
         let media_a = start(setup("a", None), AudioPorts::pair().0, events_a);
         let offer = handshake_of(&mut heard_a).await;
         let _media_b = start(setup("b", Some(offer)), AudioPorts::pair().0, events_b);
-        media_a.complete(handshake_of(&mut heard_b).await);
+        media_a.complete(PEER.into(), handshake_of(&mut heard_b).await);
         for heard in [&mut heard_a, &mut heard_b] {
             let event = tokio::time::timeout(Duration::from_secs(10), heard.recv()).await;
             assert!(matches!(event, Ok(Some(MediaEvent::Connected { .. }))));
@@ -1026,7 +1266,7 @@ mod tests {
         else {
             panic!("no answer");
         };
-        media_a.complete(answer);
+        media_a.complete(PEER.into(), answer);
 
         let connected = async {
             let a = heard_a.recv().await;
@@ -1063,14 +1303,18 @@ mod tests {
     #[tokio::test]
     async fn both_sides_see_who_is_talking() {
         let _alone = ONE_CALL.lock().await;
-        let setup = |id: &str, offer| CallSetup {
-            id: id.into(),
-            offer,
-            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
-            stun: None,
-            turn: None,
-            relay_only: false,
-            video: None,
+        let setup = |id: &str, offer| {
+            (
+                CallSetup {
+                    id: id.into(),
+                    addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+                    stun: None,
+                    turn: None,
+                    relay_only: false,
+                    video: None,
+                },
+                offer,
+            )
         };
         let (ports_a, mut ends_a) = AudioPorts::pair();
         let (ports_b, _ends_b) = AudioPorts::pair();
@@ -1084,7 +1328,7 @@ mod tests {
         let Some(MediaEvent::Handshake { handshake, .. }) = heard_b.recv().await else {
             panic!("no answer");
         };
-        media_a.complete(handshake);
+        media_a.complete(PEER.into(), handshake);
         for heard in [&mut heard_a, &mut heard_b] {
             assert!(matches!(
                 heard.recv().await,
@@ -1122,7 +1366,7 @@ mod tests {
                 tokio::time::timeout(Duration::from_secs(2), heard.recv()).await
             {
                 match event {
-                    MediaEvent::Speaking { own, peer, .. } => said.push((own, peer)),
+                    MediaEvent::Speaking { own, peers, .. } => said.push((own, !peers.is_empty())),
                     // A machine that stalls for a second looks like a hold.
                     MediaEvent::PeerHeld { .. } => {}
                     other => panic!("{other:?}"),
@@ -1140,14 +1384,18 @@ mod tests {
     #[tokio::test]
     async fn the_other_side_notices_a_hold() {
         let _alone = ONE_CALL.lock().await;
-        let setup = |id: &str, offer| CallSetup {
-            id: id.into(),
-            offer,
-            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
-            stun: None,
-            turn: None,
-            relay_only: false,
-            video: None,
+        let setup = |id: &str, offer| {
+            (
+                CallSetup {
+                    id: id.into(),
+                    addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+                    stun: None,
+                    turn: None,
+                    relay_only: false,
+                    video: None,
+                },
+                offer,
+            )
         };
         let (ports_a, _ends_a) = AudioPorts::pair();
         let (ports_b, _ends_b) = AudioPorts::pair();
@@ -1161,7 +1409,7 @@ mod tests {
         let Some(MediaEvent::Handshake { handshake, .. }) = heard_b.recv().await else {
             panic!("no answer");
         };
-        media_a.complete(handshake);
+        media_a.complete(PEER.into(), handshake);
         assert!(matches!(
             heard_b.recv().await,
             Some(MediaEvent::Connected { .. })
@@ -1176,6 +1424,7 @@ mod tests {
             let noticed = tokio::time::timeout(within(6), heard_b.recv()).await;
             let expected = MediaEvent::PeerHeld {
                 id: "b".into(),
+                peer: PEER.into(),
                 held,
             };
             assert_eq!(noticed.expect("noticed in time"), Some(expected));
@@ -1220,14 +1469,18 @@ mod tests {
         let (camera_in, camera_out) = std::sync::mpsc::sync_channel(2);
         let (video_a, _shown_a) = link(Some(camera_out));
         let (video_b, mut shown_b) = link(None);
-        let setup = |id: &str, offer, video| CallSetup {
-            id: id.into(),
-            offer,
-            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
-            stun: None,
-            turn: None,
-            relay_only: false,
-            video: Some(video),
+        let setup = |id: &str, offer, video| {
+            (
+                CallSetup {
+                    id: id.into(),
+                    addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+                    stun: None,
+                    turn: None,
+                    relay_only: false,
+                    video: Some(video),
+                },
+                offer,
+            )
         };
         let (events_a, mut heard_a) = mpsc::unbounded_channel();
         let (events_b, mut heard_b) = mpsc::unbounded_channel();
@@ -1253,7 +1506,7 @@ mod tests {
         else {
             panic!("no answer");
         };
-        media_a.complete(answer);
+        media_a.complete(PEER.into(), answer);
 
         std::thread::spawn(move || {
             for step in 0.. {

@@ -52,10 +52,16 @@ impl Context {
         let inbox = self.own_inbox.clone();
         // Read when the call starts, so a change made during one waits for
         // the next.
-        let settings = self.store.call_settings().unwrap_or_else(|error| {
+        let mut settings = self.store.call_settings().unwrap_or_else(|error| {
             warn!(%error, "could not read the call settings; calling without them");
             ircx_ipc::CallSettings::default()
         });
+        if let Some(turn) = settings.turn.as_mut() {
+            turn.password = self.store.turn_password().unwrap_or_else(|error| {
+                warn!(%error, "could not read the TURN password");
+                None
+            });
+        }
         tokio::spawn(call::run_call(
             id.clone(),
             video,

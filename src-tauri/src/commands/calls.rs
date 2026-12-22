@@ -115,9 +115,17 @@ fn refuse_save(settings: &CallSettings) -> Option<String> {
     }
     match &settings.turn {
         Some(turn) => {
-            if !has_scheme(&turn.url, &["turn:", "turns:"]) {
+            // Relaying is over UDP; turns: and transport=tcp would be TLS or TCP.
+            let over_tcp = turn.url.to_ascii_lowercase().contains("transport=tcp");
+            if has_scheme(&turn.url, &["turns:"]) || over_tcp {
+                return Some(
+                    "ircx reaches TURN servers over UDP, so it needs a turn: address without transport=tcp"
+                        .into(),
+                );
+            }
+            if !has_scheme(&turn.url, &["turn:"]) {
                 return Some(format!(
-                    "\"{}\" is not a TURN server. It should start with turn: or turns:",
+                    "\"{}\" is not a TURN server. It should start with turn:",
                     turn.url
                 ));
             }
@@ -178,7 +186,9 @@ mod tests {
             turn: turn(url, username),
             ..CallSettings::default()
         };
-        assert_eq!(refuse_save(&relay("turns:turn.example.org", "sykk")), None);
+        assert_eq!(refuse_save(&relay("turn:turn.example.org", "sykk")), None);
+        assert!(refuse_save(&relay("turns:turn.example.org", "sykk")).is_some());
+        assert!(refuse_save(&relay("turn:turn.example.org?transport=tcp", "sykk")).is_some());
         assert!(refuse_save(&relay("stun:turn.example.org", "sykk")).is_some());
         assert!(refuse_save(&relay("turn:turn.example.org", " ")).is_some());
     }

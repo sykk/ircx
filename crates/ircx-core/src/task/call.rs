@@ -2,7 +2,7 @@
 //! handshake until the session lets go of it.
 
 use ircx_media::devices;
-use ircx_media::{Addresses, CallSetup, MediaEvent};
+use ircx_media::{Addresses, CallSetup, MediaEvent, TurnSetup};
 
 use super::*;
 
@@ -46,9 +46,13 @@ pub(super) async fn run_call(
         id: id.clone(),
         offer,
         addresses: Addresses::Interfaces,
-        // TURN and relaying everything are a later step; the settings keep
-        // them, and nothing uses them yet.
         stun: settings.stun,
+        turn: settings.turn.map(|turn| TurnSetup {
+            url: turn.url,
+            username: turn.username,
+            password: turn.password.unwrap_or_default(),
+        }),
+        relay_only: settings.relay_only,
     };
     let media = ircx_media::start(setup, ports, events);
 
@@ -61,9 +65,9 @@ pub(super) async fn run_call(
                         handshake,
                     },
                     Some(MediaEvent::Connected { .. }) => SessionCommand::CallConnected { id: id.clone() },
-                    Some(MediaEvent::Failed { why, .. }) => {
+                    Some(MediaEvent::Failed { why, problem, .. }) => {
                         warn!(call = %id, %why, "call media failed");
-                        report(&inbox, failed(&id, None)).await;
+                        report(&inbox, failed(&id, problem)).await;
                         return;
                     }
                     None => return,

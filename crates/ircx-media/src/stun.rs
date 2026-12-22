@@ -5,12 +5,12 @@ use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
-const MAGIC: u32 = 0x2112_A442;
+pub(crate) const MAGIC: u32 = 0x2112_A442;
 const BINDING_REQUEST: u16 = 0x0001;
 const BINDING_SUCCESS: u16 = 0x0101;
 const MAPPED_ADDRESS: u16 = 0x0001;
 const XOR_MAPPED_ADDRESS: u16 = 0x0020;
-const HEADER: usize = 20;
+pub(crate) const HEADER: usize = 20;
 
 /// The port a `stun:` URL means when it names none.
 pub(crate) const DEFAULT_PORT: u16 = 3478;
@@ -65,7 +65,7 @@ pub(crate) fn mapped(packet: &[u8], id: &TransactionId) -> Option<SocketAddr> {
 }
 
 /// One address attribute, unmasked with the id when it is the XOR kind.
-fn address(value: &[u8], xor: Option<&TransactionId>) -> Option<SocketAddr> {
+pub(crate) fn address(value: &[u8], xor: Option<&TransactionId>) -> Option<SocketAddr> {
     let magic = MAGIC.to_be_bytes();
     let mut port = u16::from_be_bytes([*value.get(2)?, *value.get(3)?]);
     if xor.is_some() {
@@ -92,15 +92,136 @@ fn address(value: &[u8], xor: Option<&TransactionId>) -> Option<SocketAddr> {
     Some(SocketAddr::new(ip, port))
 }
 
+/// A STUN message taken apart: its type, id and attributes in order.
+pub(crate) struct Message {
+    pub(crate) kind: u16,
+    pub(crate) id: TransactionId,
+    pub(crate) attributes: Vec<(u16, Vec<u8>)>,
+}
+
+impl Message {
+    pub(crate) fn parse(packet: &[u8]) -> Option<Message> {
+        let header = packet.get(..HEADER)?;
+        if header[0] & 0xc0 != 0 || header[4..8] != MAGIC.to_be_bytes() {
+            return None;
+        }
+        let kind = u16::from_be_bytes([header[0], header[1]]);
+        let id = header[8..].try_into().ok()?;
+        let length = usize::from(u16::from_be_bytes([header[2], header[3]]));
+        let mut body = packet.get(HEADER..HEADER + length)?;
+        let mut attributes = Vec::new();
+        while body.len() >= 4 {
+            let kind = u16::from_be_bytes([body[0], body[1]]);
+            let length = usize::from(u16::from_be_bytes([body[2], body[3]]));
+            attributes.push((kind, body.get(4..4 + length)?.to_vec()));
+            body = body
+                .get((4 + length).next_multiple_of(4)..)
+                .unwrap_or_default();
+        }
+        Some(Message {
+            kind,
+            id,
+            attributes,
+        })
+    }
+
+    pub(crate) fn get(&self, kind: u16) -> Option<&[u8]> {
+        self.attributes
+            .iter()
+            .find(|(found, _)| *found == kind)
+            .map(|(_, value)| value.as_slice())
+    }
+
+    /// An XOR-masked address attribute.
+    pub(crate) fn address(&self, kind: u16) -> Option<SocketAddr> {
+        address(self.get(kind)?, Some(&self.id))
+    }
+
+    /// ERROR-CODE as a number, 401 and the like.
+    pub(crate) fn error(&self) -> Option<u16> {
+        let value = self.get(0x0009)?;
+        Some(u16::from(*value.get(2)? & 7) * 100 + u16::from(*value.get(3)?))
+    }
+}
+
+/// A STUN message put together an attribute at a time.
+pub(crate) struct Builder {
+    bytes: Vec<u8>,
+    id: TransactionId,
+}
+
+impl Builder {
+    pub(crate) fn new(kind: u16, id: TransactionId) -> Builder {
+        let mut bytes = Vec::with_capacity(128);
+        bytes.extend(kind.to_be_bytes());
+        bytes.extend([0, 0]);
+        bytes.extend(MAGIC.to_be_bytes());
+        bytes.extend(id);
+        Builder { bytes, id }
+    }
+
+    pub(crate) fn attribute(mut self, kind: u16, value: &[u8]) -> Builder {
+        self.bytes.extend(kind.to_be_bytes());
+        self.bytes.extend((value.len() as u16).to_be_bytes());
+        self.bytes.extend(value);
+        let padded = self.bytes.len().next_multiple_of(4);
+        self.bytes.resize(padded, 0);
+        self
+    }
+
+    /// An address attribute, XOR-masked as RFC 5389 has it.
+    pub(crate) fn address(self, kind: u16, address: SocketAddr) -> Builder {
+        let magic = MAGIC.to_be_bytes();
+        let mut value = vec![0, 0];
+        value.extend((address.port() ^ (MAGIC >> 16) as u16).to_be_bytes());
+        match address.ip() {
+            IpAddr::V4(ip) => {
+                value[1] = 1;
+                value.extend(ip.octets().iter().zip(magic).map(|(o, m)| o ^ m));
+            }
+            IpAddr::V6(ip) => {
+                value[1] = 2;
+                let mask = magic.iter().chain(self.id.iter());
+                value.extend(ip.octets().iter().zip(mask).map(|(o, m)| o ^ m));
+            }
+        }
+        self.attribute(kind, &value)
+    }
+
+    /// MESSAGE-INTEGRITY: an HMAC-SHA1 over everything before it, with the
+    /// length already counting it.
+    pub(crate) fn integrity(mut self, key: &[u8]) -> Builder {
+        use hmac::{Hmac, Mac};
+        self.set_length(self.bytes.len() - HEADER + 24);
+        let mut mac = Hmac::<sha1::Sha1>::new_from_slice(key).expect("any key length");
+        mac.update(&self.bytes);
+        let mac = mac.finalize().into_bytes();
+        self.attribute(0x0008, &mac)
+    }
+
+    pub(crate) fn build(mut self) -> Vec<u8> {
+        self.set_length(self.bytes.len() - HEADER);
+        self.bytes
+    }
+
+    fn set_length(&mut self, length: usize) {
+        self.bytes[2..4].copy_from_slice(&(length as u16).to_be_bytes());
+    }
+}
+
 /// `stun:host`, `stun:host:port` or `stun:[v6]:port` as something to look
 /// up, or `None` for a URL that is not a plain STUN one.
 pub(crate) fn server(url: &str) -> Option<(String, u16)> {
+    host_and_port(url, "stun:")
+}
+
+/// The host and port of a `scheme:host[:port][?query]` URL.
+pub(crate) fn host_and_port(url: &str, scheme: &str) -> Option<(String, u16)> {
     let url = url.trim();
-    let scheme = url.get(..5)?;
-    if !scheme.eq_ignore_ascii_case("stun:") {
+    if !url.get(..scheme.len())?.eq_ignore_ascii_case(scheme) {
         return None;
     }
-    let rest = url[5..].split('?').next()?;
+    let rest = url[scheme.len()..].split('?').next()?;
     let (host, port) = if let Some(bracketed) = rest.strip_prefix('[') {
         let (host, after) = bracketed.split_once(']')?;
         let port = match after.strip_prefix(':') {

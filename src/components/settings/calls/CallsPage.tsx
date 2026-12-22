@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
-import { Group, PrimaryButton, SelectField, TextField } from "@/components/onboarding/fields";
+import {
+  CheckField,
+  Group,
+  PrimaryButton,
+  SelectField,
+  TextField,
+} from "@/components/onboarding/fields";
 import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { ipc, reasonOr } from "@/lib/ipc";
@@ -26,6 +32,10 @@ function deviceOptions(devices: AudioDevice[], chosen: string | null) {
 export function CallsPage({ onDone }: { onDone: () => void }) {
   const [settings, setSettings] = useState<CallSettings | null>(null);
   const [stun, setStun] = useState("");
+  const [turnUrl, setTurnUrl] = useState("");
+  const [turnUsername, setTurnUsername] = useState("");
+  // Never read back: empty keeps the one saved.
+  const [turnPassword, setTurnPassword] = useState("");
   const [devices, setDevices] = useState<AudioDevices | null>(null);
   const [busy, setBusyHere] = useState(false);
   const report = useReportBusy();
@@ -47,6 +57,8 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
         if (!live) return;
         setSettings(read);
         setStun(read.stun ?? "");
+        setTurnUrl(read.turn?.url ?? "");
+        setTurnUsername(read.turn?.username ?? "");
       },
       (reason: unknown) => {
         if (live) setError(reasonOr(reason, "The call settings could not be read."));
@@ -72,10 +84,24 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
     setSaid(null);
     setError(null);
     setBusy(true);
-    const saving = { ...settings, stun: stun.trim() === "" ? null : stun.trim() };
+    const url = turnUrl.trim();
+    const saving: CallSettings = {
+      ...settings,
+      stun: stun.trim() === "" ? null : stun.trim(),
+      turn:
+        url === ""
+          ? null
+          : {
+              url,
+              username: turnUsername.trim(),
+              password: turnPassword === "" ? null : turnPassword,
+            },
+      relayOnly: url !== "" && settings.relayOnly,
+    };
     try {
       await ipc.setCallSettings(saving);
       setSettings(saving);
+      setTurnPassword("");
       setSaid("Saved. The next call uses these.");
     } catch (reason) {
       setError(reasonOr(reason, "The call settings could not be saved."));
@@ -141,6 +167,45 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
               placeholder="stun:stun.example.org:3478"
               optional
               hint="Asked for this machine's public address at the start of every call, which tells whoever runs it that you are making one. Left empty, nothing is asked."
+            />
+          </Group>
+
+          <Group title="Relaying">
+            <p className="text-[11px] text-[var(--text-muted)]">
+              Where nothing else gets through, a TURN server carries the call's sound between you.
+              Whoever runs it can see when you call and how much, though not what is said.
+            </p>
+            <TextField
+              label="TURN server"
+              value={turnUrl}
+              onChange={setTurnUrl}
+              placeholder="turn:turn.example.org:3478"
+              optional
+            />
+            <TextField
+              label="Username"
+              value={turnUsername}
+              onChange={setTurnUsername}
+              optional
+            />
+            <TextField
+              label="Password"
+              type="password"
+              value={turnPassword}
+              onChange={setTurnPassword}
+              optional
+              hint={
+                settings.turn === null
+                  ? "Kept in the system keyring, not with the other settings."
+                  : "Left empty, the password already saved is kept. It is in the system keyring, not with the other settings."
+              }
+            />
+            <CheckField
+              label="Relay every call"
+              checked={turnUrl.trim() !== "" && settings.relayOnly}
+              disabled={turnUrl.trim() === ""}
+              onChange={(relayOnly) => setSettings({ ...settings, relayOnly })}
+              hint="The other side sees only the relay's address, never this machine's. A call fails rather than go without the relay."
             />
           </Group>
 

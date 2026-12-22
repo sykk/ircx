@@ -39,13 +39,9 @@ impl Context {
         self.calls.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Puts a call's media on its own task.
+    /// The call settings as they are now, with the TURN password.
     #[cfg(feature = "calls")]
-    pub(super) fn start_call(&self, id: String, video: bool, camera: bool, remote: Option<String>) {
-        let (control, commands) = mpsc::unbounded_channel();
-        let inbox = self.own_inbox.clone();
-        // Read when the call starts, so a change made during one waits for
-        // the next.
+    fn call_settings(&self) -> ircx_ipc::CallSettings {
         let mut settings = self.store.call_settings().unwrap_or_else(|error| {
             warn!(%error, "could not read the call settings; calling without them");
             ircx_ipc::CallSettings::default()
@@ -56,6 +52,17 @@ impl Context {
                 None
             });
         }
+        settings
+    }
+
+    /// Puts a call's media on its own task.
+    #[cfg(feature = "calls")]
+    pub(super) fn start_call(&self, id: String, video: bool, camera: bool, remote: Option<String>) {
+        let (control, commands) = mpsc::unbounded_channel();
+        let inbox = self.own_inbox.clone();
+        // Read when the call starts, so a change made during one waits for
+        // the next.
+        let settings = self.call_settings();
         tokio::spawn(call::run_call(
             self.network.clone(),
             id.clone(),
@@ -66,6 +73,33 @@ impl Context {
             commands,
         ));
         self.running_calls().insert(id, control);
+    }
+
+    #[cfg(feature = "calls")]
+    fn running_rooms(
+        &self,
+    ) -> std::sync::MutexGuard<'_, HashMap<String, mpsc::UnboundedSender<room::RoomControl>>> {
+        self.rooms.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    #[cfg(feature = "calls")]
+    fn start_room(&self, id: String) {
+        let (control, commands) = mpsc::unbounded_channel();
+        let settings = self.call_settings();
+        tokio::spawn(room::run_room(
+            settings,
+            id.clone(),
+            self.own_inbox.clone(),
+            commands,
+        ));
+        self.running_rooms().insert(id, control);
+    }
+
+    #[cfg(feature = "calls")]
+    fn tell_room(&self, id: &str, control: room::RoomControl) {
+        if let Some(room) = self.running_rooms().get(id) {
+            let _ = room.send(control);
+        }
     }
 
     #[cfg(feature = "calls")]
@@ -231,13 +265,31 @@ impl Context {
                     self.running_calls().remove(&id);
                 }
                 #[cfg(feature = "calls")]
-                Action::OpenRoom { .. }
-                | Action::RoomPeer { .. }
-                | Action::RoomPeerAnswer { .. }
-                | Action::RoomPeerGone { .. }
-                | Action::MuteRoom { .. }
-                | Action::DeafenRoom { .. }
-                | Action::CloseRoom { .. } => {}
+                Action::OpenRoom { room } => self.start_room(room),
+                #[cfg(feature = "calls")]
+                Action::RoomPeer { room, link, remote } => {
+                    self.tell_room(&room, room::RoomControl::Add(link, remote));
+                }
+                #[cfg(feature = "calls")]
+                Action::RoomPeerAnswer { room, link, remote } => {
+                    self.tell_room(&room, room::RoomControl::Complete(link, remote));
+                }
+                #[cfg(feature = "calls")]
+                Action::RoomPeerGone { room, link } => {
+                    self.tell_room(&room, room::RoomControl::Remove(link));
+                }
+                #[cfg(feature = "calls")]
+                Action::MuteRoom { room, muted } => {
+                    self.tell_room(&room, room::RoomControl::Muted(muted));
+                }
+                #[cfg(feature = "calls")]
+                Action::DeafenRoom { room, deafened } => {
+                    self.tell_room(&room, room::RoomControl::Deafened(deafened));
+                }
+                #[cfg(feature = "calls")]
+                Action::CloseRoom { room } => {
+                    self.running_rooms().remove(&room);
+                }
                 Action::Close => control = Control::Stop,
             }
         }

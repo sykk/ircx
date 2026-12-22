@@ -32,6 +32,8 @@ use crate::transfers::{TransferEndpoint, TransferJob};
 #[cfg(feature = "calls")]
 mod call;
 mod context;
+#[cfg(feature = "calls")]
+mod room;
 #[cfg(feature = "dcc")]
 mod transfer;
 #[cfg(feature = "dcc")]
@@ -257,6 +259,36 @@ pub enum SessionCommand {
     },
     #[cfg(feature = "calls")]
     LeaveVoiceRoom,
+    /// One room link's handshake, from its media.
+    #[cfg(feature = "calls")]
+    RoomHandshake {
+        link: String,
+        handshake: String,
+    },
+    #[cfg(feature = "calls")]
+    RoomLinkConnected {
+        link: String,
+    },
+    #[cfg(feature = "calls")]
+    RoomLinkFailed {
+        link: String,
+    },
+    #[cfg(feature = "calls")]
+    RoomLinkClosed {
+        link: String,
+    },
+    #[cfg(feature = "calls")]
+    RoomSpeaking {
+        links: Vec<String>,
+    },
+    #[cfg(feature = "calls")]
+    RoomNote {
+        text: String,
+    },
+    #[cfg(feature = "calls")]
+    RoomFailed {
+        problem: Option<String>,
+    },
     #[cfg(feature = "calls")]
     SetRoomMuted {
         muted: bool,
@@ -479,6 +511,8 @@ async fn run(
         transfers: Mutex::default(),
         #[cfg(feature = "calls")]
         calls: Mutex::default(),
+        #[cfg(feature = "calls")]
+        rooms: Mutex::default(),
     };
 
     drive(
@@ -869,6 +903,22 @@ async fn apply(
         #[cfg(feature = "calls")]
         SessionCommand::LeaveVoiceRoom => session.leave_voice_room(),
         #[cfg(feature = "calls")]
+        SessionCommand::RoomHandshake { link, handshake } => {
+            session.room_handshake(&link, &handshake)
+        }
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomLinkConnected { link } => session.room_link_connected(&link),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomLinkFailed { link } => session.room_link_failed(&link),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomLinkClosed { link } => session.room_link_closed(&link),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomSpeaking { links } => session.room_speaking(&links),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomNote { text } => session.room_note(&text),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomFailed { problem } => session.room_failed(problem),
+        #[cfg(feature = "calls")]
         SessionCommand::SetRoomMuted { muted } => session.set_room_muted(muted),
         #[cfg(feature = "calls")]
         SessionCommand::SetRoomDeafened { deafened } => session.set_room_deafened(deafened),
@@ -984,6 +1034,9 @@ struct Context {
     /// Calls with media behind them, by id: what reaches each call's task.
     #[cfg(feature = "calls")]
     calls: Mutex<HashMap<String, mpsc::UnboundedSender<call::CallControl>>>,
+    /// Voice rooms with media behind them, by room id.
+    #[cfg(feature = "calls")]
+    rooms: Mutex<HashMap<String, mpsc::UnboundedSender<room::RoomControl>>>,
 }
 
 #[cfg(feature = "dcc")]
@@ -1014,6 +1067,8 @@ mod tests {
             transfers: Mutex::default(),
             #[cfg(feature = "calls")]
             calls: Mutex::default(),
+            #[cfg(feature = "calls")]
+            rooms: Mutex::default(),
         }
     }
 

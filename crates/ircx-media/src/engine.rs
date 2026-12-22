@@ -203,6 +203,7 @@ enum Control {
     Camera(Option<std::sync::mpsc::Receiver<Frame>>),
     Muted(bool),
     Held(bool),
+    Deafened(bool),
     Stop,
 }
 
@@ -239,6 +240,11 @@ impl CallMedia {
     }
 
     /// Held, nothing is sent or played; the connections stay up.
+    /// Deafened, nobody is played; what this side says still goes out.
+    pub fn set_deafened(&self, deafened: bool) {
+        let _ = self.control.send(Control::Deafened(deafened));
+    }
+
     pub fn set_held(&self, held: bool) {
         let _ = self.control.send(Control::Held(held));
     }
@@ -390,6 +396,7 @@ async fn run(
     let mut voice = Voice::new()?;
     let mut members: Vec<Member> = Vec::new();
     let mut held = false;
+    let mut deafened = false;
     let mut speaking = (false, Vec::new());
     let mut microphone_gave = Instant::now();
     // A frame only makes sense after the ones before it. Whenever some were
@@ -440,7 +447,9 @@ async fn run(
                         }
                         if !held {
                             let decoded = member.voice.decode(&packet);
-                            member.hear(&decoded);
+                            if !deafened {
+                                member.hear(&decoded);
+                            }
                         }
                     }
                     PeerOutput::Video { frame, follows } => {
@@ -646,6 +655,7 @@ async fn run(
                     part(&mut members, &id, events);
                 }
                 Some(Control::Muted(muted)) => voice.muted = muted,
+                Some(Control::Deafened(now_deafened)) => deafened = now_deafened,
                 Some(Control::Camera(camera)) => encoding = camera.map(Encoding::start),
                 Some(Control::Held(now_held)) => {
                     if held && !now_held {

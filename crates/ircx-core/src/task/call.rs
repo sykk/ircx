@@ -66,13 +66,20 @@ pub(super) async fn run_call(
     let (camera_gone, mut gone) = mpsc::unbounded_channel::<Arc<()>>();
     let video = if wanted.video {
         if wanted.camera {
-            camera = open_camera(&shown_as, chosen_camera.clone(), &inbox, &camera_gone).await;
+            camera = open_camera(
+                &shown_as,
+                chosen_camera.clone(),
+                &inbox,
+                &camera_gone,
+                |problem| camera_failed(&id, problem),
+            )
+            .await;
         }
         let (screen, mut shown) = mpsc::channel::<Shown>(2);
         let picture_of = shown_as.clone();
         tokio::spawn(async move {
             while let Some(Shown { frame, .. }) = shown.recv().await {
-                call_video::show(&picture_of, false, frame);
+                call_video::show(&picture_of, false, None, frame);
             }
         });
         Some(VideoLink {
@@ -146,7 +153,10 @@ pub(super) async fn run_call(
                 Some(CallControl::Held(held)) => media.set_held(held),
                 Some(CallControl::Muted(muted)) => media.set_muted(muted),
                 Some(CallControl::Camera(true)) if wanted.video && camera.is_none() => {
-                    camera = open_camera(&shown_as, chosen_camera.clone(), &inbox, &camera_gone).await;
+                    camera = open_camera(&shown_as, chosen_camera.clone(), &inbox, &camera_gone, |problem| {
+                camera_failed(&id, problem)
+            })
+            .await;
                     media.set_camera(camera.as_mut().and_then(|camera| camera.frames.take()));
                 }
                 Some(CallControl::Camera(true)) => {}
@@ -163,11 +173,11 @@ pub(super) async fn run_call(
     }
 }
 
-struct OpenCamera {
+pub(super) struct OpenCamera {
     /// Its frames for the call, taken once.
-    frames: Option<sync::Receiver<Frame>>,
+    pub(super) frames: Option<sync::Receiver<Frame>>,
     /// Tells this opening of the camera from an earlier one.
-    which: Arc<()>,
+    pub(super) which: Arc<()>,
     /// Dropping it closes the camera.
     _camera: camera::Camera,
 }
@@ -175,24 +185,22 @@ struct OpenCamera {
 /// Opens the camera, and splits its frames between the call and the
 /// self-view. A camera that will not open is reported, and the call goes on.
 /// One whose frames end says so on `gone`.
-async fn open_camera(
+pub(super) async fn open_camera(
     call: &(NetworkId, String),
     chosen: Option<String>,
     inbox: &mpsc::WeakSender<SessionCommand>,
     gone: &mpsc::UnboundedSender<Arc<()>>,
+    failed: impl FnOnce(String) -> SessionCommand,
 ) -> Option<OpenCamera> {
-    let id = &call.1;
     let opened = tokio::task::spawn_blocking(move || camera::open(chosen)).await;
     let (frames, opened) = match opened {
         Ok(Ok(opened)) => opened,
         Ok(Err(error)) => {
-            let problem = error.to_string();
-            report(inbox, camera_failed(id, problem)).await;
+            report(inbox, failed(error.to_string())).await;
             return None;
         }
         Err(_) => {
-            let problem = "The camera could not be opened".to_string();
-            report(inbox, camera_failed(id, problem)).await;
+            report(inbox, failed("The camera could not be opened".into())).await;
             return None;
         }
     };
@@ -207,7 +215,7 @@ async fn open_camera(
             let mut count = 0u32;
             while let Ok(frame) = frames.recv() {
                 if count.is_multiple_of(SELF_VIEW_EVERY) {
-                    call_video::show(&own, true, frame.clone());
+                    call_video::show(&own, true, None, frame.clone());
                 }
                 count = count.wrapping_add(1);
                 if let Err(sync::TrySendError::Disconnected(_)) = to_call.try_send(frame) {

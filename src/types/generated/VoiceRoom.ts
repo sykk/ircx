@@ -8,4 +8,8 @@ export type VoiceRoom = { network: string, channel: string,
 /**
  * Everyone else in the room, this end left out.
  */
-people: Array<RoomPerson>, joined: boolean, muted: boolean, deafened: boolean, };
+people: Array<RoomPerson>, joined: boolean, muted: boolean, deafened: boolean, 
+/**
+ * This end's camera is on in the room.
+ */
+camera: boolean, };

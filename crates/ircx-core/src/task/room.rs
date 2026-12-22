@@ -1,10 +1,15 @@
-//! One voice room's media task: the sound devices and a link to each person
-//! in the room, until the session lets go of it.
+//! One voice room's media task: the sound devices, the camera and a link to
+//! each person in the room, until the session lets go of it.
+
+use std::sync::Arc;
 
 use ircx_media::devices;
-use ircx_media::{Addresses, CallSetup, MediaEvent, TurnSetup};
+use ircx_media::video::Shown;
+use ircx_media::{Addresses, CallSetup, MediaEvent, TurnSetup, VideoLink};
 
+use super::call::{open_camera, OpenCamera};
 use super::*;
+use crate::call_video;
 
 pub(crate) enum RoomControl {
     /// A link to make: `None` offers, `Some` answers the other end's offer.
@@ -13,10 +18,12 @@ pub(crate) enum RoomControl {
     Remove(String),
     Muted(bool),
     Deafened(bool),
+    Camera(bool),
 }
 
 pub(super) async fn run_room(
     settings: ircx_ipc::CallSettings,
+    shown_as: (NetworkId, String),
     room: String,
     inbox: mpsc::WeakSender<SessionCommand>,
     mut commands: mpsc::UnboundedReceiver<RoomControl>,
@@ -39,6 +46,19 @@ pub(super) async fn run_room(
         }
     };
 
+    // Every room offers pictures, so a camera can come on later without
+    // asking anyone again; each picture says whose link it came over.
+    let chosen_camera = settings.camera.clone();
+    let mut camera: Option<OpenCamera> = None;
+    let (camera_gone, mut gone) = mpsc::unbounded_channel::<Arc<()>>();
+    let (screen, mut shown) = mpsc::channel::<Shown>(8);
+    let picture_of = shown_as.clone();
+    tokio::spawn(async move {
+        while let Some(Shown { peer, frame }) = shown.recv().await {
+            call_video::show(&picture_of, false, Some(peer), frame);
+        }
+    });
+
     let (events, mut happened) = mpsc::unbounded_channel();
     let setup = CallSetup {
         id: room.clone(),
@@ -50,7 +70,10 @@ pub(super) async fn run_room(
             password: turn.password.unwrap_or_default(),
         }),
         relay_only: settings.relay_only,
-        video: None,
+        video: Some(VideoLink {
+            camera: None,
+            screen,
+        }),
     };
     let media = ircx_media::start(setup, ports, events);
 
@@ -81,16 +104,37 @@ pub(super) async fn run_room(
             Some(text) = sound.trouble() => {
                 report(&inbox, SessionCommand::RoomNote { text }).await;
             }
+            Some(which) = gone.recv() => {
+                if camera.as_ref().is_some_and(|camera| Arc::ptr_eq(&camera.which, &which)) {
+                    camera = None;
+                    media.set_camera(None);
+                    let problem = "Your camera stopped, so the room goes on without your picture";
+                    report(&inbox, camera_failed(problem.into())).await;
+                }
+            }
             control = commands.recv() => match control {
                 Some(RoomControl::Add(link, remote)) => media.add_peer(link, remote),
                 Some(RoomControl::Complete(link, answer)) => media.complete(link, answer),
                 Some(RoomControl::Remove(link)) => media.remove_peer(link),
                 Some(RoomControl::Muted(muted)) => media.set_muted(muted),
                 Some(RoomControl::Deafened(deafened)) => media.set_deafened(deafened),
+                Some(RoomControl::Camera(true)) if camera.is_none() => {
+                    camera = open_camera(&shown_as, chosen_camera.clone(), &inbox, &camera_gone, camera_failed).await;
+                    media.set_camera(camera.as_mut().and_then(|camera| camera.frames.take()));
+                }
+                Some(RoomControl::Camera(true)) => {}
+                Some(RoomControl::Camera(false)) => {
+                    camera = None;
+                    media.set_camera(None);
+                }
                 None => return,
             },
         }
     }
+}
+
+fn camera_failed(problem: String) -> SessionCommand {
+    SessionCommand::RoomCameraFailed { problem }
 }
 
 fn failed(problem: Option<String>) -> SessionCommand {

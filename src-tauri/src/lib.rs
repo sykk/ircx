@@ -238,6 +238,7 @@ pub fn run() {
             commands::leave_voice_room,
             commands::set_room_muted,
             commands::set_room_deafened,
+            commands::set_room_camera,
             commands::transfer_settings,
             commands::set_transfer_settings,
             commands::tray_settings,

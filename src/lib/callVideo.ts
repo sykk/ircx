@@ -5,6 +5,8 @@
 export interface Picture {
   /** This side's camera, for the self-view. */
   own: boolean;
+  /** In a voice room, whose picture it is, as their `RoomPerson.video`. */
+  from: string | null;
   width: number;
   height: number;
   /** The Y plane, then U, then V. */
@@ -12,16 +14,20 @@ export interface Picture {
 }
 
 /** One message off the channel: a byte for whose camera, the width and the
- * height as big-endian 16-bit numbers, then the planes. */
+ * height as big-endian 16-bit numbers, a length byte and that many bytes of
+ * whose picture it is, then the planes. */
 export function readPicture(buffer: ArrayBuffer): Picture | null {
-  if (buffer.byteLength < 5) return null;
+  if (buffer.byteLength < 6) return null;
   const view = new DataView(buffer);
   const width = view.getUint16(1);
   const height = view.getUint16(3);
-  const data = new Uint8Array(buffer, 5);
+  const named = view.getUint8(5);
+  if (buffer.byteLength < 6 + named) return null;
+  const from = named > 0 ? new TextDecoder().decode(new Uint8Array(buffer, 6, named)) : null;
+  const data = new Uint8Array(buffer, 6 + named);
   const chroma = Math.ceil(width / 2) * Math.ceil(height / 2);
   if (width === 0 || height === 0 || data.length < width * height + 2 * chroma) return null;
-  return { own: view.getUint8(0) === 1, width, height, data };
+  return { own: view.getUint8(0) === 1, from, width, height, data };
 }
 
 export interface Renderer {

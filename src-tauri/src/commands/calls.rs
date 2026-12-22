@@ -55,7 +55,9 @@ pub async fn set_call_camera(
 
 /// A call's pictures, each as one message of raw bytes: a byte that is 1 for
 /// this side's camera and 0 for the other side, the width and the height as
-/// two bytes each, big-endian, then the I420 planes. Gives back the number to
+/// two bytes each, big-endian, a byte for the length of whose picture it is
+/// and that many bytes of it (none outside a voice room), then the I420
+/// planes. A voice room's pictures go by the network and channel. Gives back the number to
 /// stop them by, so two panes on one call do not stop each other's.
 #[tauri::command]
 pub async fn watch_call_video(
@@ -67,10 +69,14 @@ pub async fn watch_call_video(
     tauri::async_runtime::spawn(async move {
         while let Some(picture) = pictures.recv().await {
             let frame = picture.frame;
-            let mut bytes = Vec::with_capacity(5 + frame.data.len());
+            let from = picture.from.unwrap_or_default();
+            let from = &from.as_bytes()[..from.len().min(255)];
+            let mut bytes = Vec::with_capacity(6 + from.len() + frame.data.len());
             bytes.push(u8::from(picture.own));
             bytes.extend((frame.width as u16).to_be_bytes());
             bytes.extend((frame.height as u16).to_be_bytes());
+            bytes.push(from.len() as u8);
+            bytes.extend(from);
             bytes.extend(frame.data);
             if on_picture
                 .send(tauri::ipc::InvokeResponseBody::Raw(bytes))
@@ -264,6 +270,16 @@ pub async fn set_room_deafened(
     deafened: bool,
 ) -> Result<(), String> {
     app.tell(&network, SessionCommand::SetRoomDeafened { deafened })
+        .await
+}
+
+#[tauri::command]
+pub async fn set_room_camera(
+    app: State<'_, App>,
+    network: NetworkId,
+    on: bool,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::SetRoomCamera { on })
         .await
 }
 

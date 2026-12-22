@@ -83,11 +83,12 @@ impl Context {
     }
 
     #[cfg(feature = "calls")]
-    fn start_room(&self, id: String) {
+    fn start_room(&self, id: String, channel: String) {
         let (control, commands) = mpsc::unbounded_channel();
         let settings = self.call_settings();
         tokio::spawn(room::run_room(
             settings,
+            (self.network.clone(), channel),
             id.clone(),
             self.own_inbox.clone(),
             commands,
@@ -265,7 +266,11 @@ impl Context {
                     self.running_calls().remove(&id);
                 }
                 #[cfg(feature = "calls")]
-                Action::OpenRoom { room } => self.start_room(room),
+                Action::OpenRoom { room, channel } => self.start_room(room, channel),
+                #[cfg(feature = "calls")]
+                Action::RoomCamera { room, on } => {
+                    self.tell_room(&room, room::RoomControl::Camera(on));
+                }
                 #[cfg(feature = "calls")]
                 Action::RoomPeer { room, link, remote } => {
                     self.tell_room(&room, room::RoomControl::Add(link, remote));

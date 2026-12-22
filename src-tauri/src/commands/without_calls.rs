@@ -120,3 +120,8 @@ pub async fn set_room_muted() -> Result<(), String> {
 pub async fn set_room_deafened() -> Result<(), String> {
     Ok(())
 }
+
+#[tauri::command]
+pub async fn set_room_camera() -> Result<(), String> {
+    Ok(())
+}

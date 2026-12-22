@@ -262,19 +262,26 @@ export const SEED = `
       : [];
 
   const roomShown = new URLSearchParams(location.search).get("room");
+  const joined = roomShown === "joined";
   const voiceRooms = roomShown
     ? [
         {
           network: "net1",
           channel: "#people",
           people: [
-            { nick: "sable", link: "connected", speaking: false },
-            { nick: "marrow", link: "connected", speaking: true },
-            { nick: "kade", link: roomShown === "joined" ? "connecting" : "none", speaking: false },
+            { nick: "sable", link: "connected", speaking: false, video: joined ? "l1" : null },
+            { nick: "marrow", link: "connected", speaking: true, video: joined ? "l2" : null },
+            {
+              nick: "kade",
+              link: joined ? "connecting" : "none",
+              speaking: false,
+              video: joined ? "l3" : null,
+            },
           ],
-          joined: roomShown === "joined",
+          joined,
           muted: false,
           deafened: false,
+          camera: new URLSearchParams(location.search).get("camera") === "1",
         },
       ]
     : [];
@@ -292,19 +299,23 @@ export const SEED = `
 
   // One I420 picture as the channel carries it: whose camera, the size, then
   // the planes. Bars that drift, so a frozen picture shows as one.
-  const picture = (own, width, height, tick) => {
+  const picture = (own, width, height, tick, from = "", shade = 0) => {
     const cw = width >> 1;
     const ch = height >> 1;
-    const bytes = new Uint8Array(5 + width * height + 2 * cw * ch);
+    const named = new TextEncoder().encode(from);
+    const head = 6 + named.length;
+    const bytes = new Uint8Array(head + width * height + 2 * cw * ch);
     bytes[0] = own ? 1 : 0;
     bytes[1] = width >> 8;
     bytes[2] = width & 255;
     bytes[3] = height >> 8;
     bytes[4] = height & 255;
+    bytes[5] = named.length;
+    bytes.set(named, 6);
     for (let row = 0; row < height; row++)
       for (let column = 0; column < width; column++)
-        bytes[5 + row * width + column] = 40 + ((column + tick * 4) % 160);
-    const u = 5 + width * height;
+        bytes[head + row * width + column] = 40 + shade + ((column + tick * 4) % (160 - shade));
+    const u = head + width * height;
     for (let at = 0; at < cw * ch; at++) {
       const band = Math.floor(((at % cw) + tick * 2) / 40) % 2;
       bytes[u + at] = own ? 90 : band ? 160 : 100;
@@ -449,6 +460,7 @@ export const SEED = `
     leave_voice_room: () => null,
     set_room_muted: () => null,
     set_room_deafened: () => null,
+    set_room_camera: () => null,
     start_call: ({ network, nick }) => call(network, nick, "outgoing", "calling"),
     accept_call: () => null,
     decline_call: () => null,
@@ -472,12 +484,23 @@ export const SEED = `
       clearInterval(watching.microphone);
       return null;
     },
-    watch_call_video: ({ onPicture }) => {
+    // A voice room's pictures go by its channel: one from each person whose
+    // link carries video, told apart by shade.
+    watch_call_video: ({ id, onPicture }) => {
       const watcher = onPicture.id;
       let index = 0;
+      const room = voiceRooms.find((one) => one.channel === id);
       watching[watcher] = setInterval(() => {
         const send = window["_" + onPicture.id];
         if (!send) return;
+        if (room) {
+          room.people.forEach((person, at) => {
+            if (!person.video || person.nick === "kade") return;
+            send({ index: index, message: picture(false, 640, 360, index, person.video, at * 40) });
+            index += 1;
+          });
+          return;
+        }
         send({ index: index, message: picture(false, 640, 360, index) });
         index += 1;
         if (index % 3 === 0) {

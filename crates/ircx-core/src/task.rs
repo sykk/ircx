@@ -298,6 +298,14 @@ pub enum SessionCommand {
         deafened: bool,
     },
     #[cfg(feature = "calls")]
+    SetRoomCamera {
+        on: bool,
+    },
+    #[cfg(feature = "calls")]
+    RoomCameraFailed {
+        problem: String,
+    },
+    #[cfg(feature = "calls")]
     SetChannelVoice {
         channel: String,
         on: bool,
@@ -922,6 +930,10 @@ async fn apply(
         SessionCommand::SetRoomMuted { muted } => session.set_room_muted(muted),
         #[cfg(feature = "calls")]
         SessionCommand::SetRoomDeafened { deafened } => session.set_room_deafened(deafened),
+        #[cfg(feature = "calls")]
+        SessionCommand::SetRoomCamera { on } => session.set_room_camera(on),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomCameraFailed { problem } => session.room_camera_failed(&problem),
         #[cfg(feature = "calls")]
         SessionCommand::SetChannelVoice { channel, on, reply } => {
             let _ = reply.send(session.set_channel_voice(&channel, on));

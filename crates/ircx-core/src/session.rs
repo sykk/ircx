@@ -163,6 +163,14 @@ pub enum Action {
     #[cfg(feature = "calls")]
     OpenRoom {
         room: String,
+        /// What the room's pictures go by for the window.
+        channel: String,
+    },
+    /// Turn the camera on or off in the room.
+    #[cfg(feature = "calls")]
+    RoomCamera {
+        room: String,
+        on: bool,
     },
     /// Make one link in a room and gather its handshake, which comes back
     /// through `room_handshake`. With `remote`, the other end offered.

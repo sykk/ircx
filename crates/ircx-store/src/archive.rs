@@ -8,10 +8,7 @@ impl Store {
     pub fn append_messages(&self, messages: &[ChatMessage]) -> Result<(), StoreError> {
         let mut conn = self.writing();
         let tx = conn.transaction()?;
-        // A conversation set to keep nothing is not written and then swept: a
-        // window of zero is somebody saying they do not want the record, and
-        // written-then-deleted is not that. Looked up per conversation rather
-        // than per message, since a batch is almost always one. #249.
+        // A conversation set to keep nothing is not written and then swept.
         let mut asked: Vec<(String, String, bool)> = Vec::new();
         for message in messages {
             let keeping = match asked.iter().find(|(network, target, _)| {
@@ -34,26 +31,12 @@ impl Store {
 
     /// Applies what a server echo added to a message already archived: its
     /// delivery state, the server's msgid and time, the tags it arrived with.
-    /// Silently does nothing when the message is not in the archive.
     pub fn update_message(&self, message: &ChatMessage) -> Result<(), StoreError> {
         message::confirm(&self.writing(), message)
     }
 
     /// When this conversation was last heard from, which is where a server-side
-    /// backfill picks up. `None` when the archive holds nothing the server
-    /// stamped.
-    ///
-    /// Client-stamped rows are ignored: this is a point in the server's own
-    /// record, and a line this machine timestamped is a point in its clock. A
-    /// fast clock would otherwise ask for the gap from after the messages in
-    /// it. The session applies the same rule to what arrives live, so a rejoin
-    /// and a relaunch ask from the same place.
-    ///
-    /// So are joins and quits, for the reason #565 gives: the join that ends an
-    /// outage is stamped after everything said during it, and a conversation
-    /// resumed from it asks for a gap that starts after its own contents.
-    ///
-    /// Matched without case for the reason `load_history` gives below.
+    /// backfill picks up.
     pub fn newest_timestamp(
         &self,
         network: &str,
@@ -75,35 +58,7 @@ impl Store {
         }
     }
 
-    /// Oldest first, so a caller can render the page in order. `before` pages
-    /// backwards from the oldest message already on screen.
-    ///
-    /// The target is matched without case, because IRC compares targets that
-    /// way and rows written before #190 hold whichever casing arrived. It is
-    /// ASCII folding rather than the server's casemapping, which differs only
-    /// for `[]\^` in a nick — and errs toward showing a message rather than
-    /// losing one, which is the direction a reader can do something about.
-    ///
-    /// The two callers get two statements rather than one holding
-    /// `?3 IS NULL OR m.timestamp < ?3`, which is #527. A disjunction is not
-    /// something SQLite can put on the index, so that one statement started at
-    /// the newest message whatever it was asked for and discarded its way down
-    /// to the page — and a reader paging back paid for the whole distance
-    /// again on every page. Written as a plain comparison it is a range the
-    /// index serves, and the walk starts where it was asked to.
-    ///
-    /// The boundary is the timestamp *and* the row, which is #619. The order
-    /// is total — timestamp, then rowid — and a filter naming the timestamp
-    /// alone is not: every message sharing the oldest held one's millisecond
-    /// falls between the page and the window, and the next ask names a bound
-    /// that has moved past them. They stay in the archive, unreachable. The
-    /// rowid is looked up rather than sent because the caller has the msgid
-    /// and not the row, exactly as `load_history_around` does it below.
-    ///
-    /// This disjunction is not the one #527 was about. That one asked whether
-    /// the *parameter* was null, which left SQLite nothing to seek to; this one
-    /// is bounded above either way, and the planner reads `timestamp <= ?3` out
-    /// of it and serves the same index seek as the plain comparison did.
+    /// Oldest first, so a caller can render the page in order.
     pub fn load_history(&self, req: &HistoryRequest) -> Result<Vec<ChatMessage>, StoreError> {
         let conn = self.reading();
         let boundary = match (&req.before, &req.before_id) {
@@ -226,13 +181,7 @@ impl Store {
         Ok(messages)
     }
 
-    /// Records one reaction, or takes it back. `msgid` need not be a message
-    /// the archive holds: the row waits for one, which is what lets a reaction
-    /// to something said before this client connected survive.
-    ///
-    /// Adding a reaction someone already holds changes nothing, and taking
-    /// back one they never sent is not an error. A server can deliver either
-    /// line twice.
+    /// Records one reaction, or takes it back.
     pub fn set_reaction(
         &self,
         network: &str,
@@ -245,17 +194,6 @@ impl Store {
     }
 
     /// Takes the words out of a message and records who withdrew it.
-    ///
-    /// The row stays and the text is blanked, which is what puts the words out
-    /// of reach: `messages_fts` and `messages_substr` both have `AFTER UPDATE`
-    /// triggers, so the two search indexes follow with nothing further to
-    /// write. Deleting the row would take with it the evidence that a message
-    /// was ever there, and a conversation that silently changes shape is one
-    /// the reader cannot trust.
-    ///
-    /// A `msgid` the archive does not hold is not an error. A redaction can
-    /// name a message from before this client was watching, and answering that
-    /// with a failure would put a line in the log about a message nobody has.
     pub fn redact_message(&self, network: &str, msgid: &str, by: &str) -> Result<(), StoreError> {
         self.writing().execute(
             "UPDATE messages SET text = '', redacted_by = ?3
@@ -266,8 +204,7 @@ impl Store {
     }
 
     /// Records what a plugin said about a message, replacing what that plugin
-    /// said before. `msgid` need not be a message the archive holds — the row
-    /// waits for one, exactly as a reaction's does.
+    /// said before.
     pub fn set_annotation(
         &self,
         network: &str,
@@ -279,14 +216,12 @@ impl Store {
     }
 
     /// Records that a rule thought this message worth interrupting the user
-    /// for. Recording it twice is recording it once, and there is nothing to
-    /// record for a message a rule passed over: a rule raises and cannot lower.
+    /// for.
     pub fn set_raised(&self, network: &str, msgid: &str, plugin: &str) -> Result<(), StoreError> {
         message::set_raised(&self.writing(), network, msgid, plugin)
     }
 
-    /// `target` of `None` sets the network default. `days` of `None` keeps
-    /// messages forever, and as a target override it outranks the default.
+    /// `target` of `None` sets the network default.
     pub fn set_retention(
         &self,
         network: &str,
@@ -303,10 +238,6 @@ impl Store {
 
     /// What rule is written down for this conversation, or for the network when
     /// `target` is `None`.
-    ///
-    /// Two levels of absence, and they mean different things: no row at all is
-    /// "nothing said about this", and a row holding `NULL` is "keep forever",
-    /// which as an override beats the network's own window.
     pub fn retention(
         &self,
         network: &str,
@@ -323,12 +254,10 @@ impl Store {
     }
 
     /// Deletes everything past its retention window and returns how many
-    /// messages went. A no-op when nothing has expired, so it is safe on
-    /// every startup.
+    /// messages went.
     pub fn prune(&self) -> Result<u64, StoreError> {
         // CASE, not COALESCE: a target row with NULL days means keep forever
         // and has to beat the network default rather than fall through to it.
-        // Comparing against a NULL window is never true, so those rows stay.
         const EXPIRED: &str = "SELECT m.id
                  FROM messages m
                  LEFT JOIN retention t ON t.network = m.network
@@ -408,10 +337,6 @@ impl Store {
 
     /// How much conversation is on disk: how many messages, and what the
     /// database costs to keep.
-    ///
-    /// The size is the file's rather than the messages': indexes and the
-    /// full-text table are most of what an archive weighs, and a number that
-    /// left them out would be wrong in the direction that matters.
     pub fn archive_size(&self) -> Result<ArchiveSize, StoreError> {
         let conn = self.reading();
         let messages: u64 =
@@ -446,10 +371,6 @@ impl Store {
     }
 
     /// Every message this client has kept, and everything hanging off one.
-    ///
-    /// Networks, credentials and which conversations were open are left alone:
-    /// this is the archive rather than the account, and somebody clearing what
-    /// was said is not asking to be logged out.
     pub fn delete_everything(&self) -> Result<(), StoreError> {
         let mut conn = self.writing();
         let tx = conn.transaction()?;
@@ -461,9 +382,7 @@ impl Store {
         tx.commit()?;
         // A delete leaves the rows in the file's free pages, where anybody
         // reading the bytes still finds them and where the size on disk still
-        // counts them. Somebody clearing an archive means the words to be gone,
-        // so the file is rewritten without them. Outside the transaction
-        // because SQLite will not vacuum inside one.
+        // counts them.
         conn.execute_batch("VACUUM")?;
         Ok(())
     }
@@ -508,11 +427,7 @@ impl Store {
 }
 
 /// Takes the reactions, annotations and raised marks of the messages `owned`
-/// selects, before those messages go. A reaction names the server's msgid;
-/// annotations and raises name the id the window drew, which stays local when
-/// an echo later adds a server msgid. One still waiting for a message that never
-/// arrived keeps waiting — arrival-before-archive is why these tables have no
-/// foreign key.
+/// selects, before those messages go.
 fn take_what_messages_owned(
     tx: &rusqlite::Transaction,
     owned: &str,
@@ -542,10 +457,6 @@ fn take_what_messages_owned(
 }
 
 /// Whether this conversation is written down at all.
-///
-/// The same precedence `prune` uses and for the same reason: a target row beats
-/// the network's, and a row holding `NULL` means keep forever rather than
-/// falling through to the default.
 fn keeps_anything(conn: &Connection, network: &str, target: &str) -> Result<bool, StoreError> {
     let days: Option<Option<u32>> = conn
         .query_row(

@@ -1,12 +1,9 @@
 import type { ChatMessage, Member } from "@/types";
 
-/* The store exports a three-way `MemberGroup` splitting voiced off from plain
- * members. The list draws two groups (READABILITY.md, Member list), so it is
- * shadowed here rather than changed there; voice still shows as the row's `+`
- * sigil. */
-export type MemberGroup = "operators" | "members";
+/* The store exports a three-way `MemberGroup` splitting voiced off from plain members. */
+type MemberGroup = "operators" | "members";
 
-export const GROUP_ORDER: MemberGroup[] = ["operators", "members"];
+const GROUP_ORDER: MemberGroup[] = ["operators", "members"];
 
 export const GROUP_LABEL: Record<MemberGroup, string> = {
   operators: "Operators",
@@ -20,30 +17,20 @@ export function groupOf(member: Member): MemberGroup {
 
 const PREFIX_RANK: Record<string, number> = { "~": 5, "&": 4, "@": 3, "%": 2, "+": 1 };
 
-/** 0 for a plain member. Reads `prefixes[0]`, which is the only entry that is
- * guaranteed present: without `multi-prefix` the server sends the highest one. */
+/** 0 for a plain member. */
 export function rankOf(member: Member | undefined): number {
   const top = member?.prefixes[0];
   return top === undefined ? 0 : (PREFIX_RANK[top] ?? 0);
 }
 
-/**
- * A case-insensitive substring of the nick, and nothing cleverer. The palette
- * ranks fuzzily because it is choosing one thing out of everything the client
- * knows; a roster filter narrows a list somebody is already reading, and one
- * that reordered the names as they typed would be harder to follow than the
- * list it replaced.
- *
- * Plain `toLowerCase` rather than the RFC 1459 folding `sameTarget` does: this
- * is a substring being typed, not two nicks being judged the same person.
- */
+/** A case-insensitive substring of the nick, and nothing cleverer. */
 export function filterMembers(members: Member[], filter: string): Member[] {
   const needle = filter.toLowerCase();
   if (needle === "") return members;
   return members.filter((member) => member.nick.toLowerCase().includes(needle));
 }
 
-export interface MemberSection {
+interface MemberSection {
   group: MemberGroup;
   members: Member[];
 }
@@ -111,15 +98,14 @@ export function toRows(sections: MemberSection[]): MemberRow[] {
   return rows;
 }
 
-export interface MemberActions {
+interface MemberActions {
   op: boolean;
   voice: boolean;
   kick: boolean;
   ban: boolean;
 }
 
-/** What the local user may do to someone else. Halfops kick and voice; changing
- * ops or setting a ban takes `@` or better. */
+/** What the local user may do to someone else. */
 export function actionsFor(self: Member | undefined): MemberActions {
   const rank = rankOf(self);
   return { op: rank >= 3, voice: rank >= 2, kick: rank >= 2, ban: rank >= 3 };

@@ -2,19 +2,7 @@ import { Group, Note, SecondaryButton } from "@/components/onboarding/fields";
 import { TOKEN_CATALOGUE, TOKEN_GROUPS, type Theme } from "@/lib/theme";
 import { TokenField, useTokenEdits } from "./TokenField";
 
-/**
- * One theme, token by token, with the value this person gave it.
- *
- * Every edit commits the moment it is made — there is no Apply button and no
- * draft held here — and that is a correctness requirement rather than a taste
- * for immediacy. `palette.toggle` is unconditional (src/hooks/useHotkeys.ts),
- * so Ctrl+K works with this sheet open: the command palette mounts, previews
- * themes as the selection moves, and its cleanup calls `applyTheme` on the way
- * out. Anything this component had painted out of its own state would be wiped
- * by that repaint and never come back. Routing every edit through the store and
- * src/lib/theme/apply.ts instead makes the palette's cleanup an idempotent
- * repaint of the same values.
- */
+/** One theme, token by token, with the value this person gave it. */
 export function TokenEditor({ theme, onBack }: { theme: Theme; onBack: () => void }) {
   const editing = useTokenEdits(theme);
   const { edits, merged, resetAll } = editing;
@@ -91,10 +79,7 @@ export function TokenEditor({ theme, onBack }: { theme: Theme; onBack: () => voi
   );
 }
 
-/** The merged tokens as a stylesheet. The order is the theme file's own, not
- * the catalogue's: merging an edit replaces a key in place, so what comes out
- * reads like the file it came from — surfaces first, measurements last —
- * rather than as an alphabetical list of everything. */
+/** The merged tokens as a stylesheet. */
 function themeCss(tokens: Record<string, string>): string {
   const body = Object.entries(tokens)
     .map(([name, value]) => `  ${name}: ${value};`)

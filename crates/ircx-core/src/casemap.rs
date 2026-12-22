@@ -1,9 +1,4 @@
 /// How the server compares nicks and channel names.
-///
-/// `Rfc1459` is the default because a server that sends no `CASEMAPPING` is an
-/// RFC 1459 server. It treats `[]\~` as the uppercase forms of `{}|^` — a nick
-/// folded as ASCII would miss `sable[m]` matching `sable{m}` and every lookup
-/// for that member would fail.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CaseMapping {
     Ascii,

@@ -10,13 +10,10 @@ use tracing::warn;
 use crate::tray::{self, Attention};
 
 /// How long the pump keeps collecting before it hands a batch to the webview.
-/// Anything longer is visible as input lag on a message the user just sent;
-/// anything shorter stops a history backfill from folding into one event.
 const WINDOW: Duration = Duration::from_millis(8);
 
 /// Forwards core's events to the frontend, merging whatever arrives inside one
-/// window and delivering it as one message. Nothing is dropped: a slow webview
-/// widens the batches instead.
+/// window and delivering it as one message.
 pub fn pump(app: AppHandle, mut inbox: mpsc::Receiver<IrcxEvent>) {
     tauri::async_runtime::spawn(async move {
         let mut batch = Batch::default();
@@ -36,16 +33,12 @@ pub fn pump(app: AppHandle, mut inbox: mpsc::Receiver<IrcxEvent>) {
                 }
             }
 
-            // One delivery for the window rather than one per event. A `LIST`
-            // answers with tens of thousands of lines, and a message each meant
-            // a store write and a render each — #119.
+            // One delivery for the window rather than one per event.
             let ready = batch.take();
             if !ready.is_empty() {
                 // Off the batch rather than off every event: the counts move
                 // several times a second on a busy network, and only the
-                // crossings of zero are worth an image swap. Reading the merged
-                // batch also means a conversation that filled and emptied
-                // inside one window never marks the icon at all.
+                // crossings of zero are worth an image swap.
                 let mut crossed = false;
                 for event in &ready {
                     crossed |= attention.apply(event);
@@ -61,9 +54,7 @@ pub fn pump(app: AppHandle, mut inbox: mpsc::Receiver<IrcxEvent>) {
     });
 }
 
-/// The store slice an event writes to. Two events share a lane when the
-/// frontend reducer would apply them to the same place, which is exactly when
-/// their order matters and when one can absorb the other.
+/// The store slice an event writes to.
 #[derive(PartialEq, Eq, Hash)]
 enum Lane {
     Messages(NetworkId, TargetName),
@@ -78,9 +69,7 @@ enum Lane {
 #[derive(Default)]
 pub struct Batch {
     events: Vec<IrcxEvent>,
-    /// Where the most recent event of each lane sits. Merging only ever folds
-    /// into that one, so an update can never overtake a removal that came
-    /// between them.
+    /// Where the most recent event of each lane sits.
     last: HashMap<Lane, usize>,
 }
 
@@ -133,10 +122,7 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
         IrcxEvent::QueryRemoved { network, nick } => {
             Some(Lane::Query(network.clone(), nick.clone()))
         }
-        // Deliberately in no lane. A rename is a move rather than a state, and
-        // the `QueryUpdated` that follows it names the same conversation — put
-        // them in one lane and the update replaces the move, which is the whole
-        // of what the frontend needed to be told.
+        // Deliberately in no lane.
         IrcxEvent::QueryRenamed { .. } => None,
 
         IrcxEvent::MembersReplaced {
@@ -149,8 +135,7 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
             network, channel, ..
         } => Some(Lane::Members(network.clone(), channel.clone())),
         // Every update carries the whole transfer, and progress arrives several
-        // times a second on a fast one. A lane of its own so those fold into
-        // the last of them rather than becoming a render each.
+        // times a second on a fast one.
         IrcxEvent::TransferUpdated { transfer } => Some(Lane::Transfer(
             transfer.network.clone(),
             transfer.id.clone(),
@@ -171,21 +156,16 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
         IrcxEvent::TypingChanged { .. }
         | IrcxEvent::ReactionChanged { .. }
         // A redaction is a delta too, and one that must not be folded into the
-        // message lane: the message it names may be in the same batch, and
-        // merging the two would deliver the words it exists to take away.
+        // message lane.
         | IrcxEvent::MessageRedacted { .. }
         | IrcxEvent::RawLine { .. }
         // A finished list arrives once for a `LIST` and writes where nothing
         // else does, so it shares a lane with nothing.
         | IrcxEvent::ChannelsListed { .. }
-        // One note about one message, from one plugin. Sharing the message
-        // lane would fold it into the message it is about and lose it. A raise
-        // is the same, and is a delta besides: nothing supersedes it.
+        // One note about one message, from one plugin.
         | IrcxEvent::MessageAnnotated { .. }
         | IrcxEvent::MessageRaised { .. }
-        // A whole set each time, so the last one is the answer — but it shares
-        // a lane with nothing that could carry it, and a rename's two arrive
-        // together and cost a list of a handful of names to deliver twice.
+        // A whole set each time, so the last one is the answer.
         | IrcxEvent::IgnoredChanged { .. }
         | IrcxEvent::Notice { .. } => None,
     }
@@ -194,10 +174,7 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
 /// Returns the event back when it has to stand on its own.
 fn merge(held: &mut IrcxEvent, event: IrcxEvent) -> Option<IrcxEvent> {
     match (held, event) {
-        // Not across the ask they answer: a batch says which page-back it is
-        // the answer to, and folding two together would put one ask's name over
-        // the other's messages (#540). Two answers to one ask cannot arrive —
-        // the label comes off the moment its batch closes.
+        // Not across the ask they answer.
         (
             IrcxEvent::MessagesAppended {
                 messages, answers, ..
@@ -454,9 +431,7 @@ mod tests {
     }
 
     /// A page-back's answer says which ask it belongs to, and the frontend
-    /// reads where the history ends off that. Folded into the batch beside it,
-    /// one ask's name would stand over the other's messages — and a page
-    /// answering nobody would come to name an ask (#540).
+    /// reads where the history ends off that.
     #[test]
     fn a_page_that_answers_an_ask_is_not_folded_into_one_that_does_not() {
         let mut batch = Batch::default();

@@ -17,16 +17,7 @@ import { Icon } from "@/components/common/Icon";
 const HIT_LIMIT = 50;
 const CONTEXT_LIMIT = 200;
 const DEBOUNCE_MS = 150;
-/**
- * One character is a query the archive can now answer, in any script. It was
- * two, which was two of `String.length` — UTF-16 code units — so `🔥` counted
- * as two and passed while `落` counted as one and was refused. A whole word in
- * Japanese and a whole message in emoji were on opposite sides of a line
- * neither of them was drawn for. #378.
- *
- * A single character is answered by a scan where no index holds it, which is
- * 15 ms against 100,000 messages and happens after the debounce below.
- */
+/** One character is a query the archive can now answer, in any script. */
 const MIN_QUERY = 1;
 type SearchAge = "any" | "day" | "week" | "month";
 
@@ -413,7 +404,7 @@ type AttentionState = Pick<
   | "hushedNicks"
 >;
 
-export function attentionHits(state: AttentionState): SearchHit[] {
+function attentionHits(state: AttentionState): SearchHit[] {
   const hits: SearchHit[] = [];
 
   const timelines = Object.entries(state.timelines) as [
@@ -457,10 +448,7 @@ export function searchAfter(age: SearchAge, now = Date.now()): string | null {
   return days === 0 ? null : new Date(now - days * 86_400_000).toISOString();
 }
 
-/** The backend hands back an FTS5 snippet with `<mark>` around the hits. It is
- * rendered as text nodes rather than HTML: message text is whatever a stranger
- * on IRC typed, and the worst a stray `<mark>` in it can do here is highlight
- * the wrong word. */
+/** The backend hands back an FTS5 snippet with `<mark>` around the hits. */
 function Snippet({ snippet }: { snippet: string }) {
   return (
     <>

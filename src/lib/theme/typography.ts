@@ -1,6 +1,5 @@
 /** Mirrors the theme's own key: a preference the backend has no reason to know
- * about lives next to the other window state. Holds the reader's choices only,
- * under a new key for the reason presentation.ts gives for its own. */
+ * about lives next to the other window state. */
 const STORAGE_KEY = "ircx.typography.choices";
 
 /** Where the whole `Typography` was kept before the choices were. */
@@ -10,24 +9,11 @@ export interface Face {
   id: string;
   name: string;
   /** Ends in a generic family, so a face nobody has installed still resolves to
-   * something rather than to the browser's last resort. typography.test.ts
-   * asserts it for every entry. */
+   * something rather than to the browser's last resort. */
   stack: string;
 }
 
-/**
- * The faces prose may be set in.
- *
- * A list rather than a box to type a family into. src/lib/theme/overrides.ts
- * keeps `--font-ui` and `--font-mono` out of a theme's reach on the argument
- * that an arbitrary value on the root element is a stylesheet-shaped hole; a
- * fixed list is the same door opened only as far as the reader needs it, and
- * nothing arbitrary reaches `setProperty`.
- *
- * `mono` is the terminal look — prose set in the same face as the identifiers —
- * which is what Classic IRC names. It resolves to whichever mono face is
- * in force rather than naming one, so the two settings cannot disagree.
- */
+/** The faces prose may be set in. */
 export const PROSE_FACES: readonly Face[] = [
   {
     id: "inter",
@@ -55,9 +41,7 @@ export const MONO_FACES: readonly Face[] = [
   { id: "courier", name: "Courier", stack: '"Courier New", Courier, monospace' },
 ];
 
-/** What the window may be scaled to. Whole-window rather than a text size: the
- * app sets its type in px, so a root font-size moves nothing, and these go to
- * the webview's own zoom where every measurement scales together. */
+/** What the window may be scaled to. */
 export const ZOOM_LEVELS: readonly number[] = [0.8, 0.9, 1, 1.1, 1.25];
 
 export interface Typography {
@@ -72,8 +56,7 @@ function faceStack(faces: readonly Face[], id: string, fallback: string): string
   return faces.find((face) => face.id === id)?.stack ?? fallback;
 }
 
-/** The two font properties, resolved. `mono` prose takes the mono stack, so
- * changing the mono face changes both at once. */
+/** The two font properties, resolved. */
 export function fontTokens(typography: Typography): Record<string, string> {
   const mono = faceStack(MONO_FACES, typography.mono, MONO_FACES[0]!.stack);
   const prose =
@@ -83,15 +66,11 @@ export function fontTokens(typography: Typography): Record<string, string> {
   return { "--font-ui": prose, "--font-mono": mono };
 }
 
-/**
- * The fields the reader has set, and only those: the same shape and the same
- * reason as `PresentationChoices`. A theme may name faces beneath them
- * (docs/design/themes.md); a face the reader chose still wins.
- */
+/** The fields the reader has set, and only those: the same shape and the same
+ * reason as `PresentationChoices`. */
 export type TypographyChoices = Partial<Typography>;
 
-/** What a theme's `faces` may say. Never the window scale, which is an
- * accessibility setting somebody chose for their eyes. */
+/** What a theme's `faces` may say. */
 export type ThemeFaces = Partial<Pick<Typography, "prose" | "mono">>;
 
 const knownProse = (value: unknown): value is string =>
@@ -100,9 +79,7 @@ const knownMono = (value: unknown): value is string => MONO_FACES.some((face) =>
 const knownZoom = (value: unknown): value is number => ZOOM_LEVELS.includes(value as number);
 
 /** The choices worth keeping, from anything at all — localStorage is a text
- * file the user can edit. An unrecognised value is dropped on its own rather
- * than taking the other two down with it, and falls through to the default
- * instead of being recorded as a choice. */
+ * file the user can edit. */
 export function sanitiseTypographyChoices(raw: unknown): TypographyChoices {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
   const held = raw as Record<string, unknown>;
@@ -119,9 +96,8 @@ export function sanitiseTypography(raw: unknown): Typography {
   return { ...DEFAULT_TYPOGRAPHY, ...sanitiseTypographyChoices(raw) };
 }
 
-/** Choices recovered from a whole `Typography` written before the choices
- * were kept apart: the fields that differ from the default. See
- * `choicesFromWhole` in presentation.ts for what this can and cannot recover. */
+/** Choices recovered from a whole `Typography` written before the choices were
+ * kept apart: the fields that differ from the default. */
 export function typographyChoicesFromWhole(whole: Typography): TypographyChoices {
   const kept: TypographyChoices = {};
   if (whole.prose !== DEFAULT_TYPOGRAPHY.prose) kept.prose = whole.prose;

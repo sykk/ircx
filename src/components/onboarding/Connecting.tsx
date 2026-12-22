@@ -15,10 +15,7 @@ interface Props {
   onDone: () => void;
 }
 
-/**
- * Every line here comes from an event the backend published. There is no
- * scripted sequence: a step appears when the backend says it happened.
- */
+/** Every line here comes from an event the backend published. */
 export function Connecting({ network, error, onRetry, onBack, onDone }: Props) {
   const net = useNetwork(network);
   const channels = useChannelsFor(network);
@@ -33,8 +30,6 @@ export function Connecting({ network, error, onRetry, onBack, onDone }: Props) {
 
   // core publishes one sentence on two statuses: a login the server refused
   // fails the connection too, so the same words reach the step and the alert.
-  // The alert is the one that announces, so the step keeps the fact and drops
-  // the words — but only while the alert is there to carry them.
   const saslDetailInAlert = net?.sasl.state === "failed" && net.sasl.detail.message === failure;
 
   return (
@@ -98,12 +93,8 @@ function Line({ color, children }: { color: string; children: string }) {
   );
 }
 
-/**
- * A server that got as far as refusing a login was reached: the connection
- * failed because ircx closed it afterwards, not because the address was wrong.
- * Each line here is a step that happened, so the step that worked says so and
- * leaves the failure to the one below it.
- */
+/** A server that got as far as refusing a login was reached: the connection
+ * failed because ircx closed it afterwards, not because the address was wrong. */
 function reachedServer(net: Network): boolean {
   return net.status.state === "failed" && net.sasl.state === "failed";
 }
@@ -162,14 +153,8 @@ function saslColor(status: SaslStatus): string {
   }
 }
 
-/**
- * A join still coming and one that never will read the same — `Joined 0 of 1
- * channels` either way — so the colour is the only thing that separates them.
- *
- * Walked against a live refusal: a connection that failed on its login left
- * this step amber, which is the colour of something in progress, under two
- * lines saying the connection was over. Nothing was still trying.
- */
+/** A join still coming and one that never will read the same — `Joined 0 of 1
+ * channels` either way — so the colour is the only thing that separates them. */
 function channelColor(net: Network | undefined, channels: Channel[]): string {
   if (channels.every((channel) => channel.joined)) return "var(--state-connected)";
   if (net?.status.state === "failed") return "var(--state-disconnected)";

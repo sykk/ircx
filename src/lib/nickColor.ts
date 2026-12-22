@@ -1,10 +1,4 @@
-/**
- * Deterministic nick colour, shared by every surface that names a person.
- *
- * This is the canonical implementation. Colour links a roster entry to a
- * message block and does nothing else, so a second hash anywhere in the app
- * silently breaks that link: import from here rather than reimplementing.
- */
+/** Deterministic nick colour, shared by every surface that names a person. */
 
 /** Count of `--nick-N` custom properties declared in tokens.css. */
 const PALETTE_SIZE = 10;

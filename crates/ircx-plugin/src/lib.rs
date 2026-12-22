@@ -1,23 +1,4 @@
 //! Sandboxed plugins.
-//!
-//! A plugin is a WebAssembly component with a manifest, built against
-//! `wit/plugin.wit`. It runs in its own instance, on its own thread, and
-//! reaches the client only through the host functions its grants allow —
-//! there is no filesystem, no socket and no environment, because the WASI it
-//! is given is empty. A native subprocess would keep the user's own filesystem
-//! and network access, so withholding a host function would not enforce those
-//! grants.
-//!
-//! A JavaScript plugin from an earlier ircx is kept and listed, and never runs:
-//! [`Installed::needs_update`].
-//!
-//! Custom slash commands, annotators, and notification rules are built. Message
-//! renderers, link and attachment providers, and protocol adapters are outside
-//! this milestone.
-//!
-//! What a broken plugin costs the host is asserted in ircx-tests'
-//! `failure_modes.rs` rather than described: it panics, loops, allocates and
-//! floods, and the host keeps running each time.
 
 use std::fmt;
 use std::time::Duration;
@@ -44,9 +25,7 @@ pub use settings::{
     SettingSpec, Settings,
 };
 
-/// What the host allows a plugin to cost. Not the plugin's to declare: a
-/// manifest that set its own deadline would be setting how long a misbehaving
-/// plugin gets to misbehave.
+/// What the host allows a plugin to cost.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     /// Wall clock for one call, including anything a host function waits for.
@@ -78,9 +57,7 @@ pub struct CommandRequest {
     pub target: String,
     /// The user's own nickname on that network.
     pub nick: String,
-    /// Recent messages in `target`, oldest first. Empty unless the plugin
-    /// holds `read-messages` and `target` is one of its channels — the host
-    /// does not read them otherwise, and the sandbox drops them if it did.
+    /// Recent messages in `target`, oldest first.
     #[serde(default)]
     pub messages: Vec<ContextMessage>,
 }
@@ -115,9 +92,7 @@ pub struct Transformer {
 }
 
 /// A batch of messages that arrived in one conversation, handed to every
-/// annotator that reaches it. One call per batch rather than per message: a
-/// netsplit rejoin or a history backfill is hundreds of them, and calling once
-/// each would multiply the call count by the channel's traffic.
+/// annotator that reaches it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AnnotateRequest {
     pub target: String,
@@ -128,7 +103,7 @@ pub struct AnnotateRequest {
 /// reason to: a command's history is read, not answered.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ArrivedMessage {
-    /// The message's id, as the host knows it. A note names one of these.
+    /// The message's id, as the host knows it.
     pub id: String,
     pub nick: String,
     pub text: String,
@@ -137,9 +112,7 @@ pub struct ArrivedMessage {
 }
 
 /// A batch of messages handed to every notification rule that reaches the
-/// conversation. Separate from [`AnnotateRequest`] because the two hooks are
-/// separate consents, and one type would let a change to either reach the
-/// other.
+/// conversation.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotifyRequest {
     pub target: String,
@@ -148,18 +121,12 @@ pub struct NotifyRequest {
 
 /// Which messages in the batch one rule thought worth interrupting the user
 /// for, by [`ArrivedMessage::id`].
-///
-/// A rule raises and cannot lower: there is no field here for a message it
-/// wants quiet, so nothing a plugin returns can hide a message the host
-/// already raised, or one another rule did. That is the same constraint the
-/// annotator holds as a type, said about attention rather than about text.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NotifyReply {
     pub raised: Vec<String>,
 }
 
-/// What one annotator said about one batch. A message the plugin passed over
-/// is absent rather than present and empty.
+/// What one annotator said about one batch.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AnnotateReply {
     pub notes: Vec<Note>,
@@ -192,14 +159,11 @@ pub struct Outgoing {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CommandReply {
-    /// What to show in the conversation. Needs `render-content`, and is
-    /// sanitised by the host, because no isolation mechanism makes returned
-    /// text safe to display.
+    /// What to show in the conversation.
     pub content: Option<String>,
     pub sends: Vec<Outgoing>,
-    /// Requests the plugin started, already checked against its grants, for
-    /// the host to run after the call returns. Each one ends in a call to
-    /// [`PluginRuntime::request_done`] with its id.
+    /// Requests the plugin started, already checked against its grants, for the
+    /// host to run after the call returns.
     pub requests: Vec<PluginRequest>,
 }
 
@@ -209,8 +173,7 @@ pub struct ActionRequest {
     pub action: String,
     pub target: String,
     pub nick: String,
-    /// What the user picked or dropped, for an action that picks files. Paths
-    /// stay on this side: the plugin is handed names, sizes and handles.
+    /// What the user picked or dropped, for an action that picks files.
     pub files: Vec<std::path::PathBuf>,
 }
 
@@ -227,10 +190,9 @@ pub struct PluginRequest {
     pub url: String,
     pub headers: Vec<(String, String)>,
     pub body: PluginBody,
-    /// The host is one the user typed into a setting that reaches, so it may
-    /// be on their own network: self-hosted storage behind their router is
-    /// theirs to send to. A host only the manifest names is held to the
-    /// public internet, as a fetch is.
+    /// The host is one the user typed into a setting that reaches, so it may be
+    /// on their own network: self-hosted storage behind their router is theirs
+    /// to send to.
     pub user_named_host: bool,
 }
 
@@ -258,8 +220,7 @@ pub struct PluginResponse {
     pub body: Vec<u8>,
 }
 
-/// Why a call produced no answer. Every one of these leaves the host running
-/// and the plugin either dead or told no.
+/// Why a call produced no answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Failure {
     /// The plugin threw.
@@ -272,8 +233,8 @@ pub enum Failure {
     Denied(Permission),
     /// One command tried to send more messages than a command may.
     Flooded,
-    /// Nothing came back at all, so the plugin's thread is parked somewhere
-    /// the deadline cannot reach. It is abandoned rather than waited for.
+    /// Nothing came back at all, so the plugin's thread is parked somewhere the
+    /// deadline cannot reach.
     Unresponsive,
     /// The host could not load or run it: unreadable code, no runtime.
     Host(String),
@@ -321,8 +282,7 @@ fn denied(permission: Permission) -> &'static str {
     }
 }
 
-/// A failure with the plugin it belongs to. Errors reach the user, so they
-/// name the plugin and what it did.
+/// A failure with the plugin it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PluginFailure {
     pub plugin: String,

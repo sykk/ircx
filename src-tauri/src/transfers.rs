@@ -1,10 +1,4 @@
 //! The part of a file transfer that needs a disk or an operating system.
-//!
-//! The handshake belongs to the session and the bytes to `ircx_net`; what is
-//! here is everything neither of them can know — where a received file lands,
-//! what it is called once two people have sent one with the same name, how much
-//! of it is already there, and what address this machine can honestly claim in
-//! an offer.
 
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -17,13 +11,10 @@ use tauri::{AppHandle, Manager};
 
 use crate::state::describe;
 
-/// How many times a name is numbered before this gives up. A directory holding
-/// a thousand files of one name is not a collision any more.
+/// How many times a name is numbered before this gives up.
 const NAMES_TRIED: u32 = 1000;
 
-/// What the settings are before anybody changes them: files land where the
-/// operating system puts downloads, the ports are the operating system's to
-/// choose, and an offer names the address the connection goes out from.
+/// What the settings are before anybody changes them.
 pub fn defaults(handle: &AppHandle) -> TransferSettings {
     TransferSettings {
         directory: downloads(handle),
@@ -75,11 +66,6 @@ fn downloads(handle: &AppHandle) -> String {
 }
 
 /// Where an accepted file lands, and how much of it is already on disk.
-///
-/// A name already taken by a finished file is numbered, because two people
-/// sending `screenshot.png` must not overwrite each other. A name with only a
-/// part file behind it is not taken: that part is what a resume continues, and
-/// it is the only thing this client ever appends to.
 pub async fn landing(directory: &Path, offered: &str, size: u64) -> Result<(PathBuf, u64), String> {
     tokio::fs::create_dir_all(directory)
         .await
@@ -105,17 +91,14 @@ pub async fn landing(directory: &Path, offered: &str, size: u64) -> Result<(Path
 }
 
 /// Where a save-as lands: the path the user picked, with whatever of it is
-/// already there. Not numbered — a name typed into a save dialog is a name
-/// somebody chose over the one that was there.
+/// already there.
 pub async fn chosen(path: &str, size: u64) -> (PathBuf, u64) {
     let path = PathBuf::from(path);
     let from = resume_from(&path, size).await;
     (path, from)
 }
 
-/// What a part file beside `landing` is worth resuming from. One at or past the
-/// offered size is not part of this file, and starting again is the only honest
-/// thing to do with it.
+/// What a part file beside `landing` is worth resuming from.
 async fn resume_from(landing: &Path, size: u64) -> u64 {
     match tokio::fs::metadata(partial(landing)).await {
         Ok(part) if size == 0 || part.len() < size => part.len(),
@@ -160,12 +143,6 @@ pub async fn describe_file(path: &Path) -> Result<(String, u64), String> {
 }
 
 /// The address an offer names.
-///
-/// The configured one wins, because a client behind a router knows something
-/// the routing table does not. Without one this is the address the IRC
-/// connection goes out from, which is right for a machine that is directly
-/// reachable and is a private address for every other one — which is what
-/// passive offers are for.
 pub async fn advertised(
     settings: &TransferSettings,
     host: &str,
@@ -230,7 +207,7 @@ mod tests {
     }
 
     /// A part file as long as the offer is not the beginning of it, whatever it
-    /// is. Appending to it would produce a file of twice the length.
+    /// is.
     #[tokio::test]
     async fn a_part_file_that_is_already_long_enough_is_started_again() {
         let directory = std::env::temp_dir().join("ircx-landing-full");

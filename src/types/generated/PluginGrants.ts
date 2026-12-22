@@ -2,16 +2,14 @@
 import type { PluginPermission } from "./PluginPermission";
 
 /**
- * A permission set. The same shape is both what a plugin asks for and what the
- * user allowed, so the dialogue can show one against the other.
+ * A permission set.
  */
 export type PluginGrants = { permissions: Array<PluginPermission>, 
 /**
- * Conversations `read-messages` and `send-messages` reach. `*` is all of
- * them and is a choice the user makes explicitly.
+ * Conversations `read-messages` and `send-messages` reach.
  */
 channels: Array<string>, 
 /**
- * Hosts `network-requests` may reach. Matched exactly; no wildcard.
+ * Hosts `network-requests` may reach.
  */
 hosts: Array<string>, };

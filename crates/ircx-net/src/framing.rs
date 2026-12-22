@@ -1,5 +1,4 @@
-/// Longest inbound line kept. Anything past this is dropped up to the next
-/// terminator, so a server that never sends one cannot grow the buffer.
+/// Longest inbound line kept.
 pub const MAX_LINE_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, PartialEq, Eq)]

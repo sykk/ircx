@@ -1,19 +1,4 @@
 //! What this session does about a file moving between it and one other person.
-//!
-//! The handshake is here and the bytes are not: every decision — whether an
-//! offer may be answered, where a resume starts, which of several transfers a
-//! line names — is made against session state, and the sockets are opened by
-//! the task layer on the [`Action`]s this pushes. That keeps the whole protocol
-//! drivable by a script in a test, which is the same bargain the rest of
-//! [`SessionState`] makes.
-//!
-//! The handshake breaks the rule stated over `handle_incoming_ctcp`, that a
-//! question is a `PRIVMSG` and an answer is a `NOTICE`. DCC has no such
-//! division: `RESUME`, `ACCEPT` and the answer to a passive offer are all
-//! `PRIVMSG`s. What keeps two clients from trading lines forever here is state
-//! instead — every reply this sends is against a transfer it is already holding
-//! and moves that transfer on, so a line with nothing behind it is dropped
-//! rather than answered.
 
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -28,28 +13,15 @@ use crate::session::{Action, SessionState};
 use crate::text;
 
 /// The lowest port an offer may name.
-///
-/// Below it are the services a machine runs for everybody, and an offer naming
-/// one is asking this client to open a connection to something that is not a
-/// peer. Every client that has thought about it refuses the same range.
 const LOWEST_PORT: u16 = 1024;
 
-/// How many transfers are remembered. Old enough entries have finished, and the
-/// list exists so that somebody can see what happened; it is not a record.
+/// How many transfers are remembered.
 const REMEMBERED: usize = 100;
 
-/// Where a transfer's connection comes from. The two cases are the whole of
-/// what makes DCC hard: one side has to be reachable, and which one is decided
-/// during the handshake rather than by what either client would prefer.
+/// Where a transfer's connection comes from.
 #[derive(Debug, Clone)]
 pub enum TransferEndpoint {
-    /// Open a port and wait. The number is reported back before anything is
-    /// sent, because the number is part of what gets sent.
-    ///
-    /// `advertised` travels with the range because it decides which family the
-    /// port is opened in: it is the address the other side is about to be told
-    /// to connect to, and a listener in the other family is a port nobody can
-    /// reach.
+    /// Open a port and wait.
     Listen {
         ports: Option<(u16, u16)>,
         advertised: IpAddr,
@@ -77,12 +49,10 @@ pub(crate) struct TransferRecord {
     /// The other side's nick, folded, so that a handshake line is matched to
     /// the person it has to have come from.
     peer: String,
-    /// Where to dial. The offer's for an incoming transfer; the answer to a
-    /// passive offer for an outgoing one, and unknown until it arrives.
+    /// Where to dial.
     address: Option<IpAddr>,
     /// The port naming this transfer in the handshake: theirs for a transfer
-    /// this client is receiving, ours for one it is sending. Zero while the
-    /// offer is passive and the token is the name instead.
+    /// this client is receiving, ours for one it is sending.
     port: u16,
     token: Option<String>,
     /// The address to put in anything this side offers, which is not always an
@@ -99,10 +69,6 @@ pub(crate) struct TransferRecord {
 
 impl SessionState {
     /// A `DCC` CTCP from somebody else.
-    ///
-    /// Draws its own rows rather than returning one, because an offer's row has
-    /// to be named by the transfer it announces and the rest of the handshake
-    /// is not worth a row at all.
     pub(crate) fn handle_dcc(
         &mut self,
         message: &Message,
@@ -161,8 +127,7 @@ impl SessionState {
         let peer = self.fold(&sender.nick);
 
         // The answer to a passive offer of ours is itself a `SEND`, carrying
-        // the token this client chose. It names a transfer that already exists
-        // rather than opening one.
+        // the token this client chose.
         if let Some(token) = token.as_deref() {
             if let Some(at) = self.outgoing_awaiting(&peer, token) {
                 self.transfers[at].address = Some(address);
@@ -173,15 +138,12 @@ impl SessionState {
             }
         }
 
-        // An offer this client would have to dial has to name somewhere to dial.
-        // HexChat connected over IPv6 sends `0` here — it has no way to put an
-        // IPv6 address in an offer, so it puts none at all — and `0.0.0.0`
-        // dialled is not the sender, it is whatever answers on this machine.
-        // A passive offer is exempt: nothing dials it, the address is theirs to
-        // decorate, and the port is what says so.
+        // An offer this client would have to dial has to name somewhere to
+        // dial.
         if port != 0 && address.is_unspecified() {
             let text = format!(
-                "{} offered {file} but named no address to fetch it from. Their client may not                  be able to offer files over this connection — ask them to send it another way.",
+                "{} offered {file} but named no address to fetch it from. Their client may not \
+                 be able to offer files over this connection — ask them to send it another way.",
                 sender.nick
             );
             let note = self.chat_message(message, target, MessageKind::Server, text);
@@ -250,8 +212,7 @@ impl SessionState {
         let Some(at) = self.named(&peer, TransferDirection::Outgoing, port, token) else {
             return;
         };
-        // Past the end is not a position in the file. Answering with what this
-        // client will actually do beats agreeing to something it cannot.
+        // Past the end is not a position in the file.
         let position = position.min(self.transfers[at].transfer.size);
         self.transfers[at].from = position;
         self.transfers[at].transfer.at = position;
@@ -260,8 +221,7 @@ impl SessionState {
         self.send_dcc(&sender.nick.clone(), &body);
 
         // Where the file is already being offered, the task waiting for the
-        // connection has to be told before that connection arrives. It will:
-        // the other side dials only after reading the answer just queued.
+        // connection has to be told before that connection arrives.
         if self.transfers[at].running {
             let id = self.transfers[at].transfer.id.clone();
             self.actions
@@ -311,9 +271,7 @@ impl SessionState {
         self.emit_transfer(at);
     }
 
-    /// Offers a file to somebody. `address` is what goes in the offer and
-    /// `ports` is the range this client may open; both come from the settings,
-    /// because neither is anything the session can work out for itself.
+    /// Offers a file to somebody.
     #[allow(clippy::too_many_arguments)]
     pub fn offer_file(
         &mut self,
@@ -339,9 +297,7 @@ impl SessionState {
 
         // The conversation with them is where the offer is watched and stopped,
         // for the reason an arriving one is drawn there: it is where the reader
-        // already is. Opening it is part of offering — a file sent to somebody
-        // this client has never spoken to would otherwise have nowhere to say
-        // so.
+        // already is.
         self.touch_query(nick, None);
         let target = self.canonical(nick);
         let text = format!("Offering {file} ({}) to {nick}", in_bytes(size));
@@ -398,9 +354,7 @@ impl SessionState {
         (Ok(offered), self.drain())
     }
 
-    /// Takes an offer. `path` is where the file lands and `resume_from` is what
-    /// is already there — both settled above this layer, which is the only one
-    /// that can look at a disk.
+    /// Takes an offer.
     pub fn accept_transfer(
         &mut self,
         id: &str,
@@ -490,9 +444,7 @@ impl SessionState {
             self.transfers[at].transfer.peer.clone(),
             self.transfers[at].transfer.file.clone(),
         );
-        // Told rather than left to time out: the other side is holding a port
-        // open for this, and two minutes of that is two minutes of a client
-        // that looks like it is still deciding.
+        // Told rather than left to time out.
         let body = dcc::reject_body(&file);
         self.send_dcc(&peer, &body);
         self.transfers[at].transfer.state = TransferState::Declined;
@@ -531,8 +483,7 @@ impl SessionState {
             .collect()
     }
 
-    /// The port a job opened. What is sent now is what the port was opened for:
-    /// an offer of this client's own, or the answer to a passive one.
+    /// The port a job opened.
     pub fn transfer_listening(&mut self, id: &str, port: u16) -> Vec<Action> {
         let Some(at) = self
             .transfers
@@ -579,15 +530,6 @@ impl SessionState {
     }
 
     /// A job that ended, well or badly.
-    ///
-    /// A whole file that arrived is `Done` whatever was decided about it in the
-    /// meantime, because the file is there under the name the reader chose and
-    /// calling that cancelled is a lie about what is on the disk. A cancel and
-    /// the last byte can cross — the two reach the session down different
-    /// senders — and the loser of that race is the cancel.
-    ///
-    /// A job that failed keeps a cancel instead: the cancelling is what the
-    /// failure is, and it is the more useful of the two things to say.
     pub fn transfer_finished(
         &mut self,
         id: &str,
@@ -704,8 +646,7 @@ impl SessionState {
     }
 
     /// The handshake travels on a `PRIVMSG`, in both directions and at every
-    /// step. See the note at the top of this file for why that is safe here and
-    /// is not for the CTCPs beside it.
+    /// step.
     fn send_dcc(&mut self, nick: &str, body: &str) {
         let wrapped = text::ctcp_wrap("DCC", body);
         self.send_command("PRIVMSG", &[nick, &wrapped]);
@@ -723,8 +664,6 @@ fn is_over(state: TransferState) -> bool {
 }
 
 /// A size as somebody would say it, for the one line that announces an offer.
-/// The frontend says it the same way; this is for the row that is read where no
-/// transfer panel is open.
 fn in_bytes(size: u64) -> String {
     const UNITS: [&str; 3] = ["KB", "MB", "GB"];
     if size < 1024 {

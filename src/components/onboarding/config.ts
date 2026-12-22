@@ -47,13 +47,9 @@ export const PUBLIC_NETWORKS: PublicNetwork[] = [
   },
 ];
 
-/**
- * The form's own shape. Ports and lists are text here because that is what the
- * user types; `toConfig` is the only place that turns them into a
- * `NetworkConfig`.
- */
+/** The form's own shape. */
 export interface Draft {
-  /** Null until saved. Also what tells a stored password from no password. */
+  /** Null until saved. */
   id: string | null;
   name: string;
   host: string;
@@ -61,10 +57,7 @@ export interface Draft {
   tls: boolean;
   tlsVerify: boolean;
   socks5Proxy: string;
-  /** Path to the PEM this network presents, or "" for none. What SASL EXTERNAL
-   * authenticates with. Carried through the draft with no field drawing it yet,
-   * because a draft that dropped it would clear a saved certificate the first
-   * time somebody opened this network's settings and pressed save. */
+  /** Path to the PEM this network presents, or "" for none. */
   clientCertificate: string;
   nick: string;
   altNicks: string;
@@ -78,9 +71,7 @@ export interface Draft {
   connectCommands: string;
   autojoin: string;
   autoConnect: boolean;
-  /** What `/quit`, `/part` and `/away` say when nothing else is given. Empty
-   * is a real answer for the first two — `QUIT` and `PART` may carry no reason
-   * — and `toConfig` sends it as null. */
+  /** What `/quit`, `/part` and `/away` say when nothing else is given. */
   quitMessage: string;
   partMessage: string;
   awayMessage: string;
@@ -169,14 +160,7 @@ export function applyIdentity(draft: Draft, source: NetworkConfig): Draft {
   };
 }
 
-/**
- * Whether the mechanism authenticates with a password the user has to give.
- *
- * Asked in one place because three asked it separately — whether to draw the
- * field, whether the saved one counts, and whether to send it — and a fourth
- * mechanism would have had to be added to all three or silently lose its
- * password in whichever was missed.
- */
+/** Whether the mechanism authenticates with a password the user has to give. */
 export function needsPassword(mechanism: Draft["mechanism"]): boolean {
   return mechanism === "PLAIN" || mechanism.startsWith("SCRAM-");
 }
@@ -222,12 +206,12 @@ export function toConfig(draft: Draft): NetworkConfig {
   };
 }
 
-export function nickLimitFor(host: string): number {
+function nickLimitFor(host: string): number {
   const known = PUBLIC_NETWORKS.find((n) => n.host === host.trim().toLowerCase());
   return known?.nickLimit ?? COMMON_NICK_LIMIT;
 }
 
-export interface DraftProblems {
+interface DraftProblems {
   host?: string;
   port?: string;
   socks5Proxy?: string;
@@ -261,9 +245,7 @@ export function draftProblems(draft: Draft): DraftProblems {
   if (nick) problems.nick = nick;
 
   // Caught here rather than at the server, which answers a certificate-less
-  // EXTERNAL with a 904 and no clue as to which setting is empty. Whether the
-  // file is a certificate is the backend's to say; that it was named is this
-  // form's.
+  // EXTERNAL with a 904 and no clue as to which setting is empty.
   if (draft.mechanism === "EXTERNAL" && draft.clientCertificate.trim() === "") {
     problems.clientCertificate = "EXTERNAL logs in with a certificate. Choose the file first.";
   }

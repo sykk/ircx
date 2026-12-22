@@ -2,9 +2,7 @@ use std::time::Duration;
 
 use tokio::time::{sleep_until, Instant};
 
-/// Outbound pacing. A burst is what a client may send on arrival before the
-/// server starts counting it as flooding; `interval` is how fast the allowance
-/// comes back after that.
+/// Outbound pacing.
 #[derive(Debug, Clone, Copy)]
 pub struct RateLimit {
     pub burst: u32,

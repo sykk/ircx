@@ -34,8 +34,7 @@ const MIGRATIONS: &[&str] = &[
     CHANNEL_KEYS,
 ];
 
-/// Applies every migration the database has not seen yet. Safe to call on a
-/// database at any earlier version, including an empty one.
+/// Applies every migration the database has not seen yet.
 pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StoreError> {
     conn.execute_batch(
         "CREATE TABLE IF NOT EXISTS schema_version (
@@ -166,9 +165,7 @@ const MESSAGE_ID_INDEX: &str = r#"
 CREATE INDEX idx_messages_message_id ON messages (network, message_id);
 "#;
 
-/// The conversations that were open when the app last ran. Separate from
-/// `networks.autojoin`, which is a preference only the user edits: this is a
-/// record of where they were, and closing a conversation deletes its row.
+/// The conversations that were open when the app last ran.
 const OPEN_TARGETS: &str = r#"
 CREATE TABLE open_targets (
     network TEXT NOT NULL,
@@ -179,13 +176,7 @@ CREATE TABLE open_targets (
 "#;
 
 /// Reactions key on the `msgid` the `+reply` tag named, not on a row in
-/// `messages`. There is deliberately no foreign key: a reaction can arrive for
-/// a message this archive has never held, and the row has to survive until the
-/// message turns up — from a `chathistory` backfill, or never.
-///
-/// The unique index is the retraction rule as well as a constraint: one person
-/// holds one of each reaction on a message, so sending it twice adds nothing
-/// and `+draft/unreact` has exactly one row to remove.
+/// `messages`.
 const REACTIONS: &str = r#"
 CREATE TABLE reactions (
     id      INTEGER PRIMARY KEY,
@@ -198,13 +189,7 @@ CREATE TABLE reactions (
 CREATE UNIQUE INDEX idx_reactions_one_each ON reactions (network, msgid, nick, emoji);
 "#;
 
-/// The PEM a network presents to authenticate with SASL EXTERNAL. Null for
-/// every network configured before this, which is every network that has been
-/// configured: nothing could present one until #401.
-///
-/// The path, not the key. A private key copied in here would be a second copy
-/// of the secret with none of the file's permissions, and the passwords beside
-/// it are in the keyring rather than in this file for the same reason.
+/// The PEM a network presents to authenticate with SASL EXTERNAL.
 const CLIENT_CERTIFICATE: &str = r#"
 ALTER TABLE networks ADD COLUMN client_certificate TEXT;
 "#;
@@ -214,29 +199,19 @@ ALTER TABLE networks ADD COLUMN socks5_proxy TEXT;
 "#;
 
 /// The timeline queries match `target` without case (`load_history` says why),
-/// which the BINARY-collated index could not serve: SQLite used it for the
-/// network alone, then scanned that network's every row and sorted them in a
-/// temp B-tree — per history page, per backfill anchor, per replayed self
-/// message. Declaring the collation on the column brings the seek back.
+/// which the BINARY-collated index could not serve.
 const TIMELINE_NOCASE: &str = r#"
 DROP INDEX idx_messages_timeline;
 CREATE INDEX idx_messages_timeline
     ON messages (network, target COLLATE NOCASE, timestamp DESC);
 "#;
 
-/// Which plugin produced a message, by its id. Null for everything the client
-/// or the server said, which is every row written before this.
+/// Which plugin produced a message, by its id.
 const VIA: &str = r#"
 ALTER TABLE messages ADD COLUMN via TEXT;
 "#;
 
-/// What a plugin said about a message. Keyed by the message and the plugin, so
-/// a plugin that answers the same message twice replaces what it said: the
-/// annotator runs on arrival, and a history backfill can hand it the same
-/// message a second time.
-///
-/// A row can name a message the archive does not hold, exactly as a reaction
-/// can, and waits for one.
+/// What a plugin said about a message.
 const ANNOTATIONS: &str = r#"
 CREATE TABLE annotations (
     network TEXT NOT NULL,
@@ -247,12 +222,7 @@ CREATE TABLE annotations (
 );
 "#;
 
-/// Where an attachment goes before its link is sent. One row or none: "no
-/// provider" is a configuration the spec names, and it is the absence of the
-/// row rather than a flag on it.
-///
-/// The token is not here. It goes to the OS keyring beside the SASL passwords,
-/// for the same reason.
+/// Where an attachment goes before its link is sent.
 const UPLOAD_PROVIDER: &str = r#"
 CREATE TABLE upload_provider (
     only        INTEGER PRIMARY KEY CHECK (only = 0),
@@ -263,39 +233,25 @@ CREATE TABLE upload_provider (
 "#;
 
 /// S3-compatible storage signs the request instead of sending a token, so it
-/// needs two more things stored and the same one secret. Null in both columns
-/// is the provider kind that was here before.
+/// needs two more things stored and the same one secret.
 const UPLOAD_S3: &str = r#"
 ALTER TABLE upload_provider ADD COLUMN s3_region TEXT;
 ALTER TABLE upload_provider ADD COLUMN s3_access_key_id TEXT;
 "#;
 
-/// A host that takes the file as a form upload rather than as the request
-/// body, which is what the hosts asking for no account take. The field the file
-/// goes in and whatever else the host wants told, as the JSON `LegacyForm`
-/// serialises to; null is a provider that sends the file as the body.
+/// A host that takes the file as a form upload rather than as the request body,
+/// which is what the hosts asking for no account take.
 const UPLOAD_FORM: &str = r#"
 ALTER TABLE upload_provider ADD COLUMN form TEXT;
 "#;
 
-/// When a message of ours reached the socket, on this machine's clock. The
-/// `timestamp` beside it is when it was typed, and a rate-limited line can sit
-/// between the two for the better part of a minute.
-///
-/// It is what a history replay is matched against where the server does not
-/// echo, so nothing else can tell the replay from a message never seen before.
-/// Rows already archived have none and go on doubling; there is nothing to
-/// infer it from. #333.
+/// When a message of ours reached the socket, on this machine's clock.
 const WRITTEN_AT: &str = r#"
 ALTER TABLE messages ADD COLUMN written_at TEXT;
 "#;
 
 /// Which messages a notification rule thought worth interrupting the user for,
-/// and which rule thought so. Keyed the same way an annotation is, so a plugin
-/// answering the same message twice raises it once.
-///
-/// There is no row for a message a rule passed over: a rule raises and cannot
-/// lower, so absence is the only thing "not raised" could mean.
+/// and which rule thought so.
 const RAISED: &str = r#"
 CREATE TABLE raised (
     network TEXT NOT NULL,
@@ -307,24 +263,6 @@ CREATE TABLE raised (
 
 /// A second index over the same column, tokenised into overlapping
 /// three-character runs, so a search can reach inside a word.
-///
-/// `unicode61` splits on non-alphanumerics, which is the whole story for a
-/// language that puts spaces between its words and no story at all for one that
-/// does not: `サーバーが落ちた` is a single token, so the only query that finds
-/// it is the entire message typed back. This one indexes `サーバ`, `ーバー`,
-/// `ーが落` and so on, so `落ちた` reaches it.
-///
-/// It does not replace `messages_fts`, which is why both are here. Trigram
-/// matches nothing shorter than three characters, so it cannot answer `ok` or
-/// `hi` — ordinary Latin queries that the whole-word index answers today.
-/// Neither index is a superset of the other, and `Store::search` picks.
-///
-/// Two costs, both in `docs/measurements.md`: a third of the archive on disk,
-/// and the `rebuild` below, which is what an archive that already exists pays
-/// on the one launch that applies this — 786 ms for 100,000 messages, inside
-/// `Store::open`. Doing it in the background instead would leave a window where
-/// search answers one thing for old history and another for new, which is worse
-/// than a slow launch.
 const SUBSTRING_INDEX: &str = r#"
 CREATE VIRTUAL TABLE messages_substr USING fts5 (
     text,
@@ -350,14 +288,6 @@ END;
 "#;
 
 /// The words that raise a conversation the way the reader's nickname does.
-///
-/// One table for the client rather than one per network: the question a word
-/// answers is "tell me when anybody says this", and nobody means it about one
-/// network and not another.
-///
-/// `NOCASE` because the match is case folded, so `Deploy` and `deploy` are one
-/// word and the primary key is what says so. The reader's own spelling is what
-/// comes back — the row is stored as it was typed, and only compared caselessly.
 const HIGHLIGHT_WORDS: &str = r#"
 CREATE TABLE highlight_word (
     word TEXT PRIMARY KEY COLLATE NOCASE
@@ -365,11 +295,6 @@ CREATE TABLE highlight_word (
 "#;
 
 /// Conversations the reader does not want interrupting them.
-///
-/// Keyed the way `retention` is, and an empty target means the network itself
-/// rather than one conversation on it. A row is the whole of it: mute is a
-/// boolean, so present and absent are the two states and there is nothing to
-/// store beside the key.
 const MUTED: &str = r#"
 CREATE TABLE muted (
     network TEXT NOT NULL,
@@ -379,12 +304,6 @@ CREATE TABLE muted (
 "#;
 
 /// People the reader does not want to hear from, per network.
-///
-/// A nick rather than a hostmask: the question being answered is "I do not
-/// want to hear from this person", and a pattern language is a thing to
-/// explain and get wrong. It is stored as it was typed and matched caselessly,
-/// the way `muted` matches a target — the session folds by the network's own
-/// casemapping, which this file does not know.
 const IGNORED: &str = r#"
 CREATE TABLE ignored (
     network TEXT NOT NULL,
@@ -394,17 +313,6 @@ CREATE TABLE ignored (
 "#;
 
 /// The names whose lines never interrupt the reader.
-///
-/// The inverse of `highlight_word` above and stored the same way, because it
-/// answers the same question backwards: a word says "tell me when anybody says
-/// this", and a name here says "never tell me about this one". Per client
-/// rather than per network for that table's reason — nobody means `NickServ`
-/// about one network and not another — which is also what separates it from
-/// `ignored`, whose key carries a network because a nuisance is a person on a
-/// server rather than a name everywhere.
-///
-/// `NOCASE`, again like `highlight_word`: a nick is compared without case, and
-/// the spelling that comes back is the one that was typed.
 const HUSHED_NICKS: &str = r#"
 CREATE TABLE hushed_nick (
     nick TEXT PRIMARY KEY COLLATE NOCASE
@@ -439,10 +347,6 @@ CREATE TABLE watched_nicks (
 
 /// Where a file received over DCC lands, and what this client is able to tell
 /// the other side about reaching it.
-///
-/// One row, because none of it is per network: the ports are this machine's and
-/// the directory is the user's. An absent row is the defaults, which is why
-/// nothing is written until a page changes something.
 const TRANSFER_SETTINGS: &str = r#"
 CREATE TABLE transfer_settings (
     only        INTEGER PRIMARY KEY CHECK (only = 0),
@@ -454,9 +358,7 @@ CREATE TABLE transfer_settings (
 );
 "#;
 
-/// Null rather than defaulted to a string: `QUIT` and `PART` are allowed to
-/// carry no reason at all, and a column filled in for every network already
-/// saved would put words in the mouth of somebody who never typed any.
+/// Null rather than defaulted to a string.
 const DEFAULT_MESSAGES: &str = r#"
 ALTER TABLE networks ADD COLUMN quit_message TEXT;
 ALTER TABLE networks ADD COLUMN part_message TEXT;
@@ -464,9 +366,7 @@ ALTER TABLE networks ADD COLUMN away_message TEXT;
 "#;
 
 /// One row, like the transfer settings above and for the same reason: none of
-/// it is per network. An absent row is the default, which is to hide — a client
-/// left running is the point of a status icon, and the alternative default
-/// drops the connection every time somebody closes a window.
+/// it is per network.
 const TRAY_SETTINGS: &str = r#"
 CREATE TABLE tray_settings (
     only          INTEGER PRIMARY KEY CHECK (only = 0),
@@ -474,12 +374,7 @@ CREATE TABLE tray_settings (
 );
 "#;
 
-/// After how many idle minutes to say you are away. One row, because it is a
-/// preference about the reader rather than about a network — the message each
-/// network says it with is already in that network's own settings.
-///
-/// Zero is off, and so is no row at all. Nobody is marked away for a setting
-/// they never made.
+/// After how many idle minutes to say you are away.
 const AWAY_SETTINGS: &str = r#"
 CREATE TABLE away_settings (
     only         INTEGER PRIMARY KEY CHECK (only = 0),
@@ -488,23 +383,11 @@ CREATE TABLE away_settings (
 "#;
 
 /// Who withdrew a message, for the ones that were.
-///
-/// A column rather than a table, and the text is blanked in place rather than
-/// the row being deleted. The `messages_fts` and `messages_substr` triggers
-/// both fire on `UPDATE`, so blanking takes the words out of the two search
-/// indexes with nothing further to write; deleting the row would take the
-/// evidence that anything was ever there with it, and the specification asks
-/// for the opposite — the message may go, the fact of its going should not.
 const REDACTIONS: &str = r#"
 ALTER TABLE messages ADD COLUMN redacted_by TEXT;
 "#;
 
 /// Which channels have a key, and nothing about what it is.
-///
-/// The key itself is in the keyring, the way a network's SASL password is. The
-/// row is the index over it: a keyring offers no way to ask what it holds, so
-/// without this a removed network would leave its channel keys behind with
-/// nothing left that could name them.
 const CHANNEL_KEYS: &str = r#"
 CREATE TABLE channel_keys (
     network TEXT NOT NULL,
@@ -517,10 +400,7 @@ CREATE TABLE channel_keys (
 mod tests {
     use super::*;
 
-    /// The caseless target match has to be a seek. With the BINARY-collated
-    /// index it degraded to scanning the whole network's rows and sorting
-    /// them, on every history page — asserted on the plan, because the query
-    /// answers correctly either way and nothing else would catch the slide.
+    /// The caseless target match has to be a seek.
     #[test]
     fn the_timeline_index_serves_the_caseless_match() {
         let mut conn = Connection::open_in_memory().unwrap();
@@ -558,9 +438,7 @@ mod tests {
         assert_eq!(versions, (1..=MIGRATIONS.len() as u32).collect::<Vec<_>>());
     }
 
-    /// The upgrade a user with an existing archive takes. Every earlier
-    /// migration has to still apply on top of real rows, and the latest schema
-    /// change has to arrive without touching them.
+    /// The upgrade a user with an existing archive takes.
     #[test]
     fn an_archive_one_version_behind_gains_the_schema_and_keeps_its_rows() {
         let mut conn = Connection::open_in_memory().unwrap();
@@ -605,13 +483,7 @@ mod tests {
             .unwrap();
         assert_eq!(note, "");
         // Whatever the last migration added, reached through the row that was
-        // already there. Naming the column rather than a table keeps this
-        // honest as migrations are appended: it was an insert into `raised`
-        // while that was last, which by then tested the migration before it.
-        //
-        // For the substring index that means the backfill: a message archived
-        // before the index existed has to be in it, or search answers one thing
-        // for old history and another for new.
+        // already there.
         let indexed: u32 = conn
             .query_row(
                 "SELECT COUNT(*) FROM messages_substr WHERE messages_substr MATCH '\"ell\"'",
@@ -625,9 +497,7 @@ mod tests {
         );
     }
 
-    /// #401. The networks somebody already configured have to survive gaining
-    /// the column, and come back with nothing in it rather than with a path
-    /// they never set.
+    /// #401.
     #[test]
     fn a_network_configured_before_the_column_keeps_its_settings() {
         let mut conn = Connection::open_in_memory().unwrap();

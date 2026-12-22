@@ -40,35 +40,11 @@ pub struct StsPolicy {
 
 /// One SQLite database, reached by more than one connection so that reading it
 /// and changing it are not the same queue.
-///
-/// Until #435 there was one `Connection` behind one `Mutex`, and everything
-/// took it: the archive writer, the archive sheet's two buttons, and the search
-/// somebody types. A search issued during an export waited out the whole export
-/// — 216 ms of a 265 ms one, and 700 ms of a 749 ms delete — because
-/// `export_everything` holds the guard across every row. WAL was already on and
-/// bought nothing, since the contention was the Rust mutex rather than SQLite.
-///
-/// Three roles, by how long each holds a connection:
-///
-/// - `write` is every mutation. One at a time is what SQLite wants anyway.
-/// - `read` is every bounded read: a search, a page of history, the network
-///   list. Each is a `LIMIT` or a single row, so they cost each other nothing
-///   measurable by sharing one connection, and they no longer queue behind a
-///   write.
-/// - a read that walks the whole archive — the two exports — opens a connection
-///   of its own and drops it, because two of those *would* cost each other.
-///
-/// What that leaves is `VACUUM`, which takes SQLite's own exclusive lock and
-/// blocks readers whatever connection they are on. It is the short end of a
-/// delete: at 60,000 messages the `DELETE` is 645 ms and the `VACUUM` 80 ms.
 pub struct Store {
     write: Mutex<Connection>,
-    /// `None` for an in-memory archive. `Connection::open_in_memory` gives each
-    /// connection a database of its own, so a second one here would be a second
-    /// empty archive rather than another way into this one.
+    /// `None` for an in-memory archive.
     read: Option<Mutex<Connection>>,
-    /// Where to open a connection for a read that walks everything. `None` for
-    /// the same reason as `read`.
+    /// Where to open a connection for a read that walks everything.
     path: Option<std::path::PathBuf>,
     credentials: Box<dyn CredentialStore>,
 }
@@ -99,9 +75,7 @@ pub struct ArchiveSize {
     pub bytes: u64,
 }
 
-/// A conversation that was open when the app last ran. The kind travels with
-/// the name because a name on its own cannot be read as one or the other
-/// before the server has said what a channel looks like.
+/// A conversation that was open when the app last ran.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OpenTarget {
     Channel(TargetName),
@@ -130,12 +104,6 @@ impl Store {
 
     /// An archive on disk whose credentials go to a process-local map instead
     /// of the OS keyring.
-    ///
-    /// For tests that need a real file — two connections onto one, a cold page
-    /// cache — and have no business asking the machine for its keyring. A CI
-    /// runner has no Secret Service to ask, and saving a network reaches the
-    /// credential store whether or not the network has a password: it clears
-    /// whatever was there before.
     pub fn open_without_keyring(path: &Path) -> Result<Self, StoreError> {
         Self::open_with(path, Box::new(MemoryCredentials::default()))
     }
@@ -157,8 +125,6 @@ impl Store {
 
     /// Ephemeral in every respect: passwords go to a process-local map instead
     /// of the OS keyring, so tests never write to the developer's login store.
-    ///
-    /// One connection, for the reason on `Store::read`.
     pub fn open_in_memory() -> Result<Self, StoreError> {
         let conn = Connection::open_in_memory().map_err(|source| StoreError::Open {
             path: ":memory:".into(),
@@ -167,9 +133,7 @@ impl Store {
         Self::init(conn, Box::new(MemoryCredentials::default()))
     }
 
-    /// What every connection to the archive is set up with. `journal_mode` is
-    /// written into the file and read back by the next connection; the other two
-    /// belong to the connection and have to be said again on each.
+    /// What every connection to the archive is set up with.
     fn prepared(conn: Connection) -> Result<Connection, StoreError> {
         conn.execute_batch(
             "PRAGMA journal_mode = WAL;
@@ -197,8 +161,7 @@ impl Store {
     }
 
     /// A read short enough that sharing one connection with the other short
-    /// reads costs nothing. Falls back to the writer for an in-memory archive,
-    /// which has only the one.
+    /// reads costs nothing.
     fn reading(&self) -> MutexGuard<'_, Connection> {
         match &self.read {
             Some(read) => read.lock().unwrap_or_else(PoisonError::into_inner),
@@ -207,11 +170,7 @@ impl Store {
     }
 
     /// A read that walks the whole archive, on a connection nothing else is
-    /// waiting for. Two exports at once would otherwise be each other's
-    /// problem, which is the fault #435 describes moved rather than fixed.
-    ///
-    /// A connection that cannot be opened is not worth failing an export over,
-    /// so the shared reader is the fallback and the export still runs.
+    /// waiting for.
     fn walking(&self) -> Walking<'_> {
         match self.path.as_deref().map(Connection::open) {
             Some(Ok(conn)) => match Self::prepared(conn) {

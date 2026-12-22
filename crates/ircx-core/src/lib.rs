@@ -1,15 +1,4 @@
-//! Capability negotiation, SASL, session state, and command dispatch. Owns the
-//! connection task per network and emits `ircx_ipc::IrcxEvent`.
-//!
-//! `SessionState` is where the protocol lives and it does no I/O: lines go in,
-//! [`Action`]s come out. `spawn_network` is the only part that touches a
-//! socket, which is what lets the state machine be driven by a script in a
-//! test.
-//!
-//! Plugins hang off the same command path: a network spawned with a
-//! [`PluginRuntime`] routes a slash command no built-in claims to the plugin
-//! that owns it. Without one, nothing about plugins is built, started or paid
-//! for.
+//! Capability negotiation, SASL, session state, and command dispatch.
 
 mod archive;
 mod caps;

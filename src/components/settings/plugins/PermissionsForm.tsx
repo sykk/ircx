@@ -26,14 +26,7 @@ import {
   unscoped,
 } from "@/components/plugins/grants";
 
-/**
- * What a plugin may do, offered as exactly what its manifest asked for and
- * never more. The same screen is how a grant is taken back: revoking is
- * granting less, submitted through the same call.
- *
- * The plain-terms line under each permission is `PluginPermissionInfo.summary`,
- * written once in `ircx-plugin` and rendered here as it arrives.
- */
+/** What a plugin may do, offered as exactly what its manifest asked for and never more. */
 export function PermissionsForm({
   plugin,
   summaries,
@@ -46,8 +39,7 @@ export function PermissionsForm({
   plugin: InstalledPlugin;
   summaries: readonly PluginPermissionInfo[];
   /** The ones the reader is in, drawn as rows to tick where the manifest asked
-   * for every conversation. Without them, narrowing such a plugin meant
-   * spelling a name correctly into a box. */
+   * for every conversation. */
   conversations: readonly string[];
   error: string | null;
   busy: boolean;
@@ -57,11 +49,7 @@ export function PermissionsForm({
   useAnnounce(error);
   const [draft, setDraft] = useState<PluginGrants>(plugin.grants);
   const asked = plugin.requests;
-  /* #163. Held here rather than inside the input, so saving can see it. A name
-   * typed and not added reached nothing, and the grant saved as whatever the
-   * manifest had asked for — `*` for a plugin that asked for every
-   * conversation. The user had narrowed the scope and the client widened it
-   * back without saying so. */
+  /* #163. */
   const [pending, setPending] = useState("");
   const unresolved = pending.trim() !== "";
 
@@ -87,8 +75,7 @@ export function PermissionsForm({
           {asked.permissions.map((permission) => {
             const allowed = draft.permissions.includes(permission);
             const scope = scopeOf(permission);
-            // Allowed, but there is nowhere for it to happen. Said here rather
-            // than left as a Save button that will not press.
+            // Allowed, but there is nowhere for it to happen.
             const nowhere =
               allowed && needsChannels(permission) && !reachesAnyChannel(draft);
             return (
@@ -154,9 +141,7 @@ export function PermissionsForm({
   );
 }
 
-/** The channels or hosts a scoped permission may reach. `*` is one of the
- * entries and is checked like any other, so every conversation is a thing the
- * user ticks rather than a default. */
+/** The channels or hosts a scoped permission may reach. */
 function Scope({
   legend,
   empty,
@@ -215,15 +200,8 @@ function Scope({
   );
 }
 
-/**
- * Naming a conversation that has no row above — one the reader is not in yet,
- * which the picker cannot know about and a plugin can still be given.
- *
- * Enter has to be caught here. A lone text input inside a form submits it,
- * which would save the grant without the channel that was just typed — and
- * marking the Add button `type="button"` does nothing about that, because the
- * submission comes from the input rather than from any button.
- */
+/** Naming a conversation that has no row above — one the reader is not in yet,
+ * which the picker cannot know about and a plugin can still be given. */
 function NameOne({
   legend,
   onName,
@@ -269,9 +247,7 @@ function NameOne({
   );
 }
 
-/** The backend's wording, or the manifest's own name for the permission if it
- * sent none — inventing a plain-terms line here would put the wording in two
- * places, and only one of them is enforced. */
+/** The backend's wording, or the manifest's own name for the permission if it sent none. */
 function summaryOf(
   summaries: readonly PluginPermissionInfo[],
   permission: PluginPermission,

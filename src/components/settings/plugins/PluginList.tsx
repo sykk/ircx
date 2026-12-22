@@ -4,11 +4,8 @@ import type { InstalledPlugin } from "@/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { grantLine } from "@/components/plugins/grants";
 
-/**
- * What is installed, and what can be done to it: install another, change what
- * one holds, fill in its settings, remove one. Removal asks first, because a
- * plugin's grants and settings go with it and nothing brings them back.
- */
+/** What is installed, and what can be done to it: install another, change what
+ * one holds, fill in its settings, remove one. */
 export function PluginList({
   plugins,
   unavailable,
@@ -19,7 +16,7 @@ export function PluginList({
   onRemove,
 }: {
   plugins: readonly InstalledPlugin[];
-  /** Why the library could not be read, or null. Different from no plugins. */
+  /** Why the library could not be read, or null. */
   unavailable: string | null;
   busy: boolean;
   onInstall: () => void;

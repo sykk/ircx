@@ -39,9 +39,7 @@ function portableNetwork(config: NetworkConfig) {
   };
 }
 
-/** The Uploads plugin's settings, in the shape profiles have always carried
- * them: where files go and how, never the token, the secret key or the form's
- * other fields, which can hold an API key. `null` when nothing was set. */
+/** The Uploads plugin's settings, in the shape profiles have always carried them. */
 function portableUpload(uploads: InstalledPlugin | undefined) {
   if (uploads === undefined) return null;
   const setting = (key: string) => {
@@ -92,8 +90,7 @@ export async function buildPortableProfile() {
       theme: storedThemeId() ?? FALLBACK_THEME_ID,
       installedThemes: themes.map((theme) => theme.id),
       density: storedDensity() ?? DEFAULT_DENSITY,
-      /* Whole, as profile version 1 has always written it. An import reads the
-       * fields that differ from the default back as choices. */
+      /* Whole, as profile version 1 has always written it. */
       presentation: resolvePresentation(storedPresentationChoices()),
       /* Whole, as profile version 1 has always written it. */
       typography: resolveTypography(storedTypographyChoices()),

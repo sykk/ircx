@@ -3,10 +3,6 @@
 use super::*;
 
 /// One transfer, from opening the connection to the last byte.
-///
-/// Everything it learns goes back to the session as a command — the port it
-/// opened, how far it has got, how it ended — so the session hears about a
-/// transfer the way it hears about anything else. Nothing is decided here.
 pub(super) async fn run_transfer(
     job: TransferJob,
     inbox: mpsc::WeakSender<SessionCommand>,
@@ -68,7 +64,7 @@ pub(super) async fn connect_transfer(
 }
 
 /// How far a failed transfer got, which only the two failures that happen
-/// mid-file know. Everything else failed before a byte moved.
+/// mid-file know.
 pub(super) fn reached(error: &TransferError, from: u64) -> u64 {
     match error {
         TransferError::Interrupted { at, .. } | TransferError::Short { at, .. } => *at,

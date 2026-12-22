@@ -1,18 +1,4 @@
 //! One plugin inside one WebAssembly instance.
-//!
-//! A plugin is a component built against `wit/plugin.wit`. It gets WASI with
-//! nothing in it — no files, no sockets, no environment, no arguments — and
-//! reaches the client only through the six host functions below, so the
-//! permission checks in this file are the whole of what a grant means.
-//!
-//! Termination rests on epoch interruption: one thread advances the engine's
-//! epoch every [`TICK`], and a call that outlives its deadline traps at the
-//! next check the compiled code makes. Cranelift puts a check in every loop
-//! header and function entry, so there is no instruction sequence a plugin can
-//! write that the deadline cannot see, which QuickJS could only promise for
-//! its bytecode and the parts of its C that called the handler.
-//!
-//! The instance is built on the thread that will use it and never moves.
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{Read, Seek, SeekFrom};
@@ -41,46 +27,34 @@ use bindings::ircx::plugin::{host, types as wit};
 use bindings::{Plugin, PluginPre};
 use wasmtime::component::Instance;
 
-/// What a command may put into the conversation. A plugin that returns more
-/// than this is truncated rather than terminated: the output is the part the
-/// user asked for.
+/// What a command may put into the conversation.
 const MAX_OUTPUT_BYTES: usize = 8 * 1024;
 const MAX_OUTPUT_LINES: usize = 40;
-/// Messages one command may send. A slash command is one user action, and a
-/// plugin turning it into a flood is the failure mode the spec names.
+/// Messages one command may send.
 const MAX_SENDS: usize = 8;
 /// A note sits beside one line, so a command's forty-line ceiling is the wrong
 /// shape for it.
 const MAX_NOTE_CHARS: usize = 200;
-/// How often the epoch advances. A deadline is accurate to about this, which
-/// is far finer than the two seconds a call is allowed.
+/// How often the epoch advances.
 const TICK: Duration = Duration::from_millis(5);
-/// Table elements a plugin may hold. Rust guests use one small table for
-/// indirect calls; this is room for that and a margin, not for a plugin that
-/// grows tables to use memory the memory limit would refuse.
+/// Table elements a plugin may hold.
 const MAX_TABLE_ELEMENTS: usize = 20_000;
-/// Requests one call may start. An upload is one, a multipart upload's next
-/// part is another from `on-http-done`; a plugin starting dozens per press is
-/// the flood `MAX_SENDS` exists for, aimed at a host instead of a channel.
+/// Requests one call may start.
 const MAX_REQUESTS: usize = 4;
 /// Files one instance may be holding handles to.
 const MAX_PICKED: usize = 64;
 /// The most `file-read` returns at once, so a plugin reading a large file
 /// cannot make the host allocate all of it in one call.
 const MAX_FILE_READ: u32 = 1 << 20;
-/// A body the plugin builds in its own memory. A picked file is streamed from
-/// disk and is not held to this.
+/// A body the plugin builds in its own memory.
 const MAX_REQUEST_BYTES: usize = 16 << 20;
-/// Pieces in one body. A form upload needs three.
+/// Pieces in one body.
 const MAX_PARTS: usize = 64;
-/// The most a plugin may turn your line into. A line longer than the server
-/// takes is split or sent as a multiline batch, as a long line you typed is;
-/// this bounds what one keystroke can become.
+/// The most a plugin may turn your line into.
 const MAX_OUTGOING_BYTES: usize = 8 * 1024;
 const MAX_LABEL_CHARS: usize = 80;
 const METHODS: [&str; 6] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
-/// The framing is the host's. Checked again where the request is sent; here so
-/// the plugin hears it while it is still running.
+/// The framing is the host's.
 const RESERVED_HEADERS: [&str; 7] = [
     "host",
     "content-length",
@@ -97,9 +71,7 @@ type Answer = Result<Option<String>, String>;
 /// Request ids, unique for the life of the process.
 static NEXT_REQUEST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
-/// The engine and linker every plugin shares. Built on the first load rather
-/// than at startup, so a user with no plugins never compiles anything, and
-/// never spawns the thread that keeps time.
+/// The engine and linker every plugin shares.
 struct Shared {
     engine: Engine,
     linker: Linker<HostState>,
@@ -121,8 +93,7 @@ fn build() -> wasmtime::Result<Shared> {
     wasmtime_wasi::p2::add_to_linker_sync(&mut linker)?;
     Plugin::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)?;
 
-    // The clock. It holds the engine weakly, so it is never what keeps one
-    // alive, though the engine here lives as long as the process.
+    // The clock.
     let weak = engine.weak();
     std::thread::Builder::new()
         .name("ircx-plugin-clock".into())
@@ -136,18 +107,14 @@ fn build() -> wasmtime::Result<Shared> {
     Ok(Shared { engine, linker })
 }
 
-/// Why a host function refused. Recorded on the host's side rather than read
-/// back out of the error the plugin returns, so a plugin cannot fake a denial
-/// by returning a string that looks like one.
+/// Why a host function refused.
 #[derive(Debug, Clone, Copy)]
 enum Refusal {
     Denied(Permission),
     Flooded,
 }
 
-/// Refuses memory past the plugin's limit, and remembers that it did: a Rust
-/// guest that cannot allocate aborts, and the abort is an ordinary trap, so
-/// this flag is what tells running out of memory from any other crash.
+/// Refuses memory past the plugin's limit, and remembers that it did.
 struct Limiter {
     memory: usize,
     refused: bool,
@@ -187,27 +154,22 @@ impl ResourceLimiter for Limiter {
     }
 }
 
-/// Everything the host functions share. One plugin, one store, one thread.
+/// Everything the host functions share.
 struct HostState {
     grants: Grants,
     /// What the plugin is doing, while it is doing something that arrived
-    /// rather than something the user typed. `send` and `fetch` read it before
-    /// they read the grants, because no grant opens them here. `None` outside
-    /// such a call.
+    /// rather than something the user typed.
     on_arrival: Option<&'static str>,
     outbox: Vec<Outgoing>,
     refusal: Option<Refusal>,
     data: LocalData,
     fetch: Fetcher,
-    /// What the plugin declared and what the user entered. Replaced whole:
-    /// the runtime starts a new instance when a value changes.
+    /// What the plugin declared and what the user entered.
     settings: Settings,
     /// Secrets already read from the keyring by this instance, so a plugin
     /// that asks on every call waits for the keyring once.
     secrets_read: HashMap<String, Option<String>>,
-    /// Files the user picked for this plugin's actions, by handle. Held for
-    /// the instance's life, so `on-http-done` can send the next part of a
-    /// file an action was handed; a fresh instance holds none.
+    /// Files the user picked for this plugin's actions, by handle.
     picked: Vec<PathBuf>,
     /// Requests started during the current call.
     requests: Vec<PluginRequest>,
@@ -230,7 +192,6 @@ impl WasiView for HostState {
 
 impl HostState {
     /// A host the grant names, or one the user entered in a `reach` setting.
-    /// Either way `network-requests` itself has to be granted.
     fn reaches_host(&self, host: &str) -> bool {
         self.grants.reaches_host(host)
             || (self.grants.holds(Permission::NetworkRequests) && self.settings.reaches_host(host))
@@ -245,21 +206,13 @@ impl HostState {
 
     /// A hook that runs on arrival cannot send, because the bound that makes a
     /// plugin's sends safe is the keystroke, and a send caused by an arrival
-    /// has no such unit. It cannot fetch because a fetch per arriving message
-    /// is the client reaching a remote URL on its own, the one exclusion this
-    /// milestone made deliberately.
-    ///
-    /// Not recorded as a `Refusal`. A refusal is recorded so a plugin cannot
-    /// fake a denial, and no grant opens these, so it surfaces as the
-    /// plugin's own error if the plugin passes it on.
+    /// has no such unit.
     fn closed_on_arrival(&self, what: &str) -> Option<String> {
         self.on_arrival
             .map(|doing| format!("ircx: {what} is not available while {doing}"))
     }
 
-    /// What is left of the current call's budget. A host function that has to
-    /// wait for anything waits for at most this, which is what keeps a
-    /// blocking call inside the deadline the plugin was given.
+    /// What is left of the current call's budget.
     fn remaining(&self) -> Duration {
         self.budget.saturating_sub(self.started.elapsed())
     }
@@ -298,8 +251,7 @@ impl host::Host for HostState {
             return Err(self.deny(Permission::NetworkRequests));
         }
         // The remaining budget, so a request cannot carry the call past the
-        // deadline it was given. The epoch cannot interrupt a host function,
-        // so this is the only thing bounding the wait.
+        // deadline it was given.
         let request = FetchRequest {
             url,
             budget: self.remaining(),
@@ -342,9 +294,7 @@ impl host::Host for HostState {
     }
 
     /// Needs no permission for an ordinary field: the plugin declared it and
-    /// the user filled it in for this plugin to read. A secret needs
-    /// `use-secrets`, in every hook, because what decides is whose password
-    /// it is rather than what the plugin is doing.
+    /// the user filled it in for this plugin to read.
     fn config_get(&mut self, key: String) -> Result<Option<String>, String> {
         let Some(spec) = self.settings.spec(&key) else {
             return Err(format!("ircx: {key} is not one of this plugin's settings"));
@@ -410,7 +360,7 @@ impl host::Host for HostState {
 
 impl HostState {
     /// Checks a request the plugin asked for and queues it to start once the
-    /// call returns. `parts` is the body for `start-request-parts`.
+    /// call returns.
     fn queue_request(
         &mut self,
         request: wit::HttpRequest,
@@ -493,9 +443,7 @@ impl HostState {
         Ok(id)
     }
 
-    /// A body in pieces, held to the same limits as one in a piece: the
-    /// bytes together no more than a plugin may build in memory, and a file
-    /// only with `read-picked-files`.
+    /// A body in pieces, held to the same limits as one in a piece.
     fn parts(&mut self, parts: Vec<wit::BodyPart>) -> Result<PluginBody, String> {
         if parts.len() > MAX_PARTS {
             return Err(format!("ircx: a body may have at most {MAX_PARTS} parts"));
@@ -531,13 +479,6 @@ impl HostState {
 }
 
 /// Reads one secret, waiting at most `budget` for it.
-///
-/// The keyring is a service on the other end of a bus, and asking it can
-/// block for as long as an unlock prompt stays on screen. The epoch cannot
-/// interrupt a host function, so without this a plugin could be held past its
-/// deadline by something it never did; with it the read is given what is left
-/// of the call, as `fetch` is. A read that runs over is abandoned on its own
-/// thread and its answer dropped.
 fn read_secret(
     secrets: &SecretStore,
     plugin: &str,
@@ -563,18 +504,13 @@ fn read_secret(
 }
 
 /// The ids an on-arrival hook was handed, which is the whole of what it may
-/// answer about. What comes back names one of these or is dropped: without
-/// this, a plugin granted one channel could hang a note on, or raise, a
-/// message in a channel it was never allowed to read. Message ids are not
-/// secret.
+/// answer about.
 fn ids(messages: &[ArrivedMessage]) -> BTreeSet<&str> {
     messages.iter().map(|message| message.id.as_str()).collect()
 }
 
-/// A plugin compiled to native code and checked against the interface, ready
-/// to be instantiated as often as it is needed. Compiling is the host's work
-/// rather than the plugin's, and takes a few hundred milliseconds, so it
-/// happens once per installed version and never on a plugin's clock.
+/// A plugin compiled to native code and checked against the interface, ready to
+/// be instantiated as often as it is needed.
 #[derive(Clone)]
 pub struct Compiled {
     pre: PluginPre<HostState>,
@@ -610,13 +546,12 @@ pub struct Sandbox {
     store: Store<HostState>,
     plugin: Plugin,
     /// For the exports only `plugin-with-actions` has, which the generated
-    /// bindings do not know about: looked up by name when they are needed, so
-    /// a plugin without actions still loads.
+    /// bindings do not know about.
     instance: Instance,
     limits: Limits,
     /// An instance that trapped is in a state the component model promises
     /// nothing about, so the sandbox refuses further calls rather than
-    /// pretending it recovered. The runtime above it loads a fresh one.
+    /// pretending it recovered.
     poisoned: Option<Failure>,
 }
 
@@ -702,8 +637,7 @@ impl Sandbox {
     }
 
     /// Gives the plugin its settings: what it declared, what the user entered,
-    /// and where its secrets are. Without this it has none, and `config-get`
-    /// answers that every key is unknown.
+    /// and where its secrets are.
     pub fn with_settings(mut self, settings: Settings) -> Self {
         let state = self.store.data_mut();
         state.settings = settings;
@@ -711,15 +645,12 @@ impl Sandbox {
         self
     }
 
-    /// Whether this instance trapped and will refuse every further call. The
-    /// runtime drops a dead sandbox so the next call loads a fresh one.
+    /// Whether this instance trapped and will refuse every further call.
     pub fn is_dead(&self) -> bool {
         self.poisoned.is_some()
     }
 
-    /// Runs one command hook. The reply carries only what the plugin was
-    /// granted: messages it asked to send are already checked, and content is
-    /// checked here because the plugin returns it rather than asking for it.
+    /// Runs one command hook.
     pub fn call(&mut self, request: &CommandRequest) -> Result<CommandReply, Failure> {
         if let Some(dead) = &self.poisoned {
             return Err(dead.clone());
@@ -753,10 +684,7 @@ impl Sandbox {
         self.reply(outcome)
     }
 
-    /// A button the user pressed. Shaped like a command: it may send, show
-    /// text, and start requests, because a press is one thing a person asked
-    /// for. The files it picked become handles the plugin can read and send,
-    /// and nothing more: it is never told where they are.
+    /// A button the user pressed.
     pub fn action(&mut self, request: &ActionRequest) -> Result<CommandReply, Failure> {
         if let Some(dead) = &self.poisoned {
             return Err(dead.clone());
@@ -837,8 +765,7 @@ impl Sandbox {
     }
 
     /// What a command, an action or a finished request came to: the text, the
-    /// messages it sent, and the requests it started. On a failure none of
-    /// them happen.
+    /// messages it sent, and the requests it started.
     fn reply(
         &mut self,
         outcome: wasmtime::Result<Result<Option<String>, String>>,
@@ -856,10 +783,6 @@ impl Sandbox {
     }
 
     /// One batch through the plugin's annotate hook.
-    ///
-    /// Unlike a command this needs no `render-content`: the note is the whole
-    /// point of the call rather than an optional answer to it, and
-    /// `annotate-messages` already says the plugin shows something.
     pub fn annotate(&mut self, request: &AnnotateRequest) -> Result<AnnotateReply, Failure> {
         if let Some(dead) = &self.poisoned {
             return Err(dead.clone());
@@ -887,11 +810,6 @@ impl Sandbox {
     }
 
     /// One batch through the plugin's notify hook.
-    ///
-    /// Needs no `render-content`: a rule shows nothing. What it produces is a
-    /// list of ids the host already had, so there is no text of the plugin's
-    /// to sanitise — the ids are checked against the batch instead, because a
-    /// rule may only raise what it was handed.
     pub fn notify(&mut self, request: &NotifyRequest) -> Result<NotifyReply, Failure> {
         if let Some(dead) = &self.poisoned {
             return Err(dead.clone());
@@ -914,13 +832,6 @@ impl Sandbox {
     }
 
     /// A line the user is about to send, through the plugin's `on-outgoing`.
-    ///
-    /// Held like an arrival hook: it may read its settings and data and may
-    /// not send, fetch or start requests, because it runs on every line typed
-    /// and a send from it would be one the user never made. What it hands back
-    /// is still the user's line, so it is cleaned of what could make it more
-    /// than one — the null and the carriage return — and kept to a size, and
-    /// a line it empties is one it stopped.
     pub fn outgoing(&mut self, request: &OutgoingRequest) -> Result<OutgoingAnswer, Failure> {
         if let Some(dead) = &self.poisoned {
             return Err(dead.clone());
@@ -1001,8 +912,7 @@ impl Sandbox {
         arm(&mut self.store, call);
     }
 
-    /// What a call came to. An error the plugin returned leaves the instance
-    /// usable; a trap does not.
+    /// What a call came to.
     fn finish<T>(&mut self, outcome: wasmtime::Result<Result<T, String>>) -> Result<T, Failure> {
         let state = self.store.data_mut();
         state.on_arrival = None;
@@ -1010,8 +920,7 @@ impl Sandbox {
         let ran_out = state.limiter.refused;
         match outcome {
             Ok(Ok(answer)) => Ok(answer),
-            // The plugin passed a refusal on, or failed on its own. Which one
-            // is read from what the host recorded, not from the message.
+            // The plugin passed a refusal on, or failed on its own.
             Ok(Err(message)) => Err(match refusal {
                 Some(Refusal::Denied(permission)) => Failure::Denied(permission),
                 Some(Refusal::Flooded) => Failure::Flooded,
@@ -1032,8 +941,7 @@ impl Sandbox {
         }
     }
 
-    /// One note, made safe to draw. Newlines go with the other control
-    /// characters: this sits beside a line rather than under it.
+    /// One note, made safe to draw.
     fn note(&self, note: Note) -> Option<Note> {
         let mut text: String = note
             .text
@@ -1049,9 +957,7 @@ impl Sandbox {
         })
     }
 
-    /// Whatever the plugin returned, made safe to put in the timeline. The
-    /// sandbox does not make this safe — the host has to, whatever the
-    /// mechanism — so it happens here rather than in the frontend.
+    /// Whatever the plugin returned, made safe to put in the timeline.
     fn content(&self, text: String) -> Result<Option<String>, Failure> {
         if text.trim().is_empty() {
             return Ok(None);

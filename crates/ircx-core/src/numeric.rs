@@ -6,9 +6,7 @@ pub use ircx_proto::numeric::{
     RPL_SASLSUCCESS, RPL_TOPIC, RPL_WELCOME,
 };
 
-/// The three other ways a server refuses a NICK. During registration each is
-/// as final as 433, so `session.rs` hands them the same fallback; once
-/// registered they describe a failed rename, which the text below says.
+/// The three other ways a server refuses a NICK.
 pub const ERR_ERRONEUSNICKNAME: u16 = 432;
 pub const ERR_NICKCOLLISION: u16 = 436;
 pub const ERR_UNAVAILRESOURCE: u16 = 437;
@@ -21,17 +19,12 @@ pub const RPL_CHANNELMODEIS: u16 = 324;
 pub const RPL_NOTOPIC: u16 = 331;
 pub const RPL_TOPICWHOTIME: u16 = 333;
 /// The `WHO` a channel is asked on join, which is the only question that
-/// answers for everybody already in it. `352` is the reply every server has;
-/// `354` is the one a `WHOX` server sends back, carrying the account as well.
-/// `315` ends either, and `session.rs` swallows all three for a channel it
-/// asked about and draws them for one it did not.
+/// answers for everybody already in it.
 pub const RPL_ENDOFWHO: u16 = 315;
 pub const RPL_WHOREPLY: u16 = 352;
 pub const RPL_WHOSPCRPL: u16 = 354;
 /// The three lists a channel keeps under a mode, and the numeric that ends
-/// each. An entry is a mask and, on most servers, who set it and when; an
-/// empty list is the end numeric by itself, which is why `session.rs` counts
-/// what came under one.
+/// each.
 pub const RPL_INVITELIST: u16 = 346;
 pub const RPL_ENDOFINVITELIST: u16 = 347;
 pub const RPL_EXCEPTLIST: u16 = 348;
@@ -39,11 +32,6 @@ pub const RPL_ENDOFEXCEPTLIST: u16 = 349;
 pub const RPL_BANLIST: u16 = 367;
 pub const RPL_ENDOFBANLIST: u16 = 368;
 /// The `WHOWAS` block: what a server remembers of somebody who has gone.
-///
-/// `312` and `338` arrive inside one as readily as inside a whois, and mean
-/// the opposite there — where somebody was last seen rather than where they
-/// are — which is why `session.rs` tracks whether a block is open. Libera
-/// answers a nickname it has never heard of with `369` alone and no `406`.
 pub const RPL_WHOWASUSER: u16 = 314;
 /// The host a whois or a whowas says somebody was really connecting from.
 pub const RPL_WHOISACTUALLY: u16 = 338;
@@ -51,16 +39,9 @@ pub const RPL_ENDOFWHOWAS: u16 = 369;
 pub const ERR_WASNOSUCHNICK: u16 = 406;
 /// The quiet list, which is solanum's rather than anybody's specification: a
 /// channel's `+q`, the mode that lets somebody in and stops them speaking.
-///
-/// It is the one list reply that names the mode it is about, in the middle of
-/// its parameters, which is why `session.rs` takes the letter out before
-/// reading the rest as every other list.
 pub const RPL_QUIETLIST: u16 = 728;
 pub const RPL_ENDOFQUIETLIST: u16 = 729;
-/// The WHOIS replies worth rewriting. Each puts its data *before* the server's
-/// trailing text, so joining the parameters — which is what an unhandled
-/// numeric falls back to — reads backwards or unlabelled. `session.rs` writes
-/// them, because two of them need the same clock the topic's does.
+/// The WHOIS replies worth rewriting.
 pub const RPL_WHOISUSER: u16 = 311;
 pub const RPL_WHOISSERVER: u16 = 312;
 pub const RPL_WHOISIDLE: u16 = 317;

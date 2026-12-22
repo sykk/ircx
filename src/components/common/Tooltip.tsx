@@ -4,12 +4,7 @@ import clsx from "clsx";
 /** How close to the window edge the box may sit before it is pushed back in. */
 const EDGE = 8;
 
-/**
- * How far off centre the box has to move to sit inside the window, given where
- * centring put it. Positive moves it right, negative left. A box wider than the
- * window it is in cannot satisfy both edges, and this answers for the left one,
- * because that is where a line of text starts.
- */
+/** How far off centre the box has to move to sit inside the window, given where centring put it. */
 export function edgeShift(
   box: { left: number; right: number },
   windowWidth: number,
@@ -20,17 +15,9 @@ export function edgeShift(
   return past > 0 ? -past : 0;
 }
 
-/**
- * A tooltip is centred on the thing it describes, which works until the label
- * is long or the anchor is near an edge — and in this app it is routinely both.
- * A connected Libera negotiates nineteen capabilities, and the list ran 1404px
- * wide in a 1200px window, cut off mid-word with seven of them unreadable.
- *
- * So the box wraps at a width somebody can read across, and then moves off
- * centre by however much of it is still outside the window. Measuring beats
- * guessing here: the anchors sit in both bottom corners, and which edge is the
- * problem depends on the corner.
- */
+/** A tooltip is centred on the thing it describes, which works until the label
+ * is long or the anchor is near an edge — and in this app it is routinely
+ * both. */
 export function Tooltip({
   label,
   placement = "bottom",
@@ -44,11 +31,7 @@ export function Tooltip({
   const box = useRef<HTMLSpanElement>(null);
 
   // The box has to exist before it can be measured, and the answer moves it, so
-  // this writes the offset onto the node rather than through a render. It runs
-  // before paint, so the untranslated box it measures is never on screen, and
-  // centring is done here rather than in a class: Tailwind's own translate
-  // utility sets the `translate` property, which a `transform` written here
-  // would compose with instead of replace — the box would move twice.
+  // this writes the offset onto the node rather than through a render.
   useLayoutEffect(() => {
     const node = box.current;
     if (!node) return;

@@ -21,9 +21,7 @@ import {
  * `join` with no text still reads as a sentence rather than an empty row.
  */
 function systemText(message: ChatMessage): string {
-  // A mode says what happened and the row says who it happened to: core writes
-  // `took ops` so the digest can count two of them as one clause, which leaves
-  // the name to the only place that still holds it.
+  // A mode says what happened and the row says who it happened to.
   if (message.kind === "mode" && message.text.trim() !== "") {
     return `${message.sender.nick} ${stripIrcFormatting(message.text)}`;
   }
@@ -96,13 +94,7 @@ function PresenceIcon({ kind }: { kind: MessageKind }) {
   );
 }
 
-/**
- * Presence is weather, not speech: comings and goings fold into one line of
- * prose. Anything that changes who can read or speak is named in the first
- * clause and stays on screen whether the fold is open or shut.
- *
- * No spine, because a spine is what marks a run of speech.
- */
+/** Presence is weather, not speech: comings and goings fold into one line of prose. */
 export function SystemMessage({
   messages,
   ownNick,
@@ -112,20 +104,12 @@ export function SystemMessage({
 }) {
   const { loud, presence, plain } = partitionSystemRun(messages);
   const [expanded, setExpanded] = useState(false);
-  // Matches `Block`'s own layout exactly: a nickname at the rail sends the
-  // clock there too, having nowhere else left beside it, so a system row has
-  // to draw the same clock `Block` is about to draw rather than one of its
-  // own — this row carries no nickname of its own, but the rail column still
-  // opens for it (see `railNick`'s doc) and would show the clock twice.
+  // Matches `Block`'s own layout exactly.
   const clockAtRail = useAppStore(({ presentation: { clockSide, clock, nickAtRail } }) =>
     timelineBlockLayout(false, clockSide, clock, nickAtRail).clockAtRail,
   );
   // The digest is weather between two stretches of conversation, so it is given
-  // room of its own, which the theme sets in `--timeline-digest-gap`: none
-  // beyond the block gap in either built-in theme, a rule's worth in the
-  // cyberpunk example. Console output is not: a run of it is nothing but these
-  // lines, and spacing each one apart would set a whole `/help` as far apart as
-  // the channel it printed into.
+  // room of its own, which the theme sets in `--timeline-digest-gap`.
   const digest = loud.length > 0 || presence.length > 0;
   const presenceSummary = summarizePresence(presence);
   const presenceSpan = describePresenceSpan(presence);
@@ -234,15 +218,7 @@ export function SystemMessage({
   );
 }
 
-/**
- * Consecutive lines from the same place. A plugin answering in five lines is
- * named once above them rather than five times beside them, and the client's
- * own output is one run named not at all.
- *
- * Naming it matters because a plugin's answer is otherwise set exactly like
- * `/help`'s: the reader cannot tell what the client said from what somebody
- * else's code said in their conversation.
- */
+/** Consecutive lines from the same place. */
 function runsOf(messages: ChatMessage[]): { via: string | null; messages: ChatMessage[] }[] {
   const runs: { via: string | null; messages: ChatMessage[] }[] = [];
   for (const message of messages) {
@@ -255,28 +231,10 @@ function runsOf(messages: ChatMessage[]): { via: string | null; messages: ChatMe
 
 const LAID_OUT = "font-[family-name:var(--font-mono)] whitespace-pre-wrap";
 
-/**
- * The face a system line is set in, chosen by its kind. What the client and the
- * server write is data, not speech: `/help`'s columns and a MOTD's ASCII rules
- * arrive already laid out, so they keep their spacing and the face it was
- * measured against. Every other kind is a sentence.
- *
- * The trade is the numerics ircx phrases itself, which arrive as `server` too
- * and do read as prose. They are a handful of one-line errors, each of which
- * also reaches the reader through the notice channel; the MOTD is the bulk of
- * what this kind carries.
- */
+/** The face a system line is set in, chosen by its kind. */
 const FACE: Partial<Record<MessageKind, string>> = { client: LAID_OUT, server: LAID_OUT };
 
-/**
- * A system line, and the controls for the transfer it announced where it
- * announced one.
- *
- * The row is where an offer is answered because the row is where the reader
- * already is: a panel they have to find first is a decision they have to be
- * told to go and make. What is drawn here and in that panel is the same
- * component, so the two cannot disagree about one file.
- */
+/** A system line, and the controls for the transfer it announced where it announced one. */
 function SystemLine({ message, clock }: { message: ChatMessage; clock?: ReactNode }) {
   const transfer = useTransferFor(message.id);
   return (

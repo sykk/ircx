@@ -4,10 +4,6 @@ use super::*;
 
 impl SessionState {
     /// One conversation named by a `TARGETS` answer.
-    ///
-    /// Channels are passed over: one this client joins is asked about on the
-    /// way in, and being told a channel the user is not in has been busy is not
-    /// the same as having missed something.
     pub(super) fn handle_chathistory(&mut self, message: &Message) {
         if !message
             .param(0)
@@ -33,11 +29,7 @@ impl SessionState {
             return;
         }
         self.touch_query(&target, None);
-        // Whatever comes back was missed. This conversation is here because the
-        // server said somebody spoke in it while nobody was listening, so #223's
-        // rule applies even where there is no archive to fill a gap between —
-        // a first page of a conversation you were told you missed is not a
-        // conversation you have only just met.
+        // Whatever comes back was missed.
         if self.backfill(&target) {
             self.gap_fills.entry(key).or_default();
         }
@@ -53,16 +45,6 @@ impl SessionState {
 
     /// Asks for the page behind the oldest message a reader is holding, and
     /// answers with the label that will name it.
-    ///
-    /// `labeled-response` is required as well as `draft/chathistory`, and this
-    /// is the one place in the client where a missing capability costs a
-    /// feature rather than changing how it works. A gap fill and a page back
-    /// are both `chathistory` batches naming the same conversation, and without
-    /// a label on the answer the client cannot say which of the two arrived —
-    /// which would leave it walking forwards through history the reader
-    /// already has, counting it as unread. Asking nothing is the honest
-    /// degrade. Every server with `draft/chathistory` this project has met
-    /// grants both.
     pub fn page_back(
         &mut self,
         target: &str,
@@ -91,7 +73,7 @@ impl SessionState {
             return PageBack::Refused;
         }
         // The conversation's own first page is still coming and is the answer
-        // to this. #486.
+        // to this.
         if self.first_pages.contains(&self.fold(target)) {
             return PageBack::Deferred;
         }
@@ -110,31 +92,11 @@ impl SessionState {
 
     /// Asks for the next page of a gap that has not been closed yet, and turns
     /// the walk round half way through the budget.
-    ///
-    /// Forward first, from the archive's watermark, because that is what
-    /// continues where the reader stopped reading and because nearly every gap
-    /// closes inside one page. `AFTER` answers oldest-first, so a full page is
-    /// the *start* of what was missed and the rest is still out there. #239.
-    ///
-    /// Pages still coming back full at `GAP_FORWARD` are a gap too wide to fetch
-    /// whole, and the walk turns round: it asks for the newest page the
-    /// conversation has and works back until it meets what the forward half
-    /// already fetched. What the cap costs is then the middle of the gap rather
-    /// than the stretch running up to the conversation happening now. #520.
-    ///
-    /// Each request resumes from an end of the page that just arrived and never
-    /// from the conversation's watermark: that moves with every message
-    /// including the live ones, so a channel that says anything mid-flight
-    /// pushes it to now — which asks for the gap from after the end of it and
-    /// silently skips the rest. Found against a real server, where the second
-    /// request went out stamped later than the whole backlog it was chasing.
     pub(crate) fn continue_gap(&mut self, target: &str, page: &GapPage) {
         let key = self.fold(target);
         let walked = self.gap_fills.remove(&key).unwrap_or_default();
         let pages = walked.pages + 1;
-        // The two halves have met. Everything from where the reader stopped
-        // reading to now is held, there is no hole to say anything about, and
-        // whatever budget is left goes unspent.
+        // The two halves have met.
         if walked
             .frontier
             .as_deref()
@@ -152,10 +114,7 @@ impl SessionState {
                 }),
                 limit,
             ),
-            // Half the budget gone and the pages still full. The near end of the
-            // gap is wherever the conversation is now, and the most recent page
-            // is the only way to ask for that: there is no selector for "now"
-            // and the client cannot name a message it has never been sent.
+            // Half the budget gone and the pages still full.
             None => history::request(target, None, limit),
             Some(_) if pages >= history::GAP_PAGES => {
                 self.note_gap(target, pages * limit, &page.oldest);
@@ -186,12 +145,6 @@ impl SessionState {
 
     /// The one case where the client knows it is behind, said where it is
     /// behind.
-    ///
-    /// Stamped a millisecond ahead of the oldest message the walk brought back
-    /// from the near end, so the row is drawn at the hole. Said at the bottom of
-    /// the conversation instead — which is where `note` puts it, on the clock —
-    /// it explains a discontinuity the reader meets a screen or two above it and
-    /// reads across as if the conversation ran on.
     pub(super) fn note_gap(&mut self, target: &str, fetched: u32, below: &str) {
         let at = history::just_before(below).unwrap_or_else(crate::message::now);
         self.note_at(
@@ -208,11 +161,6 @@ impl SessionState {
 
     /// A server that did not grant the capability is asked for nothing, and the
     /// archive stays the whole history there is.
-    ///
-    /// Asking for the gap and asking for a first page are different questions
-    /// with different answers, and the difference is remembered: what fills a
-    /// gap was missed, and what arrives on a first sight of a conversation was
-    /// never anybody's to miss. #223.
     pub(super) fn backfill(&mut self, target: &str) -> bool {
         if !self.caps.is_enabled("draft/chathistory") {
             return false;
@@ -225,10 +173,7 @@ impl SessionState {
         }
         let key = self.fold(target);
         let since = self.archived.get(&key).cloned();
-        // A timestamp even where the archive holds a msgid for that message: the
-        // watermark can be old enough that the server no longer has the message
-        // it names, and an unknown msgid is a request that answers with nothing
-        // where a timestamp always resolves to a place in the history.
+        // A timestamp even where the archive holds a msgid for that message.
         let resume = since.as_deref().map(|timestamp| history::Resume {
             timestamp,
             msgid: None,
@@ -243,11 +188,7 @@ impl SessionState {
                 self.gap_fills.entry(key).or_default();
             }
             // The most recent page, which is what a conversation seen for the
-            // first time has to show. Until it answers, everything behind what
-            // the pane holds is what it is bringing, so a reader's own ask for
-            // that is declined rather than sent (#486). A gap fill is not
-            // tracked here: it reaches forward from the archive's newest, and
-            // what a reader pages back for is behind its oldest.
+            // first time has to show.
             None => {
                 self.gap_fills.remove(&key);
                 self.first_pages.insert(key);

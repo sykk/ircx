@@ -2,9 +2,6 @@
 
 /**
  * What one conversation is worth, and what the whole archive weighs.
- *
- * The counts are what makes a retention setting believable: a window nobody
- * can see the effect of is a window nobody will trust.
  */
 export type ArchiveSummary = { 
 /**
@@ -16,13 +13,11 @@ messages: bigint,
  */
 bytes: bigint, 
 /**
- * How long this network keeps messages, in days. `None` is forever.
+ * How long this network keeps messages, in days.
  */
 networkDays: number | null, 
 /**
- * The same for the conversation asked about, when one was. `None` is
- * "whatever the network says" rather than "forever" — the override is
- * absent, not set to keep.
+ * The same for the conversation asked about, when one was.
  */
 targetDays: number | null, 
 /**
@@ -30,9 +25,6 @@ targetDays: number | null,
  */
 targetOverride: boolean, 
 /**
- * How many messages the window took when the app last started. Said here
- * because pruning happens before any network exists and so has no console
- * to say it in, and this is the screen somebody who set a window comes
- * back to.
+ * How many messages the window took when the app last started.
  */
 removedOnLaunch: bigint, };

@@ -2,6 +2,6 @@
 
 export type Sender = { nick: string, user: string | null, host: string | null, 
 /**
- * Services account. A verified identity, unlike the nick.
+ * Services account.
  */
 account: string | null, isSelf: boolean, };

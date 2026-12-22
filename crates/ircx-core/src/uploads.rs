@@ -1,16 +1,5 @@
 //! Moving the upload provider an earlier ircx kept into the Uploads plugin,
 //! which ircx now ships in its place.
-//!
-//! Run at every start, and a no-op once the old provider is gone. Each value
-//! goes into the setting that means the same thing, the secret goes from one
-//! keyring entry to another without being held anywhere else, and the old
-//! provider is forgotten once it has moved.
-//!
-//! A user who configured uploads had them working in every conversation, so
-//! a provider that moves whole is granted everything Uploads asks for: the
-//! upgrade should not take away what they had. One that does not move whole
-//! (an `http://` address, which the plugin refuses) is granted nothing, and
-//! the plugins page shows what is left to fix.
 
 use ircx_store::{LegacyUploadProvider, Store};
 
@@ -29,9 +18,6 @@ pub enum Moved {
 }
 
 /// Moves the old provider into the settings of the plugin `plugin`.
-///
-/// An error is one that left everything as it was, such as a keyring that
-/// would not take the secret: the next start tries again.
 pub fn move_upload_provider(
     store: &Store,
     runtime: &PluginRuntime,

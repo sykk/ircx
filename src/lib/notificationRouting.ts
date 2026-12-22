@@ -6,7 +6,7 @@ import { targetKey } from "@/store/keys";
 const OPENED = "ircx://notification-opened";
 const CONTEXT = 100;
 
-export interface OpenedNotification {
+interface OpenedNotification {
   network: string;
   target: string;
   messageId: string;

@@ -1,13 +1,7 @@
-/* Reading room: a run's head, the header and links as mockup B sets them.
- *
- * Nothing here names a colour or moves anything. The topic stays the topic
- * banner, set under the channel name as its subtitle rather than in a box of
- * its own; a link stays the link button, written as a link rather than as a
- * chip. Both rebind tokens their contents are already drawn in. */
+/* Reading room: a run's head, the header and links as mockup B sets them. */
 
 /* A run's head as mockup B sets it: the name in the prose face at the size of
- * the text it heads, and the time small and mono beside it. Every other theme
- * keeps the name in the mono face, set as an identifier. */
+ * the text it heads, and the time small and mono beside it. */
 [data-theme="ircx-reading"] [data-ui="message-nick"] {
   font-family: var(--font-ui);
   font-size: 14px;

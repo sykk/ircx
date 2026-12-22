@@ -22,10 +22,7 @@ import { loadPlugins } from "@/lib/plugins";
 import { startThemes } from "@/lib/theme";
 import { useAppStore } from "@/store";
 
-/** Onboarding is decided once, when the snapshot lands: saving the first
- * network puts it in the store, and that must not pull the flow out from under
- * the connection it just started.
- */
+/** Onboarding is decided once, when the snapshot lands. */
 type Startup = "loading" | "onboarding" | "ready";
 
 const SettingsOverlay = lazy(() =>
@@ -39,14 +36,11 @@ export function App() {
    * first, so nothing it started is left behind by the attempt that failed. */
   const [attempt, setAttempt] = useState(0);
   const settingsOpen = useAppStore((state) => state.settings !== null);
-  /** Why the window could not read its own data, or null. In the store rather
-   * than here because the sidebar has to know too: while this is set it must
-   * not say there are no networks configured. */
+  /** Why the window could not read its own data, or null. */
   const failure = useAppStore((state) => state.startupFailure);
   const setStartupFailure = useAppStore((state) => state.setStartupFailure);
   // Says away for the reader once their keyboard has been quiet long enough,
-  // and comes back when it is not. Every network is told; each decides, which
-  // is where an away the reader typed themselves is known about.
+  // and comes back when it is not.
   useIdleAway(useAppStore((state) => state.awayAfter));
 
   useEffect(() => {
@@ -58,8 +52,7 @@ export function App() {
     // them and re-reads them in the same call.
     void loadHighlightWords();
     void loadHushedNicks();
-    // Read once, and kept current by the page that writes it. Nothing runs
-    // until somebody has chosen a number.
+    // Read once, and kept current by the page that writes it.
     void ipc
       .awayAfter()
       .then((minutes) => useAppStore.getState().setAwayAfter(minutes))
@@ -75,17 +68,13 @@ export function App() {
         if (state.networkOrder.length === 0) {
           setStartup("onboarding");
         } else {
-          // After the snapshot rather than on mount: which panes can come back
-          // is a question about which conversations are still open, and until
-          // the snapshot lands the answer is none of them.
+          // After the snapshot rather than on mount.
           const stored = loadViewState()?.layout;
           if (stored) state.restoreLayout(stored);
           setStartup("ready");
         }
         // Both paths, and after the restore has had the window: what the last
-        // run left outranks a conversation that merely exists. A first launch
-        // goes through onboarding and has none of either yet, which is the
-        // case this waits for.
+        // run left outranks a conversation that merely exists.
         stopOpening = openFirstConversation();
       },
       (reason: unknown) => {

@@ -2,10 +2,6 @@
 
 /**
  * What a transfer needs to know beyond the file itself.
- *
- * Every field but the directory is about being reachable, which is the whole
- * difficulty of DCC: the protocol names an address and a port in a message,
- * and a client behind a router has neither to give.
  */
 export type TransferSettings = { 
 /**
@@ -13,19 +9,14 @@ export type TransferSettings = {
  */
 directory: string, 
 /**
- * The ports this client opens, first and last. `None` lets the operating
- * system choose, which works only for a machine already reachable.
+ * The ports this client opens, first and last.
  */
 ports: [number, number] | null, 
 /**
  * The address to put in an offer, for a client that knows its public one.
- * `None` advertises the address the IRC connection goes out from, which
- * behind NAT is a private address and reaches nobody.
  */
 address: string | null, 
 /**
- * Whether an offer asks the other side to open the port instead. It is the
- * answer for a client behind NAT, and it fails where they are behind one
- * too.
+ * Whether an offer asks the other side to open the port instead.
  */
 passive: boolean, };

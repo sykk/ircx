@@ -1,17 +1,4 @@
 //! Slash commands that belong to a plugin.
-//!
-//! The session never holds a plugin runtime and never calls into a plugin.
-//! It hands a request over, gets a reply back, and applies it — everything the
-//! plugin is allowed to do to the session is in [`SessionState::apply_plugin`],
-//! which is a short function on purpose.
-//!
-//! Custom slash commands are the one extension point built. Message renderers,
-//! link and attachment providers, notification rules and protocol adapters are
-//! the same shape and are follow-up work.
-//!
-//! What the install dialogue shows is also converted here. `ircx-plugin` knows
-//! nothing about the window and `ircx-ipc` is below both of them, so this crate
-//! is the only place the manifest's types and the window's types may meet.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,19 +25,13 @@ use crate::text;
 pub const CONTEXT_MESSAGES: u32 = 50;
 
 /// Consecutive failed batches before an on-arrival hook is dropped for the
-/// session. `docs/plugins.md` says a broken one is dropped and does not say
-/// when; one bad batch is a message the plugin did not expect, three in a row
-/// is the plugin.
+/// session.
 pub const HOOK_STRIKES: u32 = 3;
 
 /// An answer a plugin reads, not a download.
 const MAX_FETCH_BYTES: usize = 256 * 1024;
 
 /// What an annotator is handed: the messages in one batch that a person said.
-///
-/// Joins, quits, mode changes and server chatter are left out. A note sits
-/// beside something somebody wrote, and handing over the rest would multiply
-/// the call count by traffic that has nothing to annotate.
 pub fn spoken(messages: &[ChatMessage]) -> Vec<ArrivedMessage> {
     messages
         .iter()
@@ -61,16 +42,6 @@ pub fn spoken(messages: &[ChatMessage]) -> Vec<ArrivedMessage> {
 
 /// What a notification rule is asked about: the messages in one batch it could
 /// still change the answer for.
-///
-/// Two more are left out. The user's own lines, because interrupting somebody
-/// with their own words is not something a rule should decide. And anything the
-/// host already raised — their nick, or one of the words they added beside it —
-/// because a rule cannot lower it, so the call could not change the outcome.
-///
-/// A rule is therefore handed strictly less than an annotator, and the
-/// difference is the part where the answer was already known. A word added on
-/// the settings page narrows this further, which is the intended direction: it
-/// is the reader saying they already know they want to be told.
 pub fn worth_raising(
     messages: &[ChatMessage],
     nick: &str,
@@ -112,9 +83,7 @@ pub struct PluginCall {
 
 impl PluginCall {
     /// Whether the caller should read the conversation's recent messages and
-    /// put them in `request.messages`. False unless the plugin holds
-    /// `read-messages` for this conversation, so an ungranted plugin costs no
-    /// query.
+    /// put them in `request.messages`.
     pub fn wants_messages(&self) -> bool {
         self.route.reads_messages(&self.request.target)
     }
@@ -134,8 +103,7 @@ impl PluginCall {
 
 impl SessionState {
     /// The plugin call `input` names, if it is a slash command that no built-in
-    /// claims and some installed plugin owns. Cheap: no runtime is started and
-    /// no plugin code runs to answer this.
+    /// claims and some installed plugin owns.
     pub fn plugin_command(
         &self,
         runtime: &PluginRuntime,
@@ -164,9 +132,7 @@ impl SessionState {
         })
     }
 
-    /// Applies what a plugin's command produced. A failure is reported to the
-    /// user against the plugin's name and changes nothing else: the connection
-    /// carries on, which is the requirement in #13.
+    /// Applies what a plugin's command produced.
     pub fn apply_plugin(
         &mut self,
         call: &PluginCall,
@@ -176,9 +142,7 @@ impl SessionState {
     }
 
     /// The same, for an answer that did not come from a typed command: an
-    /// action the user pressed, or a request finishing. `target` is where the
-    /// action was pressed, which is where its answer belongs. Any requests in
-    /// the reply have already been taken out and started by the caller.
+    /// action the user pressed, or a request finishing.
     pub fn apply_plugin_reply(
         &mut self,
         target: &str,
@@ -202,14 +166,8 @@ impl SessionState {
         (outcome, self.drain())
     }
 
-    /// The line `input` says in `target`, as the plugins that may change it
-    /// are handed it: plain text, a line started with `//`, or `/me`. `None`
-    /// for anything else — a command, an empty line, the server tab, or a
-    /// session not yet registered — which `submit` answers as it always has.
-    ///
-    /// `/msg`, `/notice` and `/query` with text are left out: they address
-    /// somebody other than the conversation the plugin was granted for. So is
-    /// what a plugin sends, which a plugin changing it would make a chain.
+    /// The line `input` says in `target`, as the plugins that may change it are
+    /// handed it: plain text, a line started with `//`, or `/me`.
     pub fn outgoing_line(&self, target: &str, input: &str) -> Option<OutgoingRequest> {
         if !self.registered || target == SERVER_TARGET {
             return None;
@@ -235,9 +193,7 @@ impl SessionState {
         })
     }
 
-    /// Sends a line the plugins have been through, as the user's own. It is
-    /// never read as a command: a plugin that answers `/quit` has the
-    /// conversation read `/quit`, not the network.
+    /// Sends a line the plugins have been through, as the user's own.
     pub fn submit_line(
         &mut self,
         line: &OutgoingRequest,
@@ -268,14 +224,7 @@ impl SessionState {
     }
 }
 
-/// How a plugin granted `network-requests` reaches the network: `ircx-net`,
-/// which is the only crate that opens an outbound socket, under the same policy
-/// an attachment preview gets. `handle` is captured because the call arrives on
-/// a plugin's own thread, which knows nothing about the runtime.
-///
-/// The request is given the budget the sandbox worked out, which is what is
-/// left of the plugin's call deadline — so the one host function that waits
-/// cannot carry a call past the deadline it was granted.
+/// How a plugin granted `network-requests` reaches the network.
 pub fn network_for_plugins(handle: tokio::runtime::Handle) -> Fetcher {
     Arc::new(move |request| {
         let policy = FetchPolicy {
@@ -294,13 +243,10 @@ pub fn network_for_plugins(handle: tokio::runtime::Handle) -> Fetcher {
 }
 
 /// How long a plugin's request may go without a byte moving either way before
-/// it is given up on. Not a deadline: an upload of a large file on a slow line
-/// is still going, and only a far end that has stopped answering is not.
+/// it is given up on.
 pub const REQUEST_IDLE: Duration = Duration::from_secs(60);
 
-/// A plugin's request as `ircx-net` sends it. The sandbox has already checked
-/// the host against the grants and the headers against the framing; `ircx-net`
-/// checks the headers again, because it is the crate that writes them.
+/// A plugin's request as `ircx-net` sends it.
 pub fn request_for(request: &PluginRequest) -> (Request, RequestPolicy) {
     (
         Request {
@@ -367,8 +313,7 @@ fn drawn(icon: ActionIcon) -> PluginActionIcon {
 }
 
 /// Every permission a plugin may ask for, with the words the install dialogue
-/// shows for it. The wording is read from `ircx-plugin` rather than written
-/// again here, so what is enforced and what the user was told are one text.
+/// shows for it.
 pub fn describe_permissions() -> Vec<PluginPermissionInfo> {
     Permission::ALL
         .into_iter()
@@ -451,8 +396,7 @@ fn describe_setting(installed: &Installed, spec: &SettingSpec) -> PluginSetting 
 }
 
 /// What the user chose in the install dialogue, in the shape the library
-/// enforces. Nothing is checked here: a grant the manifest never asked for is
-/// refused by `Grants::within`, which is the one place that decides.
+/// enforces.
 pub fn chosen_grants(grants: PluginGrants) -> Grants {
     Grants {
         permissions: grants.permissions.into_iter().map(enforced).collect(),
@@ -470,10 +414,7 @@ fn listed(grants: &Grants) -> PluginGrants {
 }
 
 /// The permissions are spelled once in `ircx-plugin`, which enforces them, and
-/// once in `ircx-ipc`, which carries them to the window; neither may depend on
-/// the other. Both matches are exhaustive, so a new permission stops the build
-/// here until it has been named on both sides — which is how `annotate-messages`
-/// arrived.
+/// once in `ircx-ipc`, which carries them to the window.
 fn sent(permission: Permission) -> PluginPermission {
     match permission {
         Permission::ReadMessages => PluginPermission::ReadMessages,
@@ -562,12 +503,8 @@ pub async fn run_plugin(
     }
 }
 
-/// Runs `line` through each plugin in `transformers`, in order, on the
-/// blocking pool, and gives back what is left to send — or, when one stopped
-/// it or failed, why it was not sent. A failure stops the line rather than
-/// letting it through unchanged: a plugin granted this may be the one keeping
-/// something out of what you send, and when it breaks the safe thing is to
-/// keep the line in the composer and say so.
+/// Runs `line` through each plugin in `transformers`, in order, on the blocking
+/// pool, and gives back what is left to send.
 pub async fn transform_line(
     runtime: Arc<PluginRuntime>,
     transformers: Vec<Transformer>,

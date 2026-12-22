@@ -6,13 +6,7 @@ import { useAppStore } from "@/store";
 import { targetKey } from "@/store/keys";
 import type { BuildFeatures, IrcxEvent } from "@/types";
 
-/**
- * Connects the store to the backend: subscribe first, then load the opening
- * snapshot. Events that arrive while the snapshot is in flight are held back,
- * because the snapshot describes an older moment and would undo them.
- *
- * Resolves to an unsubscribe function.
- */
+/** Connects the store to the backend: subscribe first, then load the opening snapshot. */
 export async function startBridge(): Promise<() => void> {
   const held: IrcxEvent[] = [];
   let loaded = false;
@@ -36,20 +30,13 @@ export async function startBridge(): Promise<() => void> {
   try {
     await loadSnapshot();
   } catch (reason) {
-    // Undone before this is re-thrown. The subscription is already live by
-    // here, and a caller that never receives `stop` cannot take it down: a
-    // failed start used to leave a listener and a focus follower running for
-    // the rest of the launch, which also made trying again cost a second set
-    // of both.
+    // Undone before this is re-thrown.
     stop();
     throw reason;
   } finally {
     loaded = true;
     // The held events are what arrived while the snapshot was in flight, which
-    // is the first fraction of a second of a launch. Applied, and deliberately
-    // not notified for: a client that has just started has not been away, and
-    // a burst of notifications for a conversation being drawn for the first
-    // time is the launch itself interrupting somebody.
+    // is the first fraction of a second of a launch.
     useAppStore.getState().applyEvents(held);
     held.length = 0;
   }
@@ -57,18 +44,7 @@ export async function startBridge(): Promise<() => void> {
   return stop;
 }
 
-/**
- * Tells the backend a conversation has been read when the pane showing it takes
- * focus.
- *
- * `mark_read` is the only thing that resets a conversation's unread count, and
- * until #133 nothing called it — so a badge in the sidebar only ever grew. The
- * timeline's unread rule is separate and always did clear on a switch, which is
- * why the number beside the channel could stay wrong without anybody noticing.
- *
- * Focus rather than merely being on screen: a channel sitting in the other half
- * of a split is not one the user is reading.
- */
+/** Tells the backend a conversation has been read when the pane showing it takes focus. */
 function followFocus(): () => void {
   const appWindow = insideTauri() ? getCurrentWindow() : null;
   let focused = appWindow === null;
@@ -136,12 +112,7 @@ function followFocus(): () => void {
   };
 }
 
-/** Which optional parts this build has. Answered with everything rather than
- * failing, for the reason the transfers are: hiding controls is not worth the
- * window. A build that leaves something out still answers its commands, in
- * words, so the worst a wrong answer here does is show a button that says so.
- * Awaited inside a `try`, so a harness with no `buildFeatures` at all lands
- * here too rather than throwing before `Promise.all` is reached. */
+/** Which optional parts this build has. */
 async function readFeatures(): Promise<BuildFeatures> {
   try {
     return await ipc.buildFeatures();
@@ -157,9 +128,8 @@ async function loadSnapshot(): Promise<void> {
   const [snapshot, bookmarks, transfers, features] = await Promise.all([
     ipc.getSnapshot(),
     // Answered with nothing rather than failing, for the reason the transfers
-    // below are: a conversation is not worth losing over the marks somebody
-    // put on it. `get_snapshot` is the exception and stays fatal — it is the
-    // networks, the channels and the queries, which is the client itself.
+    // below are: a conversation is not worth losing over the marks somebody put
+    // on it.
     ipc.listBookmarks(null, null, 10_000).catch((reason: unknown) => {
       console.warn("ircx could not read the bookmarks", reason);
       return [];
@@ -167,13 +137,6 @@ async function loadSnapshot(): Promise<void> {
     // Not part of the snapshot: a transfer is a live connection rather than
     // state a conversation has, and it outlives a reload of this window while
     // the events describing it do not.
-    //
-    // Answered with nothing rather than failing, because this is the least of
-    // the three and the other two are the client itself. Awaited beside them it
-    // could empty the whole window — every network, channel and query gone —
-    // over a list that is usually empty. #645 shipped it that way and the
-    // harness, which has no handler for it, came up saying no networks were
-    // configured.
     ipc.listTransfers().catch((reason: unknown) => {
       console.warn("ircx could not list the transfers in flight", reason);
       return [];
@@ -202,8 +165,7 @@ async function loadSnapshot(): Promise<void> {
     );
   }
 
-  // Member lists are not part of the snapshot. Without this a reload while
-  // connected leaves the drawer empty until the next NAMES.
+  // Member lists are not part of the snapshot.
   await Promise.all(
     snapshot.channels
       .filter((channel) => channel.joined)

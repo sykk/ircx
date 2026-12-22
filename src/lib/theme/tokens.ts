@@ -2,9 +2,7 @@ import { parseStylesheet } from "./parse";
 
 import readingStylesheet from "@/styles/themes/ircx-reading/theme.css?raw";
 
-/** Every custom property the UI reads, taken from the theme that defines them
- * all. Deriving the list rather than writing it down is what keeps a token
- * added to Reading room from being optional everywhere else. */
+/** Every custom property the UI reads, taken from the theme that defines them all. */
 export const REQUIRED_TOKENS: readonly string[] = Object.keys(
   parseStylesheet(readingStylesheet).tokens,
 ).sort();
@@ -44,15 +42,7 @@ export const TOKEN_GROUPS: readonly string[] = [
 ];
 
 /* This one is written out by hand while REQUIRED_TOKENS above is derived, and
- * the difference is what each list is for. A stylesheet states a token's value
- * and nothing else: it cannot say that --divider-unread and --mention-bg are
- * one section while --danger belongs with the other status colours, or that
- * --disabled-opacity takes a fraction rather than a length, because both are
- * editorial judgements about how the thing should be presented rather than
- * facts about the file. REQUIRED_TOKENS stays the contract a theme is held to;
- * this is only how the editor arranges the same tokens for a person. A token
- * added to the dark theme and forgotten here is therefore missing from the
- * editor, not from the theme, and no theme stops loading over it. */
+ * the difference is what each list is for. */
 export const TOKEN_CATALOGUE: Readonly<Record<string, TokenSpec>> = {
   "--surface-base": { name: "Conversation background", group: "Surfaces", kind: "color" },
   "--surface-sidebar": { name: "Sidebar background", group: "Surfaces", kind: "color" },
@@ -70,9 +60,7 @@ export const TOKEN_CATALOGUE: Readonly<Record<string, TokenSpec>> = {
   "--text-muted": { name: "Quiet text", group: "Text", kind: "color" },
   "--text-faint": { name: "Faintest text", group: "Text", kind: "color" },
   "--text-inverse": { name: "Text on the accent", group: "Text", kind: "color" },
-  /* Sits with the text because that is what it is solved against: the fraction
-   * is the one that keeps --text-primary readable faded over its surface, so
-   * retuning the text colour is what makes this value wrong. */
+  /* Sits with the text because that is what it is solved against. */
   "--pending-opacity": { name: "Fade of a message still sending", group: "Text", kind: "number" },
   "--font-smoothing": {
     name: "Font smoothing",
@@ -84,9 +72,7 @@ export const TOKEN_CATALOGUE: Readonly<Record<string, TokenSpec>> = {
   "--accent": { name: "Accent", group: "Accent", kind: "color" },
   "--accent-hover": { name: "Accent under the pointer", group: "Accent", kind: "color" },
   "--accent-muted": { name: "Accent tint", group: "Accent", kind: "color" },
-  /* Sits with the accent because that is what it is solved against: the
-   * fraction is the one that keeps --accent faded over its surface visible,
-   * so retuning the accent is what makes this value wrong. */
+  /* Sits with the accent because that is what it is solved against. */
   "--disabled-opacity": { name: "Fade of a disabled control", group: "Accent", kind: "number" },
 
   "--success": { name: "Success", group: "Status", kind: "color" },

@@ -1,15 +1,4 @@
 //! Installed plugins on disk.
-//!
-//! ```text
-//! <root>/<id>/plugin.json   what the author declared
-//! <root>/<id>/<entry>.wasm  the code: a WebAssembly component
-//! <root>/<id>/grants.json   what the user allowed, written only from here
-//! <root>/<id>/data.json     the plugin's own storage, if it was granted any
-//! <root>/<id>/settings.json what the user entered in its settings, secrets aside
-//! ```
-//!
-//! Installing copies those first two files and nothing else, so a plugin
-//! cannot arrive with its own grants already written.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -21,35 +10,28 @@ use crate::settings::{self, SettingError};
 const MANIFEST_FILE: &str = "plugin.json";
 const GRANTS_FILE: &str = "grants.json";
 const DATA_FILE: &str = "data.json";
-/// What the user entered in the plugin's settings, secrets aside. Written by
-/// the host only: the plugin's own writing goes to `data.json`.
+/// What the user entered in the plugin's settings, secrets aside.
 const SETTINGS_FILE: &str = "settings.json";
-/// Beside the plugins' folders rather than in one: which plugins ircx put
-/// there itself, and the manifest it put there. See
-/// [`Library::offer_bundled`].
+/// Beside the plugins' folders rather than in one: which plugins ircx put there
+/// itself, and the manifest it put there.
 const BUNDLED_FILE: &str = "bundled.json";
 /// A plugin is a small program: a Rust one with its standard library is a few
-/// hundred kilobytes. Anything this large is a mistake or an attempt to make
-/// loading expensive, because the whole of it is compiled when it loads.
+/// hundred kilobytes.
 const MAX_SOURCE_BYTES: u64 = 8 << 20;
-/// The first eight bytes of a WebAssembly component: the magic number, then
-/// the component layer's version. A core module has a different version, and
-/// would install and then fail at every call.
+/// The first eight bytes of a WebAssembly component: the magic number, then the
+/// component layer's version.
 const COMPONENT_HEADER: [u8; 8] = [0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00];
 
 #[derive(Debug, Clone)]
 pub struct Installed {
     pub manifest: Manifest,
-    /// What the user allowed. Empty until they say otherwise: installing a
-    /// plugin grants it nothing.
+    /// What the user allowed.
     pub grants: Grants,
     pub directory: PathBuf,
     /// What the user entered in the settings the manifest declares, secrets
-    /// aside: those are in the keyring. A key missing here has its default.
+    /// aside: those are in the keyring.
     pub values: BTreeMap<String, String>,
-    /// Which secret settings hold something in the keyring. Kept here, names
-    /// only, so listing the plugins never has to ask the keyring — which can
-    /// put an unlock prompt on screen at launch for nothing.
+    /// Which secret settings hold something in the keyring.
     pub secrets_set: BTreeSet<String>,
 }
 
@@ -58,8 +40,7 @@ impl Installed {
         &self.manifest.id
     }
 
-    /// A JavaScript plugin from before the move to WebAssembly. It is listed,
-    /// its grants and data are kept, and it never runs.
+    /// A JavaScript plugin from before the move to WebAssembly.
     pub fn needs_update(&self) -> bool {
         self.manifest.needs_update()
     }
@@ -88,8 +69,7 @@ pub enum Offered {
     Theirs,
 }
 
-/// The set of installed plugins. Opening one is a directory listing, which is
-/// what a launch with no plugins pays.
+/// The set of installed plugins.
 pub struct Library {
     root: PathBuf,
     plugins: BTreeMap<String, Installed>,
@@ -134,9 +114,7 @@ impl Library {
         self.plugins.get(id)
     }
 
-    /// Copies `source`'s manifest and entry file into the library. The plugin
-    /// arrives with nothing granted; `set_grants` is the only way to change
-    /// that, and it is a separate decision by the user.
+    /// Copies `source`'s manifest and entry file into the library.
     pub fn install(&mut self, source: &Path) -> Result<Installed, LibraryError> {
         // A folder that holds no manifest is the ordinary mistake once the
         // source is something a user picked, so it says what it was looking for
@@ -172,7 +150,7 @@ impl Library {
     ) -> Result<Installed, LibraryError> {
         let manifest = Manifest::parse(manifest_bytes).map_err(LibraryError::Rejected)?;
         // Only an installed one may still be JavaScript: that is a plugin the
-        // user already had. A new one has to be something this ircx can run.
+        // user already had.
         if manifest.needs_update() {
             return Err(LibraryError::Outdated(manifest.id));
         }
@@ -191,16 +169,12 @@ impl Library {
         fs::write(directory.join(&manifest.entry), code).map_err(LibraryError::Unreadable)?;
 
         // Installing over a plugin that is already here grants nothing either,
-        // because the code is not the code the user answered for. An id is a
-        // folder name and a manifest can claim any of them, so keeping the
-        // grants would let a second install inherit the first one's answer and
-        // act on it before anybody was asked again.
+        // because the code is not the code the user answered for.
         let grants = Grants::default();
         write_grants(&directory, &grants)?;
 
         // Settings outlive an install over the plugin, as its data does: they
-        // are what the user typed, and the new version may read them. Only
-        // the ones it still declares, in a shape it still accepts, are kept.
+        // are what the user typed, and the new version may read them.
         let file = read_settings(&directory);
         let values = settings::kept(&manifest.settings, file.values);
         let secrets_set = settings::secret_keys(&manifest.settings, file.secrets_set);
@@ -217,19 +191,6 @@ impl Library {
     }
 
     /// Offers a plugin ircx carries inside itself, such as Uploads.
-    ///
-    /// It is installed the first time, and updated in place while it is
-    /// still the one ircx installed. One the user removed stays removed, and
-    /// one of their own under the same id is theirs: neither is touched.
-    /// `bundled.json` at the library's root keeps the manifest ircx installed,
-    /// byte for byte, and a plugin whose `plugin.json` is not that one is not
-    /// ircx's, whatever its id and version say.
-    ///
-    /// A first install grants nothing, as any install does. An update keeps
-    /// what the user granted the version before, narrowed to what the new
-    /// one asks for: it is the same plugin from the same source, the app the
-    /// user already runs, and asking again on every ircx update would teach
-    /// them to click yes.
     pub fn offer_bundled(
         &mut self,
         manifest_bytes: &[u8],
@@ -262,9 +223,7 @@ impl Library {
         Ok(offered)
     }
 
-    /// Grants are explicit and revocable: this writes exactly what it is given,
-    /// so revoking is granting less, and granting nothing is uninstalling in
-    /// everything but the files.
+    /// Grants are explicit and revocable.
     pub fn set_grants(&mut self, id: &str, grants: Grants) -> Result<Installed, LibraryError> {
         let installed = self
             .plugins
@@ -278,9 +237,8 @@ impl Library {
         Ok(installed.clone())
     }
 
-    /// Keeps what the user entered in one of the plugin's ordinary settings,
-    /// or clears it when `value` is `None`. Secrets are not kept here: the
-    /// runtime puts those in the keyring, and calls [`Library::set_secret_set`].
+    /// Keeps what the user entered in one of the plugin's ordinary settings, or
+    /// clears it when `value` is `None`.
     pub fn set_value(
         &mut self,
         id: &str,
@@ -313,7 +271,7 @@ impl Library {
     }
 
     /// Notes whether a secret setting holds something, after the runtime has
-    /// put it in or taken it out of the keyring. The name only.
+    /// put it in or taken it out of the keyring.
     pub fn set_secret_set(
         &mut self,
         id: &str,
@@ -335,9 +293,7 @@ impl Library {
         Ok(installed.clone())
     }
 
-    /// The files go first. Dropping the entry before the removal that can fail
-    /// would leave a plugin the library has forgotten, its routes still
-    /// standing, and its grants on disk to be read back at the next launch.
+    /// The files go first.
     pub fn remove(&mut self, id: &str) -> Result<(), LibraryError> {
         let installed = self
             .plugins
@@ -366,8 +322,7 @@ fn read_installed(directory: &Path) -> Result<Installed, LibraryError> {
         Err(_) => Grants::default(),
     };
     // A grants file that outlived the manifest asking for those permissions
-    // grants nothing; the user is asked again rather than kept to a promise
-    // the new version did not make.
+    // grants nothing.
     let grants = match grants.within(&manifest.requests) {
         Ok(()) => grants,
         Err(_) => Grants::default(),
@@ -385,8 +340,8 @@ fn read_installed(directory: &Path) -> Result<Installed, LibraryError> {
     })
 }
 
-/// `settings.json`: the ordinary values, and the names of the secrets that
-/// are set. Never a secret's value.
+/// `settings.json`: the ordinary values, and the names of the secrets that are
+/// set.
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct SettingsFile {
     #[serde(default)]

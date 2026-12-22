@@ -1,21 +1,15 @@
 /* The colour arithmetic the token contract is argued in: WCAG relative
  * luminance, the ratio built on it, and the hue band the nick palette is held
- * to. It lives here rather than in the test that first wrote it because the
- * appearance editor has to warn about the same values src/styles/tokens.test.ts
- * fails on — a colour that would break the build should not look fine while it
- * is being typed. */
+ * to. */
 
 export const COOL_MIN = 180;
 export const COOL_MAX = 350;
 export const AA_BODY = 4.5;
 
-/** A disabled control is exempt from the AA floor, but not from being seen.
- * Below this the accent fades into its own surface and the control reads as
- * missing rather than as present and unavailable. */
+/** A disabled control is exempt from the AA floor, but not from being seen. */
 export const DISABLED_FLOOR = 2.5;
 
-/** The surfaces a nickname can be drawn on. Contrast is checked against all of
- * them, so a hue only has to clear the worst one. */
+/** The surfaces a nickname can be drawn on. */
 export const SURFACES: readonly string[] = [
   "surface-base",
   "surface-sidebar",
@@ -68,22 +62,7 @@ export function contrast(a: string, b: string): number {
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
-/**
- * `#rrggbb` for any hex the CSS parser would take, and null for everything
- * else.
- *
- * Every function above assumes exactly six digits: given `#fff`, `channels`
- * returns NaN, `contrast` returns NaN with it, and every `>= 4.5` comparison
- * then reads false without anyone deciding it should. A warning system that
- * silently stops warning is worse than one that admits it cannot tell, so a
- * value this does not recognise — a colour name, `rgb()`, half a hex code
- * someone is still typing — comes back as null and the caller shows nothing
- * rather than something wrong.
- *
- * The alpha of an eight-digit hex is dropped rather than honoured: what that
- * colour actually looks like depends on the surface behind it, which is
- * `flatten`'s question, not this one's.
- */
+/** `#rrggbb` for any hex the CSS parser would take, and null for everything else. */
 export function toHex(value: string): string | null {
   const hex = value.trim().toLowerCase();
   if (!HEX.test(hex)) return null;

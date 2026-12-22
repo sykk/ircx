@@ -13,12 +13,7 @@ import {
   type ProfileImportPlan,
 } from "@/lib/profileImport";
 
-/**
- * What a retention window may be set to.
- *
- * Days rather than a free number: the question is "how long do I want this
- * around", and nobody answers it in 47.
- */
+/** What a retention window may be set to. */
 const KEEP_NOTHING = "0";
 
 const WINDOWS: { value: string; label: string }[] = [
@@ -37,14 +32,8 @@ export function describeKept(summary: ArchiveSummary): string {
   return `${messages.toLocaleString()} message${messages === 1 ? "" : "s"}, ${formatBytes(summary.bytes)}`;
 }
 
-/**
- * The archive: how long it is kept, what it weighs, and the two ways out of it.
- *
- * It is a sheet rather than a page in the network's settings because the
- * archive is one file for the whole client, and because deleting what somebody
- * said is not a connection setting.
- */
-/** What a destructive button is waiting for. Nothing is destroyed on one click. */
+/** The archive: how long it is kept, what it weighs, and the two ways out of it. */
+/** What a destructive button is waiting for. */
 type Pending = { scope: ArchiveScope; what: string } | null;
 
 export function PrivacyPage({
@@ -74,11 +63,7 @@ export function PrivacyPage({
   useAnnounce(error);
   const [said, setSaid] = useState<string | null>(null);
   // The `role="status"` below is text the page rewrites, which is the case
-  // WebKitGTK reports nothing at all for — see `useAnnounce`. Only the alert
-  // beside it was routed through the side channel, so an export that worked, a
-  // retention that saved and an archive that was deleted all said nothing,
-  // while every way of failing spoke. `succeeded` and `failed` clear each
-  // other, so only ever one of these two has anything to say.
+  // WebKitGTK reports nothing at all for — see `useAnnounce`.
   useAnnounce(said);
 
   const network = here?.network ?? null;
@@ -98,15 +83,7 @@ export function PrivacyPage({
     if (!busy) onDone();
   }
 
-  /**
-   * The page reports what the last thing you did came to, and one thing at a
-   * time.
-   *
-   * A success used to survive every later failure, so an export refused by the
-   * folder it was aimed at drew a red sentence under "Written to …" from two
-   * clicks ago — one screen saying the same action both worked and did not.
-   * Cancelling still reports nothing, so what is already there stays.
-   */
+  /** The page reports what the last thing you did came to, and one thing at a time. */
   function succeeded(text: string) {
     setSaid(text);
     setError(null);
@@ -135,8 +112,7 @@ export function PrivacyPage({
   async function exportTo(scope: ArchiveScope, suggested: string) {
     // Dismissing the dialog and failing to open one are different answers, and
     // catching both as null is how #167 hid a refused permission for as long as
-    // it did. The dialog resolves to null when the user says no and rejects
-    // when it could not ask.
+    // it did.
     let path: string | null;
     try {
       path = await chooseSavePath(suggested, [{ name: "JSON Lines", extensions: ["jsonl"] }]);
@@ -511,13 +487,7 @@ export function PrivacyPage({
 /** Distinct from "forever", which is a window this conversation states itself. */
 const FOLLOWS_NETWORK = "follows";
 
-/**
- * What the window just chosen means, said once rather than left to be inferred.
- *
- * The keep-nothing case earns its sentence: messages still arrive and are still
- * drawn, and a conversation that empties when the app closes reads as a bug the
- * first time somebody meets it. #249.
- */
+/** What the window just chosen means, said once rather than left to be inferred. */
 export function nowKeeping(days: string): string {
   if (days === KEEP_NOTHING) {
     return "Nothing is written down. Conversations still arrive and are still drawn — they are gone when ircx closes, and scrolling back finds nothing.";

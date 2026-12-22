@@ -11,11 +11,8 @@ import type { Network } from "@/types";
 
 const REGISTRATION = "draft/account-registration";
 
-/**
- * Whether the network said it takes registrations. Where it did, the whole
- * exchange is the protocol's and the server answers for its own rules.
- */
-export function offersRegistration(network: Network): boolean {
+/** Whether the network said it takes registrations. */
+function offersRegistration(network: Network): boolean {
   return network.capsEnabled.includes(REGISTRATION);
 }
 
@@ -24,12 +21,7 @@ function isLibera(network: Network): boolean {
   return host === "libera.chat" || host.endsWith(".libera.chat");
 }
 
-/**
- * Libera is still named here, and only here. It runs no such capability and
- * answers a message to NickServ instead, which is a rule about one network
- * rather than anything a server states — so it is the client that has to hold
- * it. Every other network reaches this by saying so itself.
- */
+/** Libera is still named here, and only here. */
 export function canRegisterAccount(network: Network): boolean {
   return (
     (offersRegistration(network) || isLibera(network)) &&

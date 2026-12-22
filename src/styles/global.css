@@ -49,12 +49,7 @@ body {
   outline-offset: var(--focus-ring-offset);
 }
 
-/* A dialog's container is where focus lands, not something to operate:
- * `useDialogFocus` puts it there so Escape is within reach, and every dialog is
- * `tabindex="-1"` and so never a tab stop. It shows on whichever dialog has no
- * field to autofocus — the settings one — where opening from the palette is a
- * keystroke, which is all Chrome needs to call the container focus-visible and
- * draw the ring round the whole box. */
+/* A dialog's container is where focus lands, not something to operate. */
 [role="dialog"]:focus-visible {
   outline: none;
 }
@@ -75,9 +70,7 @@ body {
   box-shadow: 0 0 12px 2px var(--accent-muted);
 }
 
-/* A status-bar item in a classic theme that asks for brackets. Drawn here as
- * pseudo-elements so an item with nothing to say leaves its wrapper :empty
- * and the pair goes with it. StatusBar.tsx. */
+/* A status-bar item in a classic theme that asks for brackets. */
 [data-ui="status-item"]::before {
   content: "[";
 }

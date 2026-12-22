@@ -4,8 +4,7 @@ use super::*;
 
 impl SessionState {
     /// Queues a line and returns the ticket it went out under, which is what
-    /// `on_written` later reports back. Most callers have no message riding on
-    /// the line and can drop it.
+    /// `on_written` later reports back.
     pub(crate) fn send_line(&mut self, line: String) -> u64 {
         self.emit(IrcxEvent::RawLine {
             network: self.config.network.clone(),
@@ -27,10 +26,7 @@ impl SessionState {
         }
     }
 
-    /// Handles CTCP other than ACTION. A question is a `PRIVMSG` and an answer
-    /// is a `NOTICE`, which is the rule that keeps two clients from trading one
-    /// line forever: what this sends can never be read back as a question, and
-    /// what arrives on a `NOTICE` is somebody's answer and is only drawn. #572
+    /// Handles CTCP other than ACTION.
     pub(super) fn handle_incoming_ctcp(
         &mut self,
         sender: &Sender,
@@ -104,10 +100,7 @@ impl SessionState {
             message,
         });
         // A server that negotiated `echo-message` and then does not echo would
-        // grow this list forever. Only a written line can be abandoned that
-        // way: one still waiting for the socket has a state change coming, and
-        // dropping it is how a paste longer than the cap would strand its
-        // oldest lines at `Pending`.
+        // grow this list forever.
         if self.pending.len() > 64 {
             let written = self.written;
             if let Some(index) = self
@@ -120,8 +113,7 @@ impl SessionState {
         }
     }
 
-    /// Remembers that a typing notification went out under this label. Keeps a
-    /// few: see the field.
+    /// Remembers that a typing notification went out under this label.
     pub(crate) fn sent_typing_as(&mut self, label: String) {
         self.typing_labels.push_back(label);
         while self.typing_labels.len() > 8 {

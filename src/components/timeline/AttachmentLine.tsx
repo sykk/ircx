@@ -17,11 +17,7 @@ export function filenameOf(attachment: Attachment): string {
   return path.slice(path.lastIndexOf("/") + 1) || attachment.url;
 }
 
-/**
- * An image stays a compact offer until the reader asks for its bytes. A null
- * MIME type means the previewer cannot show it, so ordinary links keep the
- * existing one-line treatment.
- */
+/** An image stays a compact offer until the reader asks for its bytes. */
 export function AttachmentLine({ attachment }: { attachment: Attachment }) {
   const { preview, details, loading, error, load, open } = usePreview(attachment);
   const filename = filenameOf(attachment);
@@ -112,23 +108,20 @@ export function AttachmentLine({ attachment }: { attachment: Attachment }) {
   );
 }
 
-export interface PreviewState {
+interface PreviewState {
   preview: AttachmentPreview | null;
   /** Dimensions, size and when it was fetched, as one quiet line. */
   details: string;
   loading: boolean;
   error: string | null;
-  /** Fetches the image. Only ever on the reader's click. */
+  /** Fetches the image. */
   load: () => Promise<void>;
   /** Opens the URL outside the client. */
   open: () => void;
 }
 
-/**
- * What one attachment's preview is doing. Shared by the card and by a classic
- * theme's inline `[preview]`, so both fetch the same way: only when asked.
- */
-export function usePreview(attachment: Attachment): PreviewState {
+/** What one attachment's preview is doing. */
+function usePreview(attachment: Attachment): PreviewState {
   // Held locally rather than pushed into the store: a preview is session-only,
   // and nothing about the message on disk changed when the user asked for it.
   const [preview, setPreview] = useState<AttachmentPreview | null>(attachment.preview);
@@ -170,8 +163,7 @@ export function usePreview(attachment: Attachment): PreviewState {
   return { preview, details, loading, error, load, open };
 }
 
-/** A fetched image and the line under it that opens it. The card's and a
- * classic line's, which differ only in what led to it. */
+/** A fetched image and the line under it that opens it. */
 export function PreviewFigure({
   attachment,
   preview,

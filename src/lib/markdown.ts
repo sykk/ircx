@@ -1,9 +1,5 @@
-/**
- * The subset of Markdown a chat line can carry: bold, italic, strike, spoiler,
- * inline code and fenced code. Parsing stops at an AST; nothing here produces
- * HTML, because message text arrives from the network and never reaches
- * innerHTML.
- */
+/** The subset of Markdown a chat line can carry: bold, italic, strike, spoiler,
+ * inline code and fenced code. */
 import type { IrcStyle } from "./ircFormat";
 
 export type Span =
@@ -13,16 +9,9 @@ export type Span =
   | { type: "em"; spans: Span[] }
   | { type: "strike"; spans: Span[] }
   | { type: "spoiler"; spans: Span[] }
-  /** A bare URL, written out in full. There is no form where the text differs
-   * from the destination: that is how a reader is made to click something they
-   * did not intend, and in a message from a stranger the destination is the
-   * only thing they can check. */
+  /** A bare URL, written out in full. */
   | { type: "link"; url: string }
-  /** A run carrying mIRC formatting state. `parseMarkdown` never produces one:
-   * the codes are ordinary characters to it, and `applyIrcFormat` in
-   * src/lib/ircFormat.ts is what turns them into this afterwards. It lives in
-   * this union because it is a span the timeline draws, and the timeline draws
-   * one tree. */
+  /** A run carrying mIRC formatting state. */
   | { type: "irc"; style: IrcStyle; text: string };
 
 export type Block =
@@ -35,12 +24,7 @@ const FENCE = /^\s*```(.*)$/;
 const QUOTE = /^>\s?(.*)$/;
 const LIST = /^(\s*)([-*]|\d+\.)\s+(.*)$/;
 
-/**
- * `urls` are the links to write out as links. They are not found here: the
- * backend already decided what a URL is when it built the message's
- * attachments, and finding them twice would let the two disagree about where
- * one ends. Anything not in this list stays text.
- */
+/** `urls` are the links to write out as links. */
 export function parseMarkdown(text: string, urls: readonly string[] = []): Block[] {
   const blocks: Block[] = [];
   const lines = text.split("\n");

@@ -1,19 +1,7 @@
 import { createContext, use, useState, type ReactNode } from "react";
 import { SecondaryButton } from "@/components/onboarding/fields";
 
-/**
- * Whether a page has a request in flight, told to the window around it.
- *
- * As sheets, these pages guarded their own way out: closing mid-request loses
- * the answer, so an install lands with its permissions never asked and a
- * failed save reports into a screen that has gone. A page cannot guard the
- * window's Escape by itself — the keystroke is caught on the document, above
- * every page — so it says it is busy and the window declines to close.
- *
- * Only the two pages that make requests set it. The window's own controls, and
- * the desktop's, are not covered and cannot be: closing a window is the
- * operating system's to allow.
- */
+/** Whether a page has a request in flight, told to the window around it. */
 const Busy = createContext<{ busy: boolean; setBusy: (busy: boolean) => void }>({
   busy: false,
   setBusy: () => {},
@@ -34,17 +22,7 @@ export function useReportBusy(): (busy: boolean) => void {
   return use(Busy).setBusy;
 }
 
-/**
- * The heading every section is set under, and the way out.
- *
- * Shared so the four pages agree about where the title sits and what the
- * button says, which they did not when each was a sheet of its own: the
- * plugins sheet said Done and the archive sheet said Close, for the same act.
- *
- * Nothing here commits or cancels. Every control on every page writes the
- * moment it is used — that was true of the sheets and is why they had no Apply
- * either — so Done closes the window rather than accepting anything.
- */
+/** The heading every section is set under, and the way out. */
 export function SettingsPage({
   title,
   blurb,
@@ -52,8 +30,7 @@ export function SettingsPage({
   children,
 }: {
   title: string;
-  /** Under the heading. A node rather than a string because the archive's says
-   * how much is kept, which is a number it has to read first. */
+  /** Under the heading. */
   blurb: ReactNode;
   onDone: () => void;
   children: ReactNode;

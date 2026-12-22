@@ -16,7 +16,7 @@ function invalidTarget(target: string): boolean {
   });
 }
 
-export interface IrcLink {
+interface IrcLink {
   host: string;
   port: number;
   tls: boolean;

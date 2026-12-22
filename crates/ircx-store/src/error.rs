@@ -27,7 +27,6 @@ pub enum StoreError {
 
     /// What it was about is not in the sentence: the key is a generated network
     /// id or the upload provider's slot name, and a reader recognises neither.
-    /// What they were doing when it failed is what names it.
     #[error("the system keyring would not answer: {0}")]
     Keyring(#[source] keyring::Error),
 
@@ -37,10 +36,6 @@ pub enum StoreError {
 
 /// Why a file would not take what was written to it, in the words somebody
 /// looking at the save dialog would use for it.
-///
-/// `io::Error` renders as "Broken pipe (os error 32)", and the errno is the
-/// half of that a log wants. The kinds a person can act on say what to do
-/// instead; the rest keep the system's own words without the number.
 pub fn in_words(error: &std::io::Error) -> String {
     use std::io::ErrorKind;
 

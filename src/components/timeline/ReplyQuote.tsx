@@ -10,11 +10,7 @@ interface Props {
   onJump: (msgid: string) => void;
 }
 
-/**
- * A `reply_to` is a fact the sender declared over the protocol, so the
- * connector is solid. Nothing here infers a strand; a guess would have to be
- * drawn differently from a fact, and this milestone makes no guesses.
- */
+/** A `reply_to` is a fact the sender declared over the protocol, so the connector is solid. */
 const CONNECTOR = "var(--timeline-quote-width) solid var(--border-strong)";
 
 export function ReplyQuote({ msgid, parent, onJump }: Props) {
@@ -22,9 +18,7 @@ export function ReplyQuote({ msgid, parent, onJump }: Props) {
   const nickColors = useAppStore((s) => s.presentation.nickColors);
 
   // A msgid names the message on the wire and nothing the reader has ever seen,
-  // so the quote says the one thing it can: that this answers something the
-  // window does not hold. The connector still runs, the reply being a fact its
-  // sender declared whether or not we can show what it answers.
+  // so the quote says the one thing it can.
   if (!parent) {
     return (
       <div

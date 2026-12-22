@@ -1,17 +1,6 @@
 import { PrimaryButton } from "@/components/onboarding/fields";
 
-/**
- * What the window says when it could not read its own data.
- *
- * It used to say nothing. `App` caught the failure, wrote a line to a console
- * no user has, and set the startup state to ready — so a locked archive drew
- * the same empty client as one with nothing in it yet, and the only difference
- * from a fresh install was that this one did not offer onboarding.
- *
- * The reason is shown rather than summarised. Every Tauri command in this
- * client answers with a sentence written for a person, so the backend has
- * already said the useful thing and repeating it in worse words would lose it.
- */
+/** What the window says when it could not read its own data. */
 export function StartupFailure({ reason, onRetry }: { reason: string; onRetry: () => void }) {
   return (
     <div

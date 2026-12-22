@@ -19,25 +19,9 @@ const NO_MESSAGES: ChatMessage[] = [];
 /** The same, for a network nobody on it is ignored on. */
 const NOBODY: string[] = [];
 
-/**
- * The roster is as wide as the names in it, not as wide as a column somebody
- * chose. Three nicks reserving the room four hundred would need is what made a
- * split pane unreadable — see #114.
- *
- * The list is monospace, so a character is exactly one `ch` and the arithmetic
- * is not a guess — which is why the column carries the mono family itself
- * rather than leaving it to the rows: `ch` is measured against the element the
- * width is on. It has to be arithmetic rather than `width: fit-content` because
- * `MemberList` virtualises: its rows are positioned absolutely and contribute
- * no intrinsic width for the browser to fit to.
- *
- * The floor is set by the widest group header rather than by a name:
- * `Operators — 1` is drawn whatever the nicks are, and it sits in a row of
- * fixed height, so a header that wraps meets the member below it.
- */
+/** The roster is as wide as the names in it, not as wide as a column somebody chose. */
 const ROSTER_MIN = "8rem";
-/** What it used to always be. A nick longer than this truncates rather than
- * taking the conversation's room. */
+/** What it used to always be. */
 const ROSTER_MAX = "13rem";
 /** Everything on a row that is not the name: list and row padding, the sigil
  * slot, the away marker, and their gaps. */
@@ -56,9 +40,7 @@ export function rosterWidth(members: readonly Member[], inspecting: boolean): st
   return `clamp(${ROSTER_MIN}, ${widest}ch + ${ROSTER_GUTTER}, ${ROSTER_MAX})`;
 }
 
-/** The member list for one pane, drawn inside that pane. Every pane on a
- * channel has its own: a roster is part of the conversation it belongs to, not
- * a piece of application furniture pointed at one pane at a time. */
+/** The member list for one pane, drawn inside that pane. */
 export function ContextPanel({ view }: { view: ViewId | null }) {
   const pane = useView(view);
   const channel = useChannelForView(view);
@@ -82,9 +64,7 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
   const [actionError, setActionError] = useState<string | null>(null);
   useAnnounce(actionError);
 
-  // Undefined is no filter and the band above the list stays empty. Cleared by
-  // `retarget` along with the rest of what a pane holds about one conversation,
-  // so a filter cannot follow the pane into the next channel.
+  // Undefined is no filter and the band above the list stays empty.
   const filter = useAppStore((s) => (view === null ? undefined : s.memberFilter[view]));
   const setFilter = useAppStore((s) => s.setMemberFilter);
   const narrow = useCallback(
@@ -218,14 +198,7 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
         onKeyDown={(event) => {
           if (event.key === "Escape") {
             event.stopPropagation();
-            // In the order they are drawn over each other. The inspector still
-            // goes first: it covers the filter rather than replacing it, so a
-            // filter closed from under it would be one the reader never saw go.
-            //
-            // Focus comes back to the column when the filter closes, because
-            // the input it was in is about to unmount, and focus left on `body`
-            // is outside the tree this handler listens in — the next Escape,
-            // the one that closes the roster, would reach nothing.
+            // In the order they are drawn over each other.
             if (selectedNick !== null) setSelectedNick(null);
             else if (filter !== undefined) {
               narrow(null);
@@ -233,40 +206,14 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
             } else if (view) toggleRoster(view, false);
             return;
           }
-          // Typing opens the filter on the character that opened it. Only with
-          // the list up — the inspector is a set of fields and one of them
-          // would be what a letter was meant for — and only while there is no
-          // filter already, because then the input has the focus and the
-          // keystroke is its own.
+          // Typing opens the filter on the character that opened it.
           if (filter !== undefined || selected !== undefined) return;
           if (event.altKey || event.ctrlKey || event.metaKey) return;
           if (event.key.length !== 1 || event.key === " ") return;
           event.preventDefault();
           narrow(event.key);
         }}
-        /* Below 440px of pane the roster gives way and the conversation has the
-           width. Against the pane rather than the window — `@container` is on
-           `ChatPane` — because two panes side by side are one window and two very
-           different widths.
-
-           The roster does not shrink: `shrink-0`, with a width clamped between
-           8rem and 13rem, or between 8rem and 400px once somebody has dragged
-           it. So on a narrow pane it used to win outright, and #367
-           photographed the result at 760px with the divider dragged in — 114px of
-           pane that was all roster, the timeline gone, the composer's hint
-           wrapped one word wide.
-
-           440 is measured, not picked. In Chrome, a 323px pane wraps message
-           text to one character a line, 403 wraps at word boundaries and reads,
-           and 483 is comfortable. Those had a 157px roster and its ceiling is
-           208, so a pane wants about 208 + 232 before it can hold both. Below
-           that the roster is what goes, because a conversation without a member
-           list is still a conversation and a member list without a conversation
-           is not one.
-
-           A floor on the divider was measured instead and rejected: 440 on each
-           side of a 960px split leaves it about 40px of travel, which is most of
-           a control given up for a case that only bites at the end of its range. */
+        /* Below 440px of pane the roster gives way and the conversation has the width. */
         className="flex h-full min-h-0 shrink-0 flex-col font-mono @max-[440px]:hidden"
         style={{
           width:
@@ -323,18 +270,7 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
   );
 }
 
-/**
- * What the roster is narrowed to, in the band above it.
- *
- * Focused on mount rather than by whoever opened it, because both routes in
- * want it: a typed character has already gone into the store and has to land in
- * a field that has the caret, and the palette entry opens an empty one from
- * across the app with no reference to this pane. Mounting is the one moment
- * both share.
- *
- * Escape is not handled here. It belongs to the column, which is where the
- * order between the filter, the inspector and the roster itself is decided.
- */
+/** What the roster is narrowed to, in the band above it. */
 function MemberFilter({
   value,
   channel,
@@ -365,18 +301,7 @@ function MemberFilter({
   );
 }
 
-/**
- * The roster's left edge, dragged. It hides with the column it sizes, on the
- * same 440px of pane, so a pane too narrow to hold a roster does not keep the
- * handle to one.
- *
- * The width a drag starts from is measured off the column rather than read from
- * the store, because until somebody has dragged it the store holds null and the
- * column is as wide as its longest name — which is the width the pointer is
- * over and the one it has to continue from. That null is also why
- * `aria-valuenow` is absent until a drag: there is no number to report while the
- * column is still answering to the names in it.
- */
+/** The roster's left edge, dragged. */
 function RosterHandle({
   roster,
   width,

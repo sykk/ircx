@@ -36,9 +36,7 @@ struct Job {
 }
 
 thread_local! {
-    /// Jobs by the id of their running request. Held in the instance, which
-    /// ircx keeps between calls; one started again (its settings changed)
-    /// starts empty, and a request that finishes after that says so.
+    /// Jobs by the id of their running request.
     static JOBS: RefCell<HashMap<u64, Job>> = RefCell::new(HashMap::new());
 }
 
@@ -171,8 +169,8 @@ impl Guest for Uploads {
     }
 }
 
-/// Starts the first file in `queue` that can be started, and keeps the rest
-/// for when it finishes. Returns what to tell the user.
+/// Starts the first file in `queue` that can be started, and keeps the rest for
+/// when it finishes.
 fn next(provider: &Provider, target: String, mut queue: VecDeque<Queued>) -> Vec<String> {
     let mut said = Vec::new();
     while let Some(file) = queue.pop_front() {

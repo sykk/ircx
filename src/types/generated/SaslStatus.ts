@@ -3,8 +3,6 @@
 export type SaslStatus = { "state": "notConfigured" } | { "state": "inProgress" } | { "state": "authenticated", "detail": { account: string, 
 /**
  * Set when SASL was refused earlier on this connection and the account
- * arrived some other way — identifying to NickServ by hand. Both are
- * true at once and only one of them is something the user can act on,
- * so the login does not get to erase the refusal. #390.
+ * arrived some other way — identifying to NickServ by hand.
  */
 refused: string | null, } } | { "state": "failed", "detail": { message: string, } };

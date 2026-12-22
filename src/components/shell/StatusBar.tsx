@@ -93,11 +93,7 @@ export function StatusBar() {
   );
 }
 
-/**
- * One status-bar item, in `[ ]` when a classic theme asks for it. What the item
- * says is the same either way: the brackets are how irssi set its status bar,
- * not a different status bar.
- */
+/** One status-bar item, in `[ ]` when a classic theme asks for it. */
 function Bracketed({ children }: { children: ReactNode }) {
   const brackets = useClassic()?.brackets ?? false;
   if (!brackets) return <>{children}</>;
@@ -173,9 +169,7 @@ function ConnectionSummary({
     case "reconnecting":
       return <span className="truncate">Reconnecting to {where} in {seconds ?? 0}s</span>;
     // The sentences core writes are longer than this line, so the summary says
-    // which network failed and the tooltip holds why — the same shape as every
-    // other item in the bar. It cannot be truncated like its neighbours: the
-    // overflow that clips a long line clips the tooltip with it.
+    // which network failed and the tooltip holds why.
     case "failed":
       return (
         <Tooltip label={network.status.detail.message} placement="top">
@@ -217,8 +211,7 @@ function Plugins() {
   const unavailable = useAppStore((s) => s.pluginsUnavailable);
   const { text, detail } = pluginStatus(plugins);
 
-  // A library that would not open is not an empty one. Saying "Plugins 0" here
-  // would hide every plugin the user has behind a number that reads as fine.
+  // A library that would not open is not an empty one.
   if (unavailable !== null) {
     return (
       <Tooltip label={unavailable} placement="top">
@@ -256,22 +249,8 @@ function Sasl({ status }: { status: SaslStatus }) {
   );
 }
 
-/**
- * What the indicator says, which is the state rather than the name of the
- * mechanism that produces it.
- *
- * It read `SASL` in all four states, and the only thing separating "signed in
- * as syk" from "not signed in at all" was the colour of the dot and a tooltip
- * somebody had to hover. A connection that succeeds without logging you in
- * looks exactly like one that does — which is how a mechanism the server never
- * offered got read as a successful login twice in one afternoon.
- *
- * The same argument the timeline makes about a mention: a colour says the
- * client noticed something and cannot say what it noticed.
- *
- * An authenticated label still names the account under a refusal because the
- * account is real. The tooltip carries the half the reader can act on.
- */
+/** What the indicator says, which is the state rather than the name of the
+ * mechanism that produces it. */
 function saslDisplay(status: SaslStatus): [string, string] {
   switch (status.state) {
     case "authenticated": {
@@ -288,7 +267,6 @@ function saslDisplay(status: SaslStatus): [string, string] {
     case "failed":
       return ["not signed in", `SASL failed: ${status.detail.message}`];
     // Nothing failed and nothing is signed in: the user did not ask to be.
-    // Saying "not signed in" here would report an absence as a fault.
     case "notConfigured":
       return ["no account", "SASL is not configured"];
   }

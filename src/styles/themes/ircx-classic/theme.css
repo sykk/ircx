@@ -1,13 +1,4 @@
-/* A black terminal, the way irssi looked. This is a classic theme: its
- * theme.json says so, and the lines it writes — `<@nick>` on every message and
- * a -!- in front of every event — come from the formats there, drawn in the
- * --classic-* tokens below (docs/design/themes.md).
- *
- * The old clients had sixteen colours and no contrast floor. This one keeps
- * their weight and their black ground and gives up their exact values, because
- * mIRC's palette put a nickname on pure red and pure green — the two colours
- * this app reserves for connection state. See src/styles/tokens.test.ts, which
- * holds every theme in this directory to the same constraint. */
+/* A black terminal, the way irssi looked. */
 
 :root {
   /* Black, and then five steps that stay dark enough for the ground to still
@@ -51,9 +42,7 @@
   --mention-bg: #5599ff1f;
 
   /* Solved for 5:1 against --surface-active, which is the lightest ground a
-   * nickname lands on, at ten hues evenly spaced across the cool band. The
-   * band is what keeps a nick off the colours that mean error and connected;
-   * the ratio is the floor tokens.test.ts holds every theme to. */
+   * nickname lands on, at ten hues evenly spaced across the cool band. */
   --nick-1: #16a0b5;
   --nick-2: #2698e4;
   --nick-3: #6390ec;
@@ -65,8 +54,7 @@
   --nick-9: #ea59c1;
   --nick-10: #eb609f;
 
-  /* Square, near enough. A terminal had no rounded corners and the 1px left
-   * here keeps a focus ring from reading as a rendering fault. */
+  /* Square, near enough. */
   --radius-sm: 1px;
   --radius-md: 2px;
   --radius-lg: 2px;
@@ -74,16 +62,12 @@
   --disabled-opacity: 0.55;
   --pending-opacity: 0.6;
 
-  /* Set as tight as an irssi window: with the name in front of every line,
-   * nothing separates two runs but the name changing, and a block gap there
-   * reads as a blank line nobody sent. */
+  /* Set as tight as an irssi window. */
   --timeline-row-pad-y: 0px;
   --timeline-block-gap: 2px;
   --timeline-body-leading: 1.5;
 
-  /* The rail is narrower than the other themes': with the spine off — which is
-   * what this theme's timeline does — the gap after it closes to nothing, and the prose
-   * begins one step in from the window edge rather than two. */
+  /* The rail is narrower than the other themes'. */
   --timeline-rail-pad: 12px;
   --timeline-spine-width: 2px;
   --timeline-spine-gap: 28px;
@@ -95,17 +79,13 @@
 
   --timeline-quote-width: 2px;
 
-  /* How a group's blocks meet, how much room a presence digest takes, and how
-   * a rule across the pane is drawn. With no spine the group gap does nothing;
-   * a digest gets no more room than a line, as a netsplit did in irssi. */
+  /* How a group's blocks meet, how much room a presence digest takes, and how a
+   * rule across the pane is drawn. */
   --timeline-group-gap: 0px;
   --timeline-digest-gap: 0px;
   --timeline-rule-style: dotted;
 
-  /* The classic lines, after irssi's default theme: a blue -!- in front of
-   * every event, hosts in cyan, channels bright, brackets grey, and the two
-   * ranks that matter in their own colours. Each solved for 4.5:1 against
-   * --surface-active, the lightest ground a line is drawn on. */
+  /* The classic lines, after irssi's default theme. */
   --classic-prefix: #6a8ff0;
   --classic-event: #c39cff;
   --classic-dim: #8f8f8f;
@@ -115,9 +95,7 @@
   --member-op: #5fd38a;
   --member-voice: #e0c36a;
 
-  /* irssi's blue topic and status bars. ui.css draws both in these two, and
-   * the colours that land inside them — the warning, a lightened danger — were
-   * checked against the blue at 4.5:1. */
+  /* irssi's blue topic and status bars. */
   --classic-bar: #1d3b8f;
   --classic-bar-text: #ffffff;
 
@@ -129,9 +107,7 @@
 
   --scrim: rgb(0 0 0 / 0.72);
 
-  /* No lift and no blur: a terminal drew a box with a border or it drew
-   * nothing. The border tokens above are what separates an overlay from what
-   * is behind it. */
+  /* No lift and no blur: a terminal drew a box with a border or it drew nothing. */
   --shadow-overlay: 0 0 0 1px #24272d;
 
   --font-smoothing: antialiased;

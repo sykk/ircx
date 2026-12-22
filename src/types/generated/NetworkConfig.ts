@@ -12,9 +12,7 @@ id: string | null, name: string, host: string, port: number, tls: boolean,
 tlsVerify: boolean, 
 /**
  * A PEM file holding the certificate to present and the key that signs for
- * it, which is what SASL EXTERNAL authenticates with. A path rather than
- * the material: the file is the one thing the user already has, and a copy
- * in the keyring would be a second secret to keep in step with the first.
+ * it, which is what SASL EXTERNAL authenticates with.
  */
 clientCertificate: string | null, nick: string, altNicks: Array<string>, username: string, realname: string, sasl: SaslConfig | null, 
 /**
@@ -23,15 +21,5 @@ clientCertificate: string | null, nick: string, altNicks: Array<string>, usernam
 connectCommands: Array<string>, autojoin: Array<string>, autoConnect: boolean, socks5Proxy: string | null, 
 /**
  * What `/quit`, `/part` and `/away` say when the user gives no reason.
- *
- * Per network rather than per client because the other three fields that
- * describe who is signing off — nick, username, realname — already are,
- * and the reason you leave a work network is not the reason you leave a
- * project one.
- *
- * `None` is silence for the first two: `QUIT` and `PART` carry no
- * trailing parameter and the server writes whatever it writes. Away
- * cannot be silent, because `AWAY` with nothing after it is how a client
- * says it is back, so an unset one falls back to a plain `Away`.
  */
 quitMessage: string | null, partMessage: string | null, awayMessage: string | null, };

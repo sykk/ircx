@@ -1,6 +1,4 @@
-//! Reads the themes directory. The backend does not parse any file: it hands
-//! theme.json, theme.css and optional ui.css to the frontend, which owns
-//! validation.
+//! Reads the themes directory.
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -9,8 +7,7 @@ use ircx_ipc::{ThemeSource, THEMES_CHANNEL};
 use tauri::{AppHandle, Emitter, Manager};
 use tracing::warn;
 
-/// How often the themes directory is checked for edits. Long enough to be free
-/// and short enough that saving a stylesheet feels like it took effect.
+/// How often the themes directory is checked for edits.
 const POLL: Duration = Duration::from_secs(2);
 
 pub fn directory(app: &AppHandle) -> Result<PathBuf, String> {
@@ -24,9 +21,7 @@ pub fn directory(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(themes)
 }
 
-/// One entry per subdirectory. A theme missing a file still comes back, with
-/// that file empty, so the frontend can say which one is missing instead of
-/// the theme quietly not existing.
+/// One entry per subdirectory.
 pub fn read(directory: &Path) -> Result<Vec<ThemeSource>, String> {
     let entries = std::fs::read_dir(directory)
         .map_err(|error| format!("ircx could not read {}: {error}", directory.display()))?;
@@ -58,18 +53,11 @@ fn theme_id(path: &Path) -> Option<String> {
     Some(name.to_owned())
 }
 
-/// The three files a theme is made of. `ui.css` is optional and copied when it
-/// is there; the other two are what makes a directory a theme at all.
+/// The three files a theme is made of.
 const FILES: [&str; 3] = ["theme.json", "theme.css", "ui.css"];
 
 /// Copies a theme directory into the themes directory, and answers with the id
-/// it landed under — its folder name, which is what the rest of the theme
-/// system keys on.
-///
-/// Only those three files are copied, and nothing below them. A theme is a
-/// manifest and a stylesheet; anything else in the folder somebody picked is
-/// something they did not mean to install, and copying a tree the client never
-/// reads would make this a general file copier with a themes-shaped name.
+/// it landed under.
 pub fn install(directory: &Path, source: &Path) -> Result<String, String> {
     let Some(id) = theme_id(source) else {
         return Err(format!(
@@ -88,8 +76,7 @@ pub fn install(directory: &Path, source: &Path) -> Result<String, String> {
 
     let target = directory.join(&id);
     /* Installing the folder that is already installed would copy each file onto
-     * itself, and the picker puts that one click away: the themes directory is
-     * where somebody looking for an example to copy goes first. */
+     * itself, and the picker puts that one click away. */
     if same_place(source, &target) {
         return Err(format!(
             "{id} is already installed. There is nothing to copy."
@@ -115,13 +102,6 @@ pub fn install(directory: &Path, source: &Path) -> Result<String, String> {
 }
 
 /// Writes a theme made in the window as a folder of its own.
-///
-/// The id arrives from the webview and becomes a path, so it is held to plain
-/// letters, digits and dashes. A folder that exists is refused rather than
-/// written over: it is a theme somebody has.
-///
-/// Written under a dotted name and renamed, because the watcher polls this
-/// directory and a theme caught half-written would be reported as broken.
 pub fn save(directory: &Path, theme: &ThemeSource) -> Result<String, String> {
     let id = theme.id.as_str();
     let plain = !id.is_empty()
@@ -170,10 +150,7 @@ fn same_place(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Republishes the directory whenever it changes on disk. Polling metadata
-/// beats a watcher dependency here: the directory holds a handful of entries,
-/// and an editor that writes through a temporary file trips a watcher twice
-/// anyway.
+/// Republishes the directory whenever it changes on disk.
 pub fn watch(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let Ok(directory) = directory(&app).inspect_err(|error| warn!(%error)) else {

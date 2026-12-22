@@ -1,14 +1,5 @@
 //! A request a plugin asked for: any method, its own headers, and a body that
 //! may be a file the user picked, sent while the host reports how far it got.
-//!
-//! Still not a general client. One request per connection, no redirects
-//! followed, no cookies, no compression. What it adds over a fetch is a body,
-//! the method and headers, and a different idea of time: a fetch has to be
-//! done by a deadline, and an upload of a large file cannot be, so this one
-//! gives up only when the far end stops moving for [`RequestPolicy::idle`].
-//!
-//! The answer is handed back whatever its status. A 403 from storage is
-//! something the plugin reads and explains, not a transport failure.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -18,9 +9,7 @@ use tokio::time::timeout;
 
 use super::{connect, fill, read_chunked, single_line, HttpError, Target, MAX_HEAD_BYTES};
 
-/// Headers the host writes itself. A plugin naming one would contradict the
-/// framing the host is about to send, or point the request somewhere the
-/// grant did not.
+/// Headers the host writes itself.
 const RESERVED: [&str; 7] = [
     "host",
     "content-length",
@@ -42,7 +31,7 @@ pub enum RequestBody {
     Empty,
     Bytes(Vec<u8>),
     /// A file read from disk as it is sent, so a large one is never held in
-    /// memory. The caller has already decided the plugin may read it.
+    /// memory.
     File(PathBuf),
     /// Pieces sent one after another: a form upload's text, its file, and
     /// its closing text, with the file still read from disk as it goes.
@@ -109,9 +98,7 @@ pub enum RequestRefused {
     HeaderName(String),
 }
 
-/// Checks the method and headers before a socket is opened. Separate from
-/// [`send`] so the plugin hears about a malformed request while it is still
-/// running, rather than in a callback after it has stopped.
+/// Checks the method and headers before a socket is opened.
 pub fn check(request: &Request) -> Result<(), RequestRefused> {
     if !METHODS.contains(&request.method.as_str()) {
         return Err(RequestRefused::Method(request.method.clone()));
@@ -131,11 +118,8 @@ pub fn check(request: &Request) -> Result<(), RequestRefused> {
     Ok(())
 }
 
-/// Sends `request` and returns the answer, calling `progress` with the bytes
-/// of the body sent so far and the total as each piece goes out.
-///
-/// Cancelling is dropping the future: the socket closes with it, and nothing
-/// half-sent is retried.
+/// Sends `request` and returns the answer, calling `progress` with the bytes of
+/// the body sent so far and the total as each piece goes out.
 pub async fn send(
     request: &Request,
     policy: &RequestPolicy,
@@ -227,9 +211,7 @@ pub async fn send(
                     let want = SEND_CHUNK.min(usize::try_from(left).unwrap_or(SEND_CHUNK));
                     let read = file.read(&mut piece_buffer[..want]).await.map_err(io)?;
                     if read == 0 {
-                        // It shrank. The server is waiting for bytes that
-                        // will never come, so say what happened rather than
-                        // time out.
+                        // It shrank.
                         return Err(HttpError::Connect {
                             host: target.host.clone(),
                             source: std::io::Error::new(

@@ -1,17 +1,4 @@
-/* Fuzzy subsequence matching for the command palette.
- *
- * The algorithm is the two-matrix alignment fzy uses: for every prefix of the
- * query it tracks the best score that ends in a match at each candidate
- * position, so the reported score is the best alignment rather than the first
- * one found left to right. `to` against `#ctf-tools` scores the `to` in
- * `tools`, not the `t` in `ctf` and a later `o`.
- *
- * Weights are ordered so that, for the same query, a candidate ranks in this
- * order: run starting at the head of the string, run starting after a
- * separator, run continuing an earlier match, isolated scattered characters.
- * Gaps subtract, and an inner gap costs more than a leading or trailing one,
- * which is what puts `#ctf-ops` above `#capture-the-flag-ops` for `ctfo`.
- */
+/* Fuzzy subsequence matching for the command palette. */
 
 const BONUS_HEAD = 16;
 const BONUS_BOUNDARY = 12;
@@ -32,7 +19,7 @@ export interface Haystack {
   lower: string;
   /** Score awarded to a match landing on each position. */
   bonus: Int32Array;
-  /** One bit per distinct letter. See `queryMask`. */
+  /** One bit per distinct letter. */
   mask: number;
 }
 
@@ -57,9 +44,7 @@ export function prepare(text: string): Haystack {
   return { text, lower, bonus, mask };
 }
 
-/** Bits for the letters in `query`. A candidate whose mask is missing any of
- * them cannot contain the query as a subsequence, which rejects most of a large
- * candidate list with one integer test instead of an alignment. */
+/** Bits for the letters in `query`. */
 export function queryMask(query: string): number {
   let mask = 0;
   for (let i = 0; i < query.length; i++) mask |= charBit(query[i]!);
@@ -85,8 +70,7 @@ function ensureRows(width: number) {
   prevBest = new Int32Array(width);
 }
 
-/** `query` must already be lowercase. Returns `NO_MATCH` when it is not a
- * subsequence of the candidate. */
+/** `query` must already be lowercase. */
 export function scoreMatch(query: string, hay: Haystack): number {
   const n = query.length;
   const m = hay.lower.length;
@@ -137,8 +121,7 @@ function step(score: number, delta: number): number {
   return score <= NO_MATCH ? NO_MATCH : score + delta;
 }
 
-/** Candidate indices the winning alignment matched, ascending. Empty when
- * there is no match. Allocates, so call it only for rows about to render. */
+/** Candidate indices the winning alignment matched, ascending. */
 export function matchPositions(query: string, hay: Haystack): number[] {
   const n = query.length;
   const m = hay.lower.length;

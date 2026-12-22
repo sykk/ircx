@@ -7,7 +7,7 @@ import type { PluginSettingOption } from "./PluginSettingOption";
  */
 export type PluginSetting = { key: string, label: string, 
 /**
- * A line under the field. Empty for none.
+ * A line under the field.
  */
 help: string, kind: PluginSettingKind, 
 /**
@@ -20,21 +20,18 @@ options: Array<PluginSettingOption>,
 min: number | null, max: number | null, 
 /**
  * What the plugin reads when nothing is entered, as text: `true` or
- * `false` for a toggle. Never set for a secret.
+ * `false` for a toggle.
  */
 default: string | null, 
 /**
- * What the user entered, as text. Always `None` for a secret: the value
- * stays in the keyring, and `is_set` is all the window is told.
+ * What the user entered, as text.
  */
 value: string | null, 
 /**
- * Whether the field holds something the user entered. For a secret, the
- * only thing the window learns about it.
+ * Whether the field holds something the user entered.
  */
 isSet: boolean, 
 /**
  * A `text` field holding an address the plugin may send requests to.
- * The page says so beside it, because entering one is a grant.
  */
 reaches: boolean, };

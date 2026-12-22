@@ -2,10 +2,6 @@
 
 /**
  * Somebody the reader does not want to hear from, for the settings window's
- * list of them. The network's name travels with its id for the reason
- * `MutedConversation` gives.
- *
- * The nick is spelled as it was typed rather than folded: a list is read by a
- * person, and `SPAMBOT` is how they will remember writing it.
+ * list of them.
  */
 export type IgnoredPerson = { network: string, networkName: string, nick: string, };

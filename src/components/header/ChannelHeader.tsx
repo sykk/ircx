@@ -29,7 +29,7 @@ export function ChannelHeader({
   const channel = useChannelForView(view);
   const network = useNetwork(channel?.network);
   // The channel name carries the focus indicator, so an unfocused pane reads a
-  // step quieter. With one pane there is nothing to tell apart.
+  // step quieter.
   const focused = useAppStore((s) => s.viewOrder.length < 2 || s.activeViewId === view);
   const rosterShown = useAppStore((s) => (view ? s.rosterHidden[view] !== true : false));
   const toggleRoster = useAppStore((s) => s.toggleRoster);

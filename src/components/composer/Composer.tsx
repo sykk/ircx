@@ -36,9 +36,7 @@ const DRAFT_DEBOUNCE_MS = 400;
 const TYPING_INTERVAL_MS = 3_000;
 const CHANNEL_PREFIX = /^[#&!+]/;
 
-/** Ctrl and a letter, as mIRC bound them. Strike and monospace are absent
- * because mIRC never bound them either, and the letters left over are ones a
- * text box or the window already answers for. */
+/** Ctrl and a letter, as mIRC bound them. */
 const FORMATTING_CHORDS: Record<string, string | undefined> = {
   b: "\x02",
   i: "\x1d",
@@ -47,9 +45,7 @@ const FORMATTING_CHORDS: Record<string, string | undefined> = {
   o: "\x0f",
 };
 
-/** The sixteen a colour picker offers. The extended palette is reachable by
- * typing the digits after a code is in the line, and ninety-nine swatches is a
- * screen of colour rather than a control. */
+/** The sixteen a colour picker offers. */
 const SWATCHES = Array.from({ length: 16 }, (_, code) => code);
 
 const EmojiPicker = lazy(() =>
@@ -83,16 +79,7 @@ function ComposerFor({
   const replying = useReplyTarget(network, target);
   const recall = useRecall(network, target);
   const queued = useQueued(network, target);
-  // What a reader needs from a draining queue is its two edges. The count
-  // between them changes a hundred times in a paste and a polite region holds
-  // every change it is given, so a region carrying the count would still be
-  // reading numbers out after the last line had gone.
-  //
-  // The end is nothing left, not the one line the row below stops counting at:
-  // "all sent" with one still in flight would be wrong at the only moment it is
-  // worth saying. And it is held rather than derived, because the sentence is
-  // only true of a queue that existed — with nothing to compare against, a
-  // single line leaving would announce the end of a queue that never formed.
+  // What a reader needs from a draining queue is its two edges.
   const [saidBefore, setSaidBefore] = useState("");
   const queueSaid =
     queued > 1 ? "Messages waiting to send" : queued === 0 && saidBefore ? "All sent" : saidBefore;
@@ -100,9 +87,7 @@ function ComposerFor({
   useAnnounce(queueSaid);
   const [value, setValue] = useState("");
   const classic = useClassic();
-  // In the store rather than here, keyed by the pane: a change to the layout's
-  // shape rebuilds every pane in the window (#308), and the line comes back
-  // through the draft while the reason for its refusal would not.
+  // In the store rather than here, keyed by the pane.
   const error = useAppStore((s) => s.composerError[view] ?? null);
   useAnnounce(error);
   const setError = useCallback(
@@ -117,13 +102,10 @@ function ComposerFor({
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [colourOpen, setColourOpen] = useState(false);
   const emojiAnchor = useRef<HTMLButtonElement>(null);
-  /** Where the next picked emoji goes while the picker stays open. The textarea
-   * loses focus on each click, so its selection cannot be trusted between picks. */
+  /** Where the next picked emoji goes while the picker stays open. */
   const emojiCaretRef = useRef<number | null>(null);
 
-  // A line being looked at is not a draft. While one is in the box the draft
-  // stays what was typed before it, so stepping back through the history and
-  // then leaving the conversation does not throw that away.
+  // A line being looked at is not a draft.
   const draft = recall.pending ?? value;
 
   useEffect(() => {
@@ -160,9 +142,8 @@ function ComposerFor({
     return () => {
       cancelled = true;
     };
-    // `setError` writes to the store rather than to component state, so it is
-    // a declared dependency where React's own setter needed none. It changes
-    // only with the pane, which does not change under a mounted composer.
+    // `setError` writes to the store rather than to component state, so it is a
+    // declared dependency where React's own setter needed none.
   }, [network, target, setError]);
 
   useEffect(() => {
@@ -185,11 +166,7 @@ function ComposerFor({
     };
   }, [network, target]);
 
-  // A reply is armed from the timeline, where the control is a button: a
-  // pointer leaves the focus on it, and what the reader types next goes to a
-  // button and is lost. The caret follows the reply that was just armed, and
-  // only that one — a reply still armed from before this composer mounted would
-  // take the focus off whatever the reader has come back to.
+  // A reply is armed from the timeline, where the control is a button.
   const armed = replying?.msgid ?? null;
   const armedBefore = useRef(armed);
   useEffect(() => {
@@ -248,14 +225,7 @@ function ComposerFor({
     }
   };
 
-  /**
-   * A formatting code around the selection, or at the caret when there is none.
-   *
-   * Wrapping is what makes the toggles usable: the codes are a state machine
-   * over the line rather than tags, so bolding three words means the same code
-   * at each end of them, and a writer who has selected the words should not
-   * have to place both.
-   */
+  /** A formatting code around the selection, or at the caret when there is none. */
   const insertCode = (code: string, close = code) => {
     const el = textareaRef.current;
     if (!el) return;
@@ -291,8 +261,7 @@ function ComposerFor({
     completionRef.current = null;
     stopTyping();
     // Everything submitted is recallable, refusals included: a line the server
-    // would not take is exactly one worth getting back to fix. The exception is
-    // a line carrying a password, which is not worth getting back to anything.
+    // would not take is exactly one worth getting back to fix.
     if (carriesACredential(text)) recall.reset();
     else recall.remember(text);
     void ipc.setDraft(network, target, "");
@@ -307,11 +276,7 @@ function ComposerFor({
       return;
     }
 
-    // A refusal reaches here two ways. The server would not take the line, and
-    // core answers `rejected`; or the command never got as far as the session,
-    // and `App::ask` rejects the promise — the network is gone, or it stopped
-    // answering inside its reply timeout. Both already carry a sentence written
-    // for a reader, and both cost the same message if it is not shown.
+    // A refusal reaches here two ways.
     let outcome: CommandOutcome;
     try {
       outcome = await ipc.submitInput(network, target, text, replying?.msgid);
@@ -320,12 +285,9 @@ function ComposerFor({
       return;
     }
     // Core hands the local copy of a sent line back to the caller instead of
-    // emitting it, so nothing else will draw it. A server with `echo-message`
-    // confirms it later as an update to this same id; one without it never
-    // says anything more, and this stays the only copy.
+    // emitting it, so nothing else will draw it.
     if (outcome.kind === "sent") {
-      // Only a line that was said consumes the reply. A `/join` typed with one
-      // staged said nothing, so the parent is still waiting to be answered.
+      // Only a line that was said consumes the reply.
       useAppStore.getState().setReplyTo(network, target, null);
       const message = outcome.value;
       useAppStore.getState().applyEvent({
@@ -336,8 +298,7 @@ function ComposerFor({
         answers: null,
       });
       // This pane and not the conversation: a split can hold one channel twice,
-      // and the reader typed into one of them. Everything the client has to say
-      // about this line is drawn where the line is (#590).
+      // and the reader typed into one of them.
       useAppStore.getState().setLatestJump(view, true);
       return;
     }
@@ -345,9 +306,7 @@ function ComposerFor({
       refuse(outcome.value, text);
       return;
     }
-    // A join is read where it lands. The channel is not in the store yet — the
-    // JOIN is on its way and the server has not acknowledged it — and does not
-    // need to be: a pane names its conversation.
+    // A join is read where it lands.
     const joined = channelJoinedBy(text);
     if (joined) useAppStore.getState().showTarget({ network, target: joined });
   };
@@ -375,9 +334,7 @@ function ComposerFor({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    // While an IME composition is open, every key belongs to it: the Enter
-    // that commits a candidate must not send the half-composed line, and
-    // Tab and the arrows are the IME's to navigate its candidate list with.
+    // While an IME composition is open, every key belongs to it.
     if (e.nativeEvent.isComposing) {
       return;
     }
@@ -395,14 +352,7 @@ function ComposerFor({
       const el = e.currentTarget;
       const up = e.key === "ArrowUp";
       // Starting a recall replaces the whole box, so it takes a caret already
-      // at the very edge of the text. Testing the caret rather than counting
-      // newlines is what makes a long line that wraps behave: it has several
-      // rows on screen and no newline in it, and the arrow has to walk through
-      // them the way the reader means it to.
-      //
-      // Once a line has been recalled the box holds history rather than
-      // anything typed, so stepping on through it needs no such caret: the
-      // first edit ends the recall and the guard applies again.
+      // at the very edge of the text.
       const caret = el.selectionStart ?? 0;
       const atEdge =
         caret === (el.selectionEnd ?? caret) &&
@@ -418,11 +368,7 @@ function ComposerFor({
       return;
     }
     /* The chords mIRC bound and every client since has kept, handled here
-       rather than in src/lib/keybindings.ts: they edit the text in the box the
-       way Ctrl+A selects it, and that table dispatches actions at the app.
-       Ctrl+K is the exception and is not ours — it opens the command palette,
-       which the title bar advertises — so the colour picker takes Shift with
-       it. */
+     * rather than in src/lib/keybindings.ts. */
     if ((e.ctrlKey || e.metaKey) && !e.altKey) {
       const code = e.shiftKey ? undefined : FORMATTING_CHORDS[e.key.toLowerCase()];
       if (code !== undefined) {
@@ -559,14 +505,7 @@ function ComposerFor({
   );
 }
 
-/**
- * The line as the other end will draw it.
- *
- * A control code puts nothing on the screen inside a textarea, so a line being
- * coloured looks exactly like a line that is not until it has already gone.
- * This is the only thing in the composer that says otherwise, which is why it
- * appears the moment a code does and not before.
- */
+/** The line as the other end will draw it. */
 function FormattingPreview({ text }: { text: string }) {
   return (
     <div
@@ -583,11 +522,8 @@ function FormattingPreview({ text }: { text: string }) {
   );
 }
 
-/**
- * The sixteen colours, drawn in the values this theme resolves them to rather
- * than in mIRC's own. A swatch showing the original would be a promise the
- * timeline underneath it does not keep.
- */
+/** The sixteen colours, drawn in the values this theme resolves them to rather
+ * than in mIRC's own. */
 function ColourPicker({ onPick, onClose }: { onPick: (code: number) => void; onClose: () => void }) {
   return (
     <div
@@ -614,11 +550,7 @@ function ColourPicker({ onPick, onClose }: { onPick: (code: number) => void; onC
   );
 }
 
-/**
- * What the next line will answer, over the box that will say it. Drawn with the
- * same connector as a `ReplyQuote` in the timeline, so the thing being staged
- * looks like the thing it becomes.
- */
+/** What the next line will answer, over the box that will say it. */
 function ReplyBar({
   parent,
   msgid,
@@ -650,8 +582,7 @@ function ReplyBar({
           <span className="truncate">{plainText(parent.text)}</span>
         </>
       ) : (
-        // Scrolled out of the loaded window. The msgid still names it on the
-        // wire, so the reply is not cancelled by having nothing to quote.
+        // Scrolled out of the loaded window.
         <span className="truncate">{msgid}</span>
       )}
       <button

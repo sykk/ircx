@@ -1,39 +1,5 @@
-//! SCRAM, the salted challenge-response exchange in RFC 5802, over SHA-256
-//! and SHA-512.
-//!
-//! Four messages rather than one, which is the whole reason this is a module
-//! and not another arm of [`crate::sasl`]: the password never crosses the wire,
-//! so each side has to prove it knows it, and proving takes a round trip each
-//! way.
-//!
-//! ```text
-//! C: n,,n=user,r=<client nonce>
-//! S: r=<client nonce + server nonce>,s=<salt>,i=<iterations>
-//! C: c=biws,r=<nonce>,p=<client proof>
-//! S: v=<server signature>
-//! ```
-//!
-//! Two of those steps are checks rather than data, and skipping either gives an
-//! exchange that looks like it worked:
-//!
-//! - the server's nonce has to begin with the one we sent, or we are talking to
-//!   something replaying another session;
-//! - the server's final signature has to verify, which is what proves the
-//!   server knew the password too. Without it a machine in the middle can
-//!   accept any login it likes.
-//!
-//! Which hash is the mechanism's whole difference: the messages, the checks and
-//! the proof are identical, so the hash is a parameter rather than a second
-//! copy of any of this. Servers differ on which they offer — `ergo` speaks
-//! SHA-256 and Libera advertises SHA-512 — so a client that wants to
-//! authenticate anywhere needs both.
-//!
-//! No channel binding: neither is a `-PLUS` mechanism, and the gs2 header
-//! says `n` — the client does not support it. Saying so honestly is what keeps
-//! a downgrade visible, because the header is covered by the proof.
-//!
-//! Crypto is `ring`, which the TLS stack already depends on rather than a
-//! second implementation of the same primitives.
+//! SCRAM, the salted challenge-response exchange in RFC 5802, over SHA-256 and
+//! SHA-512.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
@@ -47,19 +13,14 @@ use std::num::NonZeroU32;
 const GS2: &str = "n,,";
 const GS2_B64: &str = "biws";
 
-/// Bytes of randomness in a client nonce. RFC 5802 sets no length; this is the
-/// width of the server nonces Libera and ergo send.
+/// Bytes of randomness in a client nonce.
 const NONCE_BYTES: usize = 18;
 
-/// An iteration count a server can name. The floor is RFC 7677's; the ceiling
-/// is not in any specification and exists because the count is a number a
-/// stranger chooses and we then execute — a server asking for ten million
-/// would hang the connection task rather than fail it.
+/// An iteration count a server can name.
 const MIN_ITERATIONS: u32 = 4096;
 const MAX_ITERATIONS: u32 = 1_000_000;
 
-/// Which hash a mechanism is built on. Everything else about the exchange is
-/// the same.
+/// Which hash a mechanism is built on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hash {
     Sha256,
@@ -109,12 +70,6 @@ pub enum ScramError {
 
 impl ScramError {
     /// Whether re-typing the password would change the outcome.
-    ///
-    /// Only the server's own `e=` refusal says the credentials were wrong. The
-    /// other four are the server answering wrongly, and sending somebody back to
-    /// the password field over one of those is sending them somewhere the fault
-    /// is not — `BadSignature` in particular means something is answering for
-    /// the server, which no password fixes.
     pub fn is_the_credentials(&self) -> bool {
         matches!(self, Self::Refused(_))
     }
@@ -122,9 +77,6 @@ impl ScramError {
 
 impl fmt::Display for ScramError {
     /// Read by whoever has to fix it, so each one says what to do about it.
-    /// Three of the five are the server's fault and say so, because a user
-    /// checking their password over a nonce mismatch is looking in the wrong
-    /// place.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Malformed(what) => {
@@ -155,17 +107,12 @@ pub struct Scram {
     nonce: String,
     first_bare: String,
     /// The server key and the message it signs, kept from the moment the proof
-    /// was built. `None` until then, so verifying before responding is caught
-    /// rather than passed.
+    /// was built.
     signed: Option<(Vec<u8>, String)>,
 }
 
 impl Scram {
     /// The first message, and the state to answer the reply with.
-    ///
-    /// The nonce is a parameter rather than generated here so the exchange can
-    /// be tested against a published vector; [`nonce`] is what the session
-    /// calls.
     pub fn start(hash: Hash, account: &str, password: &str, nonce: &str) -> (Self, String) {
         let first_bare = format!("n={},r={nonce}", escape(account));
         let message = format!("{GS2}{first_bare}");
@@ -190,8 +137,7 @@ impl Scram {
         let salt = field(server_first, 's').ok_or(ScramError::Malformed("no salt"))?;
         let count = field(server_first, 'i').ok_or(ScramError::Malformed("no iteration count"))?;
 
-        // The server extends our nonce rather than replacing it. A reply that
-        // does not is a different exchange being replayed at us.
+        // The server extends our nonce rather than replacing it.
         if !combined.starts_with(&self.nonce) || combined.len() == self.nonce.len() {
             return Err(ScramError::NonceMismatch);
         }
@@ -235,8 +181,7 @@ impl Scram {
     }
 
     /// Whether the next thing from the server is its signature rather than its
-    /// challenge. The state is the exchange's own, so the caller does not keep
-    /// a second copy of it that could disagree.
+    /// challenge.
     pub fn expecting_signature(&self) -> bool {
         self.signed.is_some()
     }
@@ -266,14 +211,11 @@ impl Scram {
     }
 }
 
-/// A fresh client nonce. Base64 so it is printable and carries no comma, which
-/// is the character SCRAM separates fields with.
+/// A fresh client nonce.
 pub fn nonce(random: &dyn SecureRandom) -> String {
     let mut bytes = [0u8; NONCE_BYTES];
     // A random source that cannot answer is not something to carry on past: an
-    // all-zero nonce would make the exchange replayable. The zeroes stay only
-    // if `fill` failed, and `respond` then fails the nonce check against any
-    // real server, which is the safe direction.
+    // all-zero nonce would make the exchange replayable.
     let _ = random.fill(&mut bytes);
     STANDARD.encode(bytes)
 }
@@ -300,16 +242,7 @@ mod tests {
     use super::*;
 
     /// RFC 7677's worked example, recomputed for SHA-512 — same user, password,
-    /// nonces, salt and iteration count, only the hash differs. The expected
-    /// proof and signature come from Python's `hashlib`, an implementation with
-    /// nothing in common with this one, so agreeing with them is evidence
-    /// rather than a restatement:
-    ///
-    /// ```python
-    /// salted = hashlib.pbkdf2_hmac("sha512", b"pencil", salt, 4096)
-    /// ckey = hmac.new(salted, b"Client Key", hashlib.sha512).digest()
-    /// ...
-    /// ```
+    /// nonces, salt and iteration count, only the hash differs.
     const ACCOUNT: &str = "user";
     const PASSWORD: &str = "pencil";
     const CNONCE: &str = "rOprNGfwEbeRWgbNEkqO";
@@ -347,9 +280,7 @@ mod tests {
         assert_eq!(scram.verify(SERVER_FINAL), Ok(()));
     }
 
-    /// The check that makes the exchange mutual. Without it a machine in the
-    /// middle accepts any login it likes and the user is told they are signed
-    /// in to something that never knew their password.
+    /// The check that makes the exchange mutual.
     #[test]
     fn a_signature_from_something_that_did_not_know_the_password_is_refused() {
         let mut scram = exchange();
@@ -402,8 +333,7 @@ mod tests {
         );
     }
 
-    /// The server's own words, when it has some. `e=` can arrive in place of
-    /// either reply.
+    /// The server's own words, when it has some.
     #[test]
     fn a_server_that_says_why_is_quoted() {
         let mut scram = exchange();
@@ -431,9 +361,6 @@ mod tests {
     }
 
     /// RFC 7677 section 3, printed in the document rather than computed here.
-    /// The SHA-512 vectors above had to be worked out, because no RFC publishes
-    /// them; these are the specification's own, so the exchange is checked
-    /// against the standard rather than against a second implementation of it.
     #[test]
     fn the_published_sha_256_vector_matches() {
         const RFC_SERVER_FIRST: &str = "r=rOprNGfwEbeRWgbNEkqO%hvYDpWUa2RaTCAfuxFIlj)hNlF$k0,\
@@ -453,8 +380,7 @@ mod tests {
     }
 
     /// The hash is the mechanism's whole difference, so the same inputs under
-    /// the other one must not verify: a client that ignored which was
-    /// negotiated would authenticate against the wrong thing.
+    /// the other one must not verify.
     #[test]
     fn one_mechanisms_proof_is_not_the_others() {
         let (mut sha256, _) = Scram::start(Hash::Sha256, ACCOUNT, PASSWORD, CNONCE);

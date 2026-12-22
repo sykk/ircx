@@ -1,6 +1,5 @@
 /* Solarized: WeeChat's light title and status bars over the dark buffer, and
- * the member list set as its nicklist. No colour is named: the bars rebind the
- * tokens their contents are drawn in. */
+ * the member list set as its nicklist. */
 
 [data-theme="solarized"] [data-ui="topic-banner"],
 [data-theme="solarized"] [data-ui="statusbar"] {

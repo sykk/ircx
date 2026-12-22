@@ -12,9 +12,7 @@ import { TOKEN_CATALOGUE } from "./tokens";
 import { resolveTypography, type ThemeFaces, type TypographyChoices } from "./typography";
 import type { Theme } from "./types";
 
-/** Everything the reader has laid over a theme that a theme could have said
- * itself. The rest of their settings — text size, nick colours, mIRC
- * formatting, scale — stay theirs and are not part of a look. */
+/** Everything the reader has laid over a theme that a theme could have said itself. */
 export interface Look {
   /** Token edits to this theme. */
   edits: Readonly<Record<string, string>>;
@@ -41,10 +39,7 @@ const FIELD_NAMES: Record<keyof ReturnType<typeof themeableChoices>, string> = {
 
 const ACCENT_TOKENS = ["--accent", "--accent-hover", "--accent-muted"];
 
-/** What the reader changed, in words, one entry per thing they would call a
- * change. A choice that matches the theme is left out, because nothing on the
- * screen differs for it; an accent is one change though it writes three
- * tokens, and so is the nickname palette. */
+/** What the reader changed, in words, one entry per thing they would call a change. */
 export function lookChanges(theme: Theme, look: Look): string[] {
   const changes: string[] = [];
 
@@ -79,8 +74,7 @@ export function lookChanges(theme: Theme, look: Look): string[] {
   return changes;
 }
 
-/** A folder name from a theme's name, clear of the ones already taken. The
- * backend accepts only these characters, since the name becomes a path. */
+/** A folder name from a theme's name, clear of the ones already taken. */
 export function themeFolder(name: string, taken: ReadonlySet<string>): string {
   const slug =
     name
@@ -94,17 +88,7 @@ export function themeFolder(name: string, taken: ReadonlySet<string>): string {
   return id;
 }
 
-/**
- * The files of a new theme that looks the way `theme` does now.
- *
- * Built from the source rather than from the parsed theme, so what the parser
- * fills in or passes over — a classic theme's default formats, a field from a
- * later version — is carried across as its author wrote it.
- *
- * Throws, in words for the reader, when the result would not load or would not
- * read back with the values it was given. A token edit is any text the editor
- * let through, and not all of it survives being written into a stylesheet.
- */
+/** The files of a new theme that looks the way `theme` does now. */
 export function themeFromLook(
   source: ThemeSource,
   theme: Theme,

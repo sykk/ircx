@@ -14,13 +14,11 @@ export type ChatMessage = {
  */
 id: string, 
 /**
- * Whether `id` was minted here. A server msgid is the same string on
- * every client and survives a replay; a local one identifies the message
- * only within this archive.
+ * Whether `id` was minted here.
  */
 idIsLocal: boolean, network: string, target: string, kind: MessageKind, sender: Sender, 
 /**
- * RFC 3339 UTC. From the `server-time` tag when negotiated, else receipt time.
+ * RFC 3339 UTC.
  */
 timestamp: string, timestampIsLocal: boolean, text: string, 
 /**
@@ -28,9 +26,7 @@ timestamp: string, timestampIsLocal: boolean, text: string,
  */
 tags: Array<[string, string | null]>, replyTo: string | null, batch: string | null, delivery: Delivery, 
 /**
- * Reactions against this message's `msgid`, oldest first. Anything
- * archived or exported before reactions existed has no such field, which
- * is why it defaults rather than being required.
+ * Reactions against this message's `msgid`, oldest first.
  */
 reactions?: Array<Reaction>, attachments: Array<Attachment>, 
 /**
@@ -38,30 +34,20 @@ reactions?: Array<Reaction>, attachments: Array<Attachment>,
  */
 encryption: EncryptionState, raw: string, source: MessageSource, 
 /**
- * The plugin that produced this message, by its id. `None` for everything
- * the client or the server said, which is almost everything — a plugin's
- * answer is the only text in a conversation that came from neither.
+ * The plugin that produced this message, by its id.
  */
 via: string | null, 
 /**
  * What plugins said *about* this message, which is not what `via` says:
  * `via` is a message a plugin wrote, these are notes beside one somebody
- * else wrote. Defaulted for the reason `reactions` is — nothing archived
- * before annotators existed has the field.
+ * else wrote.
  */
 annotations?: Array<Annotation>, 
 /**
  * The plugins that thought this message worth interrupting the user for.
- * Empty is the ordinary case and means nothing raised it — a rule raises
- * and cannot lower, so there is no third state. Defaulted for the reason
- * `annotations` is.
  */
 raisedBy?: Array<string>, 
 /**
- * Who withdrew this message, if somebody did. `text` is empty when this
- * is set and the words are gone from the archive and both search indexes;
- * what is left is the fact that a line was here, which is what the
- * specification asks a client to keep. Defaulted for the reason
- * `reactions` is — nothing archived before redaction existed has it.
+ * Who withdrew this message, if somebody did.
  */
 redactedBy?: string, };

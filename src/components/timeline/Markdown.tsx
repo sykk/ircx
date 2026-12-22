@@ -8,12 +8,8 @@ import { describeUrl } from "@/lib/url";
 import { useAppStore } from "@/store";
 import { PreviewOffer, useClassicLinks } from "./ClassicLinks";
 
-/**
- * The same message flattened to one line of text, for excerpts that quote a
- * message rather than render it. A dimmed line at reduced weight can carry
- * neither the syntax nor the emphasis, so `**do not**` reads as `do not` and a
- * fenced paste contributes its code without its fence.
- */
+/** The same message flattened to one line of text, for excerpts that quote a
+ * message rather than render it. */
 export function plainText(text: string): string {
   return parseMarkdown(stripIrcFormatting(text))
     .map(blockText)
@@ -42,19 +38,15 @@ function spansText(spans: Span[]): string {
 interface MarkdownProps {
   text: string;
   urls?: readonly string[];
-  /**
-   * The reader's nick, marked wherever it appears in the prose. Null leaves the
-   * text alone, which is every render that is not a message addressed to them.
-   */
+  /** The reader's nick, marked wherever it appears in the prose. */
   highlight?: HighlightRule | null;
 }
 
 export function Markdown({ text, urls = [], highlight = null }: MarkdownProps) {
   const formatting = useAppStore((s) => s.presentation.ircFormatting);
   /* Markdown is parsed on the raw line when the codes are being drawn and on
-     the stripped one when they are not, which is the one place the two settings
-     can disagree about the text: a URL a colour code runs through is only whole
-     once the code is gone. */
+   * the stripped one when they are not, which is the one place the two settings
+   * can disagree about the text. */
   const blocks = formatting
     ? applyIrcFormat(parseMarkdown(text, urls))
     : parseMarkdown(stripIrcFormatting(text), urls);
@@ -140,9 +132,7 @@ function BlockView({
 }
 
 /* A button is inline-block and sizes to its content, so a long URL ignored the
-   paragraph's wrapping and ran out of the pane — over the column beside it in a
-   split. Capped and broken anywhere. A chip rarely reaches that width now, but a
-   host on its own still can in a narrow split. */
+ * paragraph's wrapping and ran out of the pane. */
 const LINK = "max-w-full cursor-pointer text-left break-all";
 
 /** What a URL with no host to lead with falls back to: written out whole. */
@@ -164,31 +154,14 @@ const CHIP = {
   style: { background: "var(--surface-raised)", borderColor: "var(--border-default)" },
 };
 
-/**
- * Opened outside this window. An anchor with an `href` would be a navigation
- * the webview might take, so there is no `href` at all. That gives up
- * middle-click and "copy link address", which is the trade.
- *
- * The host leads at full weight and the path follows behind it, quieter and
- * elided once long because URLs are data rather than prose.
- *
- * The text no longer states the destination character for character, which was
- * a property this had and gave up. What it states is the host, resolved by
- * `URL` rather than skimmed off the front of a string — which is why the short
- * form is the harder of the two to spoof. The whole URL stays in the accessible
- * name and the tooltip.
- */
+/** Opened outside this window. */
 function Link({ url }: { url: string }) {
   // On a classic line the URL is written out whole, as irssi printed it, with
-  // its ` [preview]` after it. ClassicLinks.tsx.
+  // its ` [preview]` after it.
   const inline = useClassicLinks() !== null;
   const label = inline ? null : describeUrl(url);
   const look = inline ? CLASSIC : label === null ? WHOLE : CHIP;
-  /* A link that will not open has to say so where the reader is looking. The
-     only report before this was a `console.warn`, which is invisible to anyone
-     not holding devtools open — the same mistake as swallowing the rejection,
-     one step further along. #167 was a scope the opener refused, and nothing
-     on screen said a word about it. */
+  /* A link that will not open has to say so where the reader is looking. */
   const [refused, setRefused] = useState<string | null>(null);
 
   return (
@@ -237,13 +210,7 @@ function Spans({ spans, highlight }: { spans: Span[]; highlight: HighlightRule |
   );
 }
 
-/**
- * A line drawn with its formatting codes but not as Markdown, for an action.
- *
- * `/me` has never carried Markdown here and this does not give it any. What it
- * gives it is the emphasis somebody typed at the other end, which is the same
- * emphasis their client showed them when they typed it.
- */
+/** A line drawn with its formatting codes but not as Markdown, for an action. */
 export function IrcText({ text, highlight }: { text: string; highlight: HighlightRule | null }) {
   const formatting = useAppStore((s) => s.presentation.ircFormatting);
   if (!formatting) return <Mentioned text={stripIrcFormatting(text)} highlight={highlight} />;
@@ -263,14 +230,8 @@ export function IrcText({ text, highlight }: { text: string; highlight: Highligh
   );
 }
 
-/**
- * The reader's own nick where it appears in what somebody wrote.
- *
- * Prose only. A nick inside a paste or a `code` span is a string somebody
- * quoted, not a person being addressed, and marking it would make the client
- * claim a piece of data was about you.
- */
-export function Mentioned({
+/** The reader's own nick where it appears in what somebody wrote. */
+function Mentioned({
   text,
   highlight,
 }: {
@@ -335,9 +296,7 @@ function renderSpan(span: Span, highlight: HighlightRule | null) {
     case "spoiler":
       return <Spoiler spans={span.spans} highlight={highlight} />;
     case "irc":
-      /* Inline rather than a block, and with no padding round a background: a
-         run is a stretch of a sentence, and boxing it would break the line's
-         leading wherever somebody coloured three words of it. */
+      /* Inline rather than a block, and with no padding round a background. */
       return (
         <span style={ircCss(span.style)}>
           <Mentioned text={span.text} highlight={highlight} />

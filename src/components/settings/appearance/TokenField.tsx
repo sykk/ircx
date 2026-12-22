@@ -16,30 +16,21 @@ import {
 import { selectOverrides } from "@/lib/theme/session";
 import { useAppStore } from "@/store";
 
-/** One theme's edits, and the two ways to change them. Shared by the page of
- * every token and the panel for one part, so a value typed in either passes
- * the same check and lands in the same record. */
+/** One theme's edits, and the two ways to change them. */
 export function useTokenEdits(theme: Theme) {
   const overrides = useAppStore((s) => s.overrides);
 
   /* The one thing held locally, and it is not a value: a refused value is never
-   * committed, so there is nowhere else for its sentence to live. One at a
-   * time, because one field is being typed in at a time. */
+   * committed, so there is nowhere else for its sentence to live. */
   const [refused, setRefused] = useState<{ token: string; problem: string } | null>(null);
 
   const edits = overrides[theme.id] ?? {};
   /* What the window is actually painting for this theme, which is what the
-   * warnings have to be argued against: a nick is checked against the surfaces
-   * as they now are, not as the theme's author left them. */
+   * warnings have to be argued against. */
   const merged: Record<string, string> = { ...theme.tokens, ...edits };
 
   /* The gates in src/lib/theme/overrides.ts run when the record is read back at
-   * the next launch, which is too late for a value typed now: `applyOverrides`
-   * paints whatever it is handed, and a `url()` painted onto `--mention-bg`
-   * fetches the moment a mention is drawn. So the same check runs here, before
-   * the value goes anywhere. A refused value is not kept — the field snaps back
-   * to what it held — because keeping it would mean a second place a value can
-   * live, and this component deliberately has none. */
+   * the next launch, which is too late for a value typed now. */
   function change(token: string, value: string) {
     const problem = tokenProblem(token, value);
     if (problem !== null) {
@@ -50,11 +41,7 @@ export function useTokenEdits(theme: Theme) {
     selectOverrides({ ...overrides, [theme.id]: { ...edits, [token]: value } });
   }
 
-  /* Deleting the key, never writing "". `setProperty` with an empty string
-   * removes the custom property, which uncovers the built-in dark theme that
-   * src/styles/global.css imports statically — on a light theme that paints a
-   * dark value onto a light surface. Absent from the record is what "as the author
-   * set it" means. */
+  /* Deleting the key, never writing "". */
   function reset(token: string) {
     const rest = { ...edits };
     delete rest[token];
@@ -70,10 +57,9 @@ export function useTokenEdits(theme: Theme) {
   return { edits, merged, refused, change, reset, resetAll };
 }
 
-export type TokenEdits = ReturnType<typeof useTokenEdits>;
+type TokenEdits = ReturnType<typeof useTokenEdits>;
 
-/** One token under its plain name. `showToken` adds the name it has in
- * theme.css, for the page somebody writing a theme reads. */
+/** One token under its plain name. */
 export function TokenField({
   token,
   editing,
@@ -134,9 +120,7 @@ function Field({
   onChange: (value: string) => void;
   onReset: () => void;
 }) {
-  /* A refusal is the field's own error and takes the field's error styling;
-   * warnings sit under it in the warning colour, because the value they are
-   * about is applied and the window already shows what it did. */
+  /* A refusal is the field's own error and takes the field's error styling. */
   const note: ReactNode =
     warnings.length === 0 && !showToken && usedBy === undefined ? undefined : (
       <>
@@ -155,11 +139,7 @@ function Field({
       {spec.kind === "color" && (
         /* `<input type="color">` holds six digits and nothing else, so an
          * eight-digit hex shows here without its alpha and anything the picker
-         * cannot represent — `rgb(31 35 40 / 0.42)`, or a hex halfway through
-         * being typed — falls back to the control's own black. Dropping the
-         * swatch for those instead would move the field sideways under the
-         * cursor on every keystroke. The text field beside it is the value of
-         * record. */
+         * cannot represent. */
         <input
           type="color"
           aria-label={`Pick ${spec.name}`}
@@ -215,21 +195,7 @@ const RESERVED = [
  * `--timeline-` token. */
 const MEASURE = /^\d+(\.\d+)?(px|rem|em|ch)?$/;
 
-/**
- * What is wrong with a value, said rather than enforced.
- *
- * These are the four rules src/styles/tokens.test.ts fails the build over, and
- * a theme that ships has to pass all of them. An edit made here is one person's
- * palette on one machine, and the client is not the arbiter of what they can
- * read: the value applies and the sentence appears beside it. What is refused
- * instead of warned about is the one thing that is not a matter of taste, a
- * value that fetches — that check is `tokenProblem`, above.
- *
- * Anything `toHex` cannot read comes back with nothing said. Every function in
- * src/lib/theme/contrast.ts assumes six digits, and a comparison against NaN is
- * silently false, so a half-typed hex would otherwise stop the warnings rather
- * than pass them.
- */
+/** What is wrong with a value, said rather than enforced. */
 function warningsFor(
   token: string,
   value: string,

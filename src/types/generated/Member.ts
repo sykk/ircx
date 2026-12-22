@@ -2,19 +2,14 @@
 
 export type Member = { nick: string, account: string | null, 
 /**
- * Highest first. Only complete when `multi-prefix` is negotiated.
+ * Highest first.
  */
 prefixes: Array<string>, 
 /**
- * `None` is here. `Some` is away, and what is in it is the reason, which
- * is empty where the answer came from the `WHO` sent on joining: that
- * carries whether somebody is away and never why.
+ * `None` is here.
  */
 away: string | null, 
 /**
- * What somebody calls themselves. `None` is not knowing rather than not
- * having one: it arrives with an `extended-join`, in a `SETNAME`, in the
- * `WHOIS` the inspector asks for, or in the `WHO` a join sends for
- * everybody who was already there.
+ * What somebody calls themselves.
  */
 realname: string | null, };

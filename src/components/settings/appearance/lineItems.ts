@@ -6,13 +6,7 @@ import {
   type FormatKind,
 } from "@/lib/theme/classic";
 
-/**
- * A format as pieces a person can pick up and move.
- *
- * A format holds its spaces inside its words, as ` has joined `. A piece holds
- * the space in front of it instead, so moving one takes its own space along
- * and never leaves two together or none.
- */
+/** A format as pieces a person can pick up and move. */
 export type LineItem = { id: number; gap: string } & (
   | { kind: "words"; text: string; role: ClassicRole | null }
   | { kind: "field"; field: ClassicField }
@@ -91,7 +85,7 @@ export function moveItem(items: readonly LineItem[], from: number, to: number): 
   );
 }
 
-export type TimePlace = "start" | "end" | "none";
+type TimePlace = "start" | "end" | "none";
 
 /** Where a line has its time, or null where it is somewhere in the middle. */
 export function timePlaceOf(items: readonly LineItem[]): TimePlace | null {
@@ -108,7 +102,7 @@ export function withTimePlace(items: readonly LineItem[], place: TimePlace): Lin
   return moveItem(held, at === -1 ? held.length - 1 : at, place === "start" ? 0 : held.length - 1);
 }
 
-export type NickStyle = "none" | "angle" | "square" | "colon";
+type NickStyle = "none" | "angle" | "square" | "colon";
 
 export const NICK_STYLES: readonly { id: NickStyle; name: string }[] = [
   { id: "none", name: "None" },

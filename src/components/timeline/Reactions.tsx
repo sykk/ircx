@@ -26,9 +26,7 @@ const PILL = "flex items-center gap-1.5 rounded-full border px-2.5 py-[3px]";
  * against the same gap the picker is drawn with. */
 const PICKER_GAP = 4;
 
-/** The `+` menu with its emoji grid at full height. A number rather than a
- * measurement, because the grid is loaded on first use and the menu opens
- * before it is there to measure. */
+/** The `+` menu with its emoji grid at full height. */
 const MENU_HEIGHT = 384;
 
 const QUIET = "border-[var(--border-default)] bg-[var(--surface-raised)]";
@@ -41,18 +39,12 @@ function quickReactions(): string[] {
 interface Props {
   reactions: readonly Reaction[];
   ownNick: string | null;
-  /**
-   * Null when this message cannot be reacted to: the server has no
-   * `message-tags`, or nothing has named the message yet. The chips are then a
-   * record of what other people sent rather than a control.
-   */
+  /** Null when this message cannot be reacted to: the server has no
+   * `message-tags`, or nothing has named the message yet. */
   onToggle: ((emoji: string, active: boolean) => void) | null;
 }
 
-/**
- * A count on its own is a popularity metric. The names are the information and
- * arrive with the reaction, so every chip carries them.
- */
+/** A count on its own is a popularity metric. */
 export function Reactions({ reactions, ownNick, onToggle }: Props) {
   if (reactions.length === 0) return null;
 
@@ -70,13 +62,8 @@ export function Reactions({ reactions, ownNick, onToggle }: Props) {
   );
 }
 
-/**
- * Reactions on a classic line, written after the text the way the rest of the
- * line is set: `[+1 kip, you]`. The names are the information, so they are
- * written out rather than counted; the brackets are what a click toggles, as
- * a chip's border is. Yours are drawn in the accent, the way a chip you are in
- * is tinted.
- */
+/** Reactions on a classic line, written after the text the way the rest of the
+ * line is set: `[+1 kip, you]`. */
 export function ClassicReactions({ reactions, ownNick, onToggle }: Props) {
   if (reactions.length === 0) return null;
   return (
@@ -148,17 +135,7 @@ function Chip({
   );
 }
 
-/**
- * The controls that answer a message: reply to it, react to it, or both.
- *
- * The mockup draws no control at rest, so the pair appears with the pointer,
- * and with focus landing anywhere in the row — which makes a link or a reply
- * quote a route to it.
- *
- * They used to be laid over the far end of the measure to avoid taking room.
- * A long line then ran underneath them and could not be clicked, so they have
- * a column of their own and the room is reserved whether or not they are drawn.
- */
+/** The controls that answer a message: reply to it, react to it, or both. */
 export function RowControls({
   alone,
   onReply,
@@ -179,10 +156,7 @@ export function RowControls({
   const anchor = useRef<HTMLButtonElement>(null);
 
   // The timeline is the ceiling and floor: a pane's, so a split measures its
-  // own. Prefer the side with more room when neither fits the whole picker;
-  // otherwise a row near the composer opens underneath it and makes the reader
-  // scroll to reach the control they just opened. What does not fit comes off
-  // the emoji grid, which scrolls, so the row above it is never cut off.
+  // own.
   useLayoutEffect(() => {
     if (!open) return;
     const button = anchor.current;
@@ -200,7 +174,7 @@ export function RowControls({
     <span
       className={clsx(
         // `alone` is the pair in their own column, which appears with the
-        // pointer. The chips' own `+` sits among them and is always drawn.
+        // pointer.
         alone && !open && "hidden group-focus-within:block group-hover:block",
       )}
       onKeyDown={(event) => {
@@ -209,8 +183,7 @@ export function RowControls({
         setOpen(false);
         anchor.current?.focus();
       }}
-      // Tabbing or clicking away closes it. Leaving it open behind a pane the
-      // user has moved on from is a popover they have to come back to dismiss.
+      // Tabbing or clicking away closes it.
       onBlur={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
       }}
@@ -357,9 +330,7 @@ function chipNames(nicks: readonly string[], ownNick: string | null): string {
   return rest > 0 ? `${shown} +${rest}` : shown;
 }
 
-/** Arrival order, which is the order the protocol delivered them in. Your own
- * nick is written as `you`, so whether you are already in the list is legible
- * without matching your own name against it. */
+/** Arrival order, which is the order the protocol delivered them in. */
 function reactorNames(nicks: readonly string[], ownNick: string | null): string {
   const shown = nicks
     .slice(0, NAMES_SHOWN)

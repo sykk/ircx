@@ -103,9 +103,7 @@ mod tests {
                 .contains("verified TLS")
         );
 
-        // The host is no longer the question it was. Whether a network takes a
-        // registration is the capability's answer, and the session is what
-        // holds that; a name checked here would refuse servers that do.
+        // The host is no longer the question it was.
         config = libera();
         config.host = "irc.example.com".into();
         assert!(
@@ -127,9 +125,7 @@ mod tests {
                 .unwrap_err()
                 .contains("complete email address")
         );
-        // Empty is not malformed. A server that never asks for an address is
-        // the ordinary case, and the session refuses an empty one where the
-        // capability says it is required.
+        // Empty is not malformed.
         assert!(validate_registration(&config, "sable", "correct-horse", "").is_ok());
     }
 
@@ -208,8 +204,7 @@ mod tests {
     }
 
     /// `BufWriter::new`'s capacity, which decides which of the two error paths
-    /// a refused export takes. Not a guarantee std makes, so the two tests
-    /// below check where they land rather than assuming it.
+    /// a refused export takes.
     const BUFFER: usize = 8 * 1024;
 
     fn archived(index: usize) -> ChatMessage {
@@ -263,11 +258,6 @@ mod tests {
     /// A disk that is full raises `ENOSPC`; this asserts it arrives as
     /// `StorageFull` rather than proving only the wording from a constructed
     /// error kind.
-    ///
-    /// `/dev/full` answers every write with `ENOSPC`. This is the export short
-    /// enough that all of it is still in the buffer when the file is closed, so
-    /// the first write of the run is also the last and it fails at
-    /// `into_inner`.
     #[test]
     #[cfg(target_os = "linux")]
     fn a_full_disk_refusing_the_last_write_says_the_disk_is_full() {
@@ -280,9 +270,7 @@ mod tests {
     }
 
     /// The other half of the same fault, which is the one a real disk filling
-    /// mid-export takes: the buffer empties while `export_everything` is still
-    /// walking rows, so the error comes back through `gave_up` rather than
-    /// `into_inner`. Both have to say the same thing.
+    /// mid-export takes.
     #[test]
     #[cfg(target_os = "linux")]
     fn a_full_disk_refusing_a_write_partway_says_the_same_thing() {
@@ -294,12 +282,7 @@ mod tests {
         assert_eq!(said, "/dev/full could not be written: the disk is full");
     }
 
-    /// A disk that genuinely fills, which `/dev/full` is not: that refuses
-    /// every byte, where a real one takes what fits and stops. What the two
-    /// cannot both answer is what the failure leaves behind.
-    ///
-    /// `IRCX_SMALL_DISK` is a directory on a filesystem smaller than the export
-    /// — a tmpfs in a user namespace needs no privileges:
+    /// A disk that genuinely fills, unlike `/dev/full`. Run with:
     ///
     /// ```text
     /// unshare --user --map-root-user --mount sh -c '
@@ -334,8 +317,7 @@ mod tests {
     }
 
     /// The sentence above needs a disk that fills to reach it, and this reaches
-    /// the same branch without one: a destination that already holds bytes when
-    /// the export gives up.
+    /// the same branch without one.
     #[test]
     fn a_destination_holding_part_of_the_export_says_so() {
         let room = tempfile::tempdir().expect("a temp directory");
@@ -353,9 +335,7 @@ mod tests {
         );
     }
 
-    /// Nothing arrived, so there is nothing to go and look at. An empty file is
-    /// the `mkfifo` walk's case — the pipe exists and holds nothing — and a
-    /// missing one is a destination that was never opened.
+    /// Nothing arrived, so there is nothing to go and look at.
     #[test]
     fn a_destination_holding_nothing_says_it_could_not_be_written() {
         let room = tempfile::tempdir().expect("a temp directory");
@@ -377,9 +357,7 @@ mod tests {
 
     /// **The frame is decided by how far the export got, not by what is on
     /// disk.** A folder has a size, and so does a file that already existed and
-    /// was refused — in both the bytes are somebody else's. Deciding by the
-    /// destination alone would report this one as part-written and send the
-    /// reader looking for an export inside their own directory.
+    /// was refused.
     #[test]
     fn a_refused_destination_that_already_had_bytes_is_not_part_written() {
         let room = tempfile::tempdir().expect("a temp directory");

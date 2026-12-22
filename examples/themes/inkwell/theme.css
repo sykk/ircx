@@ -1,13 +1,4 @@
-/* Inkwell: a modern theme in sepia ink on a dark desk.
- *
- * Everything the built-ins are not, beyond colour: a serif face for what
- * people say, the conversation in a narrow centred column with a 12-hour time
- * on the far side, a hairline spine that runs unbroken through a group, names
- * in small capitals, square corners, dashed rules and a lot of air. Same
- * timeline, same window: only values.
- *
- * The nick palette is solved against these surfaces: hues 186-335, each at
- * 4.75:1 or better on every one of them, the mention tint included. */
+/* Inkwell: a modern theme in sepia ink on a dark desk. */
 
 :root {
   --surface-base: #1c1814;

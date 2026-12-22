@@ -1,8 +1,6 @@
 use ircx_ipc::Attachment;
 
-/// Trailing punctuation is far more likely to be the sentence's than the
-/// URL's. Closing brackets are handled separately so a link inside parentheses
-/// survives.
+/// Trailing punctuation is far more likely to be the sentence's than the URL's.
 const TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', '\'', '"', '*', '_'];
 
 pub fn ctcp(text: &str) -> Option<(&str, &str)> {
@@ -75,9 +73,7 @@ pub fn split_for_wire(text: &str, budget: usize) -> Vec<String> {
             end -= 1;
         }
         // A budget narrower than the first character still takes the whole
-        // character: a piece over budget beats a loop that never ends. The
-        // budget can genuinely be that small — `wire_budget` subtracts a
-        // server-sent hostmask from 510 and floors at one.
+        // character: a piece over budget beats a loop that never ends.
         if end == 0 {
             end = rest.chars().next().map_or(rest.len(), char::len_utf8);
         }
@@ -96,16 +92,6 @@ pub fn split_for_wire(text: &str, budget: usize) -> Vec<String> {
 }
 
 /// What a nickname is made of: `\w`, and the `[]\^{}|-` RFC 2812 allows.
-///
-/// A match butting up against one of these is part of a longer name rather than
-/// this one. `syk|away` is somebody else — the same person, but not the name
-/// they are being addressed by, and the badge going loud for it was the client
-/// answering a question nobody asked.
-///
-/// ASCII rather than Unicode alphanumerics, because the same rule is a regular
-/// expression on the other side of the app (`mentionPattern` in
-/// `src/store/selectors.ts`) and `\w` there is ASCII. Two implementations of one
-/// rule is what `fixtures/highlight.json` exists to hold together.
 fn nick_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '_' | '[' | ']' | '\\' | '^' | '{' | '}' | '|' | '-')
 }
@@ -127,27 +113,11 @@ pub fn mentions(text: &str, nick: &str) -> bool {
 
 /// Whether this line is worth raising for: the reader's nickname, or one of the
 /// words they added beside it.
-///
-/// A word is matched exactly as the nick is, which is the whole reason this
-/// defers to [`mentions`] rather than doing its own search. Adding `deploy`
-/// buys you the word-boundary rule and the case folding that a nickname
-/// already had, and nothing else — `redeployed` is not a match, for the same
-/// reason `sykk` does not mention `syk`.
 pub fn raises(text: &str, nick: &str, words: &[String]) -> bool {
     mentions(text, nick) || words.iter().any(|word| mentions(text, word))
 }
 
 /// Whether this sender is one whose lines never raise the reader.
-///
-/// A whole-name comparison rather than [`mentions`]: the reader named somebody,
-/// and `NickServ` is not `NickServ_`. Case folded without the network's
-/// CASEMAPPING, because `src/store/selectors.ts` answers this same question for
-/// the tint and the notification and has no casemapping to fold with — the two
-/// disagreeing about who is hushed would be worse than treating `bot[m]` and
-/// `bot{m}` as two names, which the reader can write both of.
-///
-/// Free rather than a method, so `fixtures/highlight.json` can hold both
-/// languages to it the way it holds them to `raises`.
 pub fn hushes(sender: &str, hushed: &[String]) -> bool {
     hushed.iter().any(|name| name.eq_ignore_ascii_case(sender))
 }
@@ -190,13 +160,7 @@ fn filename(url: &str) -> Option<String> {
 }
 
 /// Guessed from the extension so the UI knows whether a preview is even worth
-/// offering. Nothing is fetched to confirm it.
-///
-/// Only what `src-tauri/src/preview.rs` can actually render, which is why AVIF
-/// and SVG are absent: naming a type here that comes back as "not an image
-/// ircx can show" offers the reader an action that cannot work. SVG is excluded
-/// on purpose rather than unimplemented: it is a document with scripting, not a
-/// bitmap.
+/// offering.
 fn mime(url: &str) -> Option<String> {
     let name = filename(url)?.to_ascii_lowercase();
     let kind = match name.rsplit('.').next()? {
@@ -254,10 +218,6 @@ mod tests {
 
     /// Every case in `fixtures/highlight.json`, which `raises` in
     /// `src/store/selectors.ts` is held to as well.
-    ///
-    /// A case that passes here and fails there is the divergence the file
-    /// exists to catch: the badge counted a message the timeline drew nothing
-    /// in, or the other way round.
     #[test]
     fn the_shared_highlight_cases_hold() {
         let fixture: serde_json::Value =
@@ -324,8 +284,7 @@ mod tests {
     }
 
     /// `mime` is what the window offers a preview on, so it names only what the
-    /// previewer can render. A type it cannot is worse than none: the reader is
-    /// offered a fetch whose only possible answer is that it is not an image.
+    /// previewer can render.
     #[test]
     fn only_what_can_be_shown_is_given_a_type() {
         let typed = |url: &str| attachments(url).remove(0).mime;
@@ -348,7 +307,7 @@ mod tests {
         );
 
         // SVG is a document with scripting rather than a bitmap, and the
-        // previewer excludes it on purpose. AVIF is simply not implemented.
+        // previewer excludes it on purpose.
         assert_eq!(typed("https://e.invalid/a.svg"), None);
         assert_eq!(typed("https://e.invalid/a.avif"), None);
         assert_eq!(typed("https://e.invalid/an/article"), None);
@@ -384,10 +343,8 @@ mod tests {
     }
 
     /// A budget narrower than the first character used to loop forever: the
-    /// boundary walk reached zero, an empty piece was pushed, and `rest`
-    /// never shrank. The budget is real — `wire_budget` subtracts a
-    /// server-sent hostmask from the line and floors at one — so a hostile
-    /// `CHGHOST` plus one multibyte keystroke froze the session for good.
+    /// boundary walk reached zero, an empty piece was pushed, and `rest` never
+    /// shrank.
     #[test]
     fn a_budget_narrower_than_a_character_takes_the_character_whole() {
         assert_eq!(split_for_wire("é", 1), vec!["é"]);

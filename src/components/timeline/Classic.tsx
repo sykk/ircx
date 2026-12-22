@@ -37,9 +37,8 @@ export function useClassic(): ClassicTheme | null {
   });
 }
 
-/** More comings and goings than this in one run fold into a single digest
- * line, which opens on a click. Fewer are written out one line each, as an
- * irssi window writes them: a digest of two joins says less than the joins. */
+/** More comings and goings than this in one run fold into a single digest line,
+ * which opens on a click. */
 const PRESENCE_LINES = 4;
 
 /** Every row of a classic timeline is full width: a terminal log with a margin
@@ -80,13 +79,7 @@ function userhostOf(message: ChatMessage): string {
   return splitRawLine(message.raw)?.userhost ?? "";
 }
 
-/**
- * The fields of a system line, read from the IRC line it came from.
- *
- * The backend writes its own sentence into `text` for the modern timeline, and
- * a sentence is not something a format can take apart. `raw` is the line the
- * server sent, which says exactly who was kicked and what the modes were.
- */
+/** The fields of a system line, read from the IRC line it came from. */
 function systemFields(message: ChatMessage): Fields {
   const line = splitRawLine(message.raw);
   const params = line?.params ?? [];
@@ -114,7 +107,7 @@ function systemFields(message: ChatMessage): Fields {
       break;
     case "mode":
       // The backend sends one message per change, sent as the member it
-      // changed. The line says who set it and every change at once.
+      // changed.
       if (line !== null && params.length > 1) {
         fields.nick = line.nick;
         fields.modes = params.slice(1).join(" ");
@@ -196,16 +189,7 @@ function trimEdges(parts: { segment: Segment; text: string }[]) {
   );
 }
 
-/**
- * One classic line: the format's segments, each in its role, set in the
- * theme's layout.
- *
- * A line is three parts — the time, the head (`<@nick>`, `* nick`, `-!-`) and
- * the rest — and every layout is a choice of where they sit. `hang-text` keeps
- * a wrapped line under the start of the text, `hang-time` under the head, and
- * a nick column right-aligns the head in a fixed width, cut off rather than
- * widened so a long name never moves the text.
- */
+/** One classic line: the format's segments, each in its role, set in the theme's layout. */
 export function ClassicLine({
   segments,
   fields,
@@ -284,8 +268,7 @@ export function ClassicLine({
   const timeAt = parts.findIndex(
     (part) => part.segment.kind === "field" && part.segment.field === "time",
   );
-  // Only a message's body is "the text" a line hangs from. A topic line has a
-  // `{text}` too, but its head is the `-!-` like any other system line's.
+  // Only a message's body is "the text" a line hangs from.
   const textAt =
     body === undefined
       ? -1
@@ -294,7 +277,7 @@ export function ClassicLine({
             part.segment.kind === "field" && part.segment.field === "text",
         );
   // The time leads the line only where nothing about the message comes before
-  // it. After the name or the text it is drawn where the format put it.
+  // it.
   const leads =
     timeAt !== -1 && parts.slice(0, timeAt).every((part) => part.segment.kind !== "field");
   const afterTime = leads ? timeAt + 1 : 0;
@@ -368,10 +351,7 @@ export function ClassicLine({
   );
 }
 
-/** A run of speech, one line per message, through the same row the modern
- * timeline draws: replies, attachments, reactions, the row's controls and a
- * failed send keep working, and only the line itself is written from the
- * format. */
+/** A run of speech, one line per message, through the same row the modern timeline draws. */
 export function ClassicBlock({
   messages,
   classic,
@@ -464,11 +444,7 @@ function SystemLine({
   );
 }
 
-/**
- * A run of system lines, each written from its own format. One MODE line that
- * changed several people arrives as one message per person, all carrying the
- * same IRC line, so only the first of them is written.
- */
+/** A run of system lines, each written from its own format. */
 export function ClassicSystem({
   messages,
   classic,
@@ -601,8 +577,7 @@ export function ClassicDay({
   );
 }
 
-/** A format drawn inline, with no columns: the composer's prompt. `{target}`
- * there is the conversation, drawn as a channel is on a line. */
+/** A format drawn inline, with no columns: the composer's prompt. */
 export function ClassicText({ segments, target }: { segments: Segment[]; target: string }) {
   return (
     <>

@@ -3,9 +3,7 @@
 use super::*;
 
 impl SessionState {
-    /// Refused rather than sent where the capability is off: a `SETNAME` the
-    /// server has no command for comes back as an unknown-command numeric that
-    /// names it and explains nothing about the name.
+    /// Refused rather than sent where the capability is off.
     pub(super) fn cmd_setname(&mut self, args: &str) -> CommandOutcome {
         if args.is_empty() {
             return CommandOutcome::Rejected("`/setname <text>` needs a name".into());
@@ -21,15 +19,6 @@ impl SessionState {
     }
 
     /// Finishes a registration the server sent a code out for.
-    ///
-    /// A command rather than another field on the form, because the code
-    /// arrives by email some minutes later and the settings dialog is shut by
-    /// then. The account is optional and defaults to the nick, which is what it
-    /// is on every server that does not offer `custom-account-name`.
-    ///
-    /// There is no `/register` beside it on purpose: a command typed into the
-    /// composer is kept by the recall list, and a password does not belong
-    /// there. Registering stays on the form, which holds neither.
     pub(super) fn cmd_verify(&mut self, args: &str) -> CommandOutcome {
         if !self.caps.is_enabled(REGISTRATION) {
             return CommandOutcome::Rejected(format!(
@@ -49,11 +38,6 @@ impl SessionState {
     }
 
     /// Takes server operator.
-    ///
-    /// The password is a positional argument, so this is the one command here
-    /// that carries a secret. `redact` keeps it out of the raw log, and
-    /// `carriesACredential` in the composer keeps the line out of the recall
-    /// list, which is the same leak by a shorter route.
     pub(super) fn cmd_oper(&mut self, args: &str) -> CommandOutcome {
         let Some((name, password)) = args.split_once(' ') else {
             return CommandOutcome::Rejected("`/oper <name> <password>` needs both".into());
@@ -67,13 +51,6 @@ impl SessionState {
     }
 
     /// `/away` marks you away and `/back` is the only thing that clears it.
-    ///
-    /// Bare `/away` used to mean "back", which is how irssi and weechat read
-    /// it and is one command rather than two. It cannot stay that way and also
-    /// have a default reason: a client says it is back by sending `AWAY` with
-    /// nothing after it, so the bare form has to be one or the other. It is
-    /// the away half, because that is the one somebody types twenty times a
-    /// day and the one a stored reason is for.
     pub(super) fn cmd_away(&mut self, args: &str) -> CommandOutcome {
         let reason = match args.is_empty() {
             false => args.to_string(),
@@ -95,14 +72,6 @@ impl SessionState {
     }
 
     /// Stops hearing from somebody, or says who is already ignored.
-    ///
-    /// The list is the answer to no argument because that is the question a
-    /// bare `/ignore` asks. It is the one of the two that goes to the server
-    /// tab: who is ignored is a fact about the network, and the same list typed
-    /// in four channels would leave four copies of it in the archive. The
-    /// confirmation goes where it was typed, because the person who typed it is
-    /// reading there and the whole of what they will see otherwise is somebody
-    /// they were talking to going quiet.
     pub(super) fn cmd_ignore(&mut self, target: &str, args: &str) -> CommandOutcome {
         let Some(nick) = args.split_whitespace().next() else {
             let mut nicks = self.ignored.clone();
@@ -129,8 +98,7 @@ impl SessionState {
         CommandOutcome::Handled
     }
 
-    /// Hears from somebody again. What they said while ignored is gone rather
-    /// than hidden, so the note says so: nothing comes back.
+    /// Hears from somebody again.
     pub(super) fn cmd_unignore(&mut self, target: &str, args: &str) -> CommandOutcome {
         let Some(nick) = args.split_whitespace().next() else {
             return CommandOutcome::Rejected("`/unignore <nick>` needs a nickname".into());

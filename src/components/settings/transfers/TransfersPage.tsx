@@ -11,8 +11,7 @@ import { chooseFolder, ipc, reasonOr } from "@/lib/ipc";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import type { TransferSettings } from "@/types";
 
-/** What the form holds. The port range is two fields rather than one pair,
- * because a half-typed range has to survive being half-typed. */
+/** What the form holds. */
 interface Draft {
   directory: string;
   firstPort: string;
@@ -31,9 +30,7 @@ function toDraft(settings: TransferSettings): Draft {
   };
 }
 
-/** `null` where the range is refused, which the caller reports rather than
- * saves. Both fields empty is not a refusal: it is the operating system
- * choosing, which is the default. */
+/** `null` where the range is refused, which the caller reports rather than saves. */
 function portsOf(draft: Draft): { ports: [number, number] | null } | null {
   const first = draft.firstPort.trim();
   const last = draft.lastPort.trim();
@@ -45,15 +42,8 @@ function portsOf(draft: Draft): { ports: [number, number] | null } | null {
   return { ports: [from, to] };
 }
 
-/**
- * Where a file sent directly lands, and what this client can tell the other
- * side about reaching it.
- *
- * The address and the ports are one subject in two fields: DCC names an address
- * and a port in a message, and a client behind a router has neither to give.
- * The page says so rather than leaving somebody to find out when a transfer
- * times out.
- */
+/** Where a file sent directly lands, and what this client can tell the other
+ * side about reaching it. */
 export function TransfersPage({ onDone }: { onDone: () => void }) {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [busy, setBusyHere] = useState(false);

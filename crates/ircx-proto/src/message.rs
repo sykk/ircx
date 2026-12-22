@@ -16,8 +16,7 @@ pub struct Message {
     pub prefix: Option<Prefix>,
     pub command: Command,
     pub params: Vec<String>,
-    /// The line this message came from, minus the terminator. Not always what
-    /// `to_line` produces: escapes and trailing markers are normalised.
+    /// The line this message came from, minus the terminator.
     pub raw: String,
 }
 

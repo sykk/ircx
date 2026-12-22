@@ -2,7 +2,7 @@ import { NO_MATCH, canMatch, matchPositions, queryMask, scoreMatch } from "@/lib
 import type { TargetKey } from "@/store/keys";
 import { KIND_ORDER, type Candidate, type CandidateKind } from "./candidates";
 
-export interface Match {
+interface Match {
   /** Index into the candidate array `filterMatches` was given. */
   index: number;
   score: number;
@@ -25,11 +25,7 @@ export interface RankedGroup {
   results: RankedResult[];
 }
 
-/** Scores `query` against the candidates that survived `prior`.
- *
- * Adding a character can only remove matches, never add one, so each keystroke
- * rescores the previous survivors instead of the whole list. Backspacing or
- * pasting invalidates that, and the caller passes `null` to start over. */
+/** Scores `query` against the candidates that survived `prior`. */
 export function filterMatches(
   candidates: Candidate[],
   rawQuery: string,
@@ -57,10 +53,7 @@ export function filterMatches(
   return { query, matches };
 }
 
-/** Best first, then most recently visited, then by kind, then shortest label.
- *
- * Recency only separates equal scores: the issue asks for visited targets above
- * unvisited ones, not for a visited target to outrank a better name match. */
+/** Best first, then most recently visited, then by kind, then shortest label. */
 export function rankMatches(
   candidates: Candidate[],
   state: FilterState,

@@ -33,16 +33,8 @@ import { partsFor, type PartId } from "./parts";
 /** The parts of a classic line whose words and order the line builder sets. */
 const WRITTEN: ReadonlySet<PartId> = new Set(["nick", "time", "message", "system"]);
 
-/**
- * The controls beside the preview: the few that change a look the most, then
- * everything else behind Fine-tune. With a part of the preview picked, that
- * part's settings and colours stand in for all of them.
- *
- * Only what the theme in force answers to is offered. A classic theme writes
- * its lines from its own formats and reads none of the spine, layout, bracket
- * or width settings, and a control that changes nothing on the preview beside
- * it reads as broken.
- */
+/** The controls beside the preview: the few that change a look the most, then
+ * everything else behind Fine-tune. */
 export function Controls({
   theme,
   themeId,
@@ -70,8 +62,7 @@ export function Controls({
     <div className="flex min-w-0 flex-col gap-4 rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-raised)] p-4">
       {theme !== null && (
         /* Clicking the preview needs a pointer; this is the same choice for a
-           keyboard, and what says which part is being styled. It stays put
-           when the controls under it change, so focus has somewhere to be. */
+         * keyboard, and what says which part is being styled. */
         <div className="flex flex-col gap-1.5">
           <label htmlFor={pickerId} className="text-[12px] text-[var(--text-secondary)]">
             Styling
@@ -180,14 +171,7 @@ function FineTune({ modern }: { modern: boolean }) {
   );
 }
 
-/**
- * The accent, as seven values. The way to any other is *All colours*, below.
- *
- * Written as an override on the theme in force rather than as a setting of its
- * own, because that is what an accent is: one of the theme's tokens, and the
- * record is keyed by theme so a blue chosen against dark surfaces does not
- * follow the reader onto the light ones.
- */
+/** The accent, as seven values. */
 function AccentRow({
   theme,
   themeId,
@@ -224,9 +208,7 @@ function AccentRow({
               title={accent.name}
               onClick={() => choose(accent)}
               style={{ background: accent.base }}
-              /* One ring, drawn outside the swatch. Inside it would eat the
-                 colour the swatch exists to show, and a second ring in the
-                 accent would be the chosen colour marking itself. */
+              /* One ring, drawn outside the swatch. */
               className={clsx(
                 "h-6 w-6 rounded-[var(--radius-sm)] border border-[var(--border-default)]",
                 chosen && "outline outline-2 outline-offset-2 outline-[var(--text-primary)]",

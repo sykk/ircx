@@ -5,17 +5,8 @@ import { useAppStore } from "@/store";
 import { PreviewFigure, filenameOf, formatSize } from "./AttachmentLine";
 import { formatClock } from "./rows";
 
-/**
- * Links on a classic line, the way irssi set them: the URL written out whole
- * in the text, and ` [preview]` after one the previewer can show. A card under
- * the line would repeat a URL the line already carries, so a classic theme has
- * none; the image appears under the line only once the reader asks for it,
- * which is the same rule the card keeps (AGENTS.md: previews load on explicit
- * user action).
- *
- * The state is the message's rather than the link's because the offer is
- * inline in the text and the image is below it: two places, one fetch.
- */
+/** Links on a classic line, the way irssi set them: the URL written out whole
+ * in the text, and ` [preview]` after one the previewer can show. */
 
 interface Entry {
   preview: AttachmentPreview | null;
@@ -108,10 +99,7 @@ export function ClassicLinks({
   return <LinksContext.Provider value={value}>{children}</LinksContext.Provider>;
 }
 
-/**
- * ` [preview]` after a link the previewer can show, and nothing after one it
- * cannot. The words say what a click will do next.
- */
+/** ` [preview]` after a link the previewer can show, and nothing after one it cannot. */
 export function PreviewOffer({ url }: { url: string }) {
   const links = useClassicLinks();
   const attachment = links?.attachments.get(url);

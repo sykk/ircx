@@ -13,8 +13,7 @@ use crate::session::{Action, BatchState, GapPage, SessionState, UnreadAt};
 use crate::text;
 
 impl SessionState {
-    /// A message the server sent us. `text` is already unwrapped from any CTCP
-    /// framing; `kind` is what that framing turned it into.
+    /// A message the server sent us.
     pub(crate) fn chat_message(
         &self,
         source: &Message,
@@ -106,8 +105,7 @@ impl SessionState {
         }
     }
 
-    /// Nobody on the network said this. Used for a plugin's own output, which
-    /// would otherwise be archived as having been sent by the user.
+    /// Nobody on the network said this.
     fn nobody(&self) -> Sender {
         Sender {
             nick: self.config.name.clone(),
@@ -148,9 +146,7 @@ impl SessionState {
         }
     }
 
-    /// Buffers into an open batch, or emits it on its own. Nothing else may
-    /// emit `MessagesAppended`: a batch that leaked its lines one at a time
-    /// would render a history backfill as thousands of arrivals.
+    /// Buffers into an open batch, or emits it on its own.
     pub(crate) fn append(&mut self, message: ChatMessage) {
         if self.is_silenced(&message) {
             return;
@@ -167,7 +163,7 @@ impl SessionState {
         self.remember_newest(&message);
         let target = message.target.clone();
         // Some(false) is speech from somebody else that mentions nobody — the
-        // one case a rule could still raise. The host already raised the rest.
+        // one case a rule could still raise.
         let ask = match counted {
             Some(false) => vec![plugins::arrived(&message)],
             _ => Vec::new(),
@@ -188,16 +184,6 @@ impl SessionState {
     }
 
     /// Whether an ignored person is behind this row.
-    ///
-    /// Speech and the noise of coming and going, which is the whole of what
-    /// somebody asking not to hear from a person means. Not a kick, a mode or a
-    /// topic: those change the channel rather than say something, and somebody
-    /// kicked by a person they ignore still needs to see why.
-    ///
-    /// Here rather than in each handler because `chat_message` puts the actor
-    /// in `sender` for a join as much as for a sentence, so one test answers
-    /// for both. A line ircx wrote itself is not caught by it: those carry the
-    /// network's own name and a kind this does not name.
     fn is_silenced(&self, message: &ChatMessage) -> bool {
         if message.sender.is_self {
             return false;
@@ -220,28 +206,19 @@ impl SessionState {
     }
 
     /// Client output that belongs at a point in the conversation rather than at
-    /// the end of it. The timeline and the archive both file a message by its
-    /// timestamp, so this is the whole of what puts a row inside history.
-    ///
-    /// The stamp stays a local one: it is taken from a message the server sent
-    /// rather than read off this machine's clock, but nobody on the network said
-    /// this and a watermark must not be taken from it.
+    /// the end of it.
     pub(crate) fn note_at(&mut self, target: &str, kind: MessageKind, text: String, at: String) {
         let mut message = self.local_message(target, kind, text);
         message.timestamp = at;
         self.append(message);
     }
 
-    /// Client output of more than one line. The timeline draws a message as a
-    /// line, so each line is its own message; they arrive together.
+    /// Client output of more than one line.
     pub(crate) fn note_block(&mut self, target: &str, text: &str) {
         self.note_block_via(target, text, None);
     }
 
-    /// The same, naming the plugin that produced it. A plugin's answer is the
-    /// only text in a conversation that neither the client nor the server said,
-    /// and the sender it would otherwise inherit is the user's own — so the
-    /// name goes on and the sender comes off.
+    /// The same, naming the plugin that produced it.
     pub(crate) fn note_block_via(&mut self, target: &str, text: &str, via: Option<&str>) {
         let messages: Vec<ChatMessage> = text
             .lines()
@@ -368,10 +345,7 @@ impl SessionState {
         }
         let mut run: Vec<ChatMessage> = Vec::new();
         let live = batch.source == MessageSource::Live;
-        // Off the batch's own parameter rather than off what came inside it: a
-        // conversation the server has no history for answers with an empty
-        // batch, and that is exactly the case where the reader must not be left
-        // waiting on a first page that already came back (#486).
+        // Off the batch's own parameter rather than off what came inside it.
         if !live {
             if let Some(target) = batch.target.as_deref() {
                 let key = self.fold(target);
@@ -379,13 +353,7 @@ impl SessionState {
             }
         }
         // A page a reader scrolled back for rather than a gap the client is
-        // filling forward. The label is the only thing that tells them apart:
-        // both are `chathistory` batches naming the same conversation, and both
-        // can be in flight at once — a reconnect backfills a channel while
-        // somebody is reading up through it.
-        // With the label, what the reader called the ask: the batch goes out
-        // carrying it, so that a pane holding two page-backs can tell which of
-        // them this one answers (#540).
+        // filling forward.
         let paged_back = batch.label.as_ref().and_then(|label| {
             self.page_backs
                 .get(label)
@@ -397,12 +365,11 @@ impl SessionState {
         let paged_arrived = batch.messages.len() as u32;
         // Every conversation this batch touched, how much of it arrived and
         // where the page's two ends are, so each gap is closed once rather than
-        // per message — and a page that came back full is a page with more
-        // behind it.
+        // per message.
         let mut filled: Vec<(String, u32, GapPage)> = Vec::new();
         // What each conversation already held when this batch began, kept
         // because the loop below moves the mark forward as it goes and the
-        // question is about the mark before any of it arrived. See `was_missed`.
+        // question is about the mark before any of it arrived.
         let held_before: HashMap<String, Option<String>> = batch
             .messages
             .iter()
@@ -414,19 +381,11 @@ impl SessionState {
             .collect();
         for message in batch.messages {
             // A first page is not an interruption: it is a conversation the
-            // user has only just met, and none of it was theirs to miss. What
-            // fills a gap is the opposite — it is what they were not here for,
-            // which is what unread means. #223.
-            //
-            // A page somebody scrolled back to is neither. It is older than
-            // everything they have already read, so it can neither be unread
-            // nor be the start of a gap to keep walking forward through.
+            // user has only just met, and none of it was theirs to miss.
             let missed = !live && paged_back.is_none() && self.fills_a_gap(&message.target);
             // In a replay, only somebody in the conversation adds to what there
             // is to read — the same sentence the mention gate uses, and for the
-            // same case. Ergo narrates the reader's own comings and goings as
-            // messages from a service, and a badge counting those says five
-            // where three things were said. #221.
+            // same case.
             if live
                 || (missed
                     && self.in_conversation(&message.target, &message.sender.nick)
@@ -436,8 +395,8 @@ impl SessionState {
             }
             if missed {
                 // A server msgid names one message; an id minted here names
-                // nothing a server can resolve, so a page without one resumes on
-                // its timestamp. #253.
+                // nothing a server can resolve, so a page without one resumes
+                // on its timestamp.
                 let msgid = (!message.id_is_local).then(|| message.id.clone());
                 match filled
                     .iter_mut()
@@ -480,12 +439,7 @@ impl SessionState {
         self.flush_run(&mut run, live, answers);
         let limit = self.page_limit();
         for (target, arrived, page) in filled {
-            // Short of the limit is the end of the gap. Exactly the limit is the
-            // start of one that did not fit. #239.
-            //
-            // Either way round: a page short of the limit going backwards is a
-            // server that has run out of history to give, which is the end of
-            // what can be fetched as much as reaching the archive's watermark is.
+            // Short of the limit is the end of the gap.
             match arrived >= limit {
                 true => self.continue_gap(&target, &page),
                 false => {
@@ -498,9 +452,7 @@ impl SessionState {
             self.page_backs.remove(&label);
             // The same reading a gap's page gets: short of the limit is the
             // server's history running out, and a full page has another behind
-            // it. An empty batch is the answer to the only question the reader
-            // asked — there is nothing older — and it arrives here rather than
-            // leaving them waiting, which is what the label bought.
+            // it.
             let more = paged_arrived >= limit;
             self.actions.push(Action::PagedBack { label, more });
         }
@@ -512,9 +464,7 @@ impl SessionState {
         self.gap_fills.contains_key(&self.fold(target))
     }
 
-    /// Whether this nick is in the conversation. A roster that has not arrived
-    /// is not a channel nobody is in, so it answers yes; so does anything that
-    /// is not a channel, a query having only its two ends.
+    /// Whether this nick is in the conversation.
     fn in_conversation(&self, target: &str, nick: &str) -> bool {
         let Some(channel) = self.channels.get(&self.fold(target)) else {
             return true;
@@ -524,26 +474,6 @@ impl SessionState {
 
     /// Moves this conversation's watermark, which is where the next request for
     /// its gap starts.
-    ///
-    /// Only a message the server stamped moves it. The watermark is a point in
-    /// the server's own record and a client-stamped line is a point in this
-    /// machine's clock; letting one move the other means a fast clock asks for
-    /// the gap from after the messages in it, and they are missed for good.
-    /// Asking from too far back only re-fetches what the archive then refuses.
-    /// Whether a replayed message is one the reader was not here for, rather
-    /// than one they already have.
-    ///
-    /// A gap is asked for from the newest thing the conversation holds, and
-    /// `history::at` truncates that to the milliseconds the resume format
-    /// carries — deliberately, since "at worst asks again for a message already
-    /// held". The archive refuses the duplicate on the way in. The unread count
-    /// did not, so every reconnect handed the reader back the last thing they
-    /// had read and put a badge on it. #379.
-    ///
-    /// Strictly newer, which cuts the other way for a message sharing the exact
-    /// server timestamp of the last one read: it arrives, it is drawn, and it
-    /// is not counted. That is a millisecond collision against a badge that was
-    /// wrong on every reconnect, and it is the trade this takes.
     fn was_missed(
         &self,
         message: &ChatMessage,
@@ -565,13 +495,7 @@ impl SessionState {
         if message.timestamp_is_local {
             return;
         }
-        // Only what somebody said. A join or a quit is stamped like anything
-        // else, and the join that ends an outage is stamped after everything
-        // said during it — so a watermark that took it read the whole backlog
-        // as already held, and `was_missed` counted none of it. #565.
-        //
-        // It is what the watermark's readers mean as well: the gap is asked for
-        // from the last message, and a read marker names one.
+        // Only what somebody said.
         if !matches!(
             message.kind,
             MessageKind::Privmsg | MessageKind::Notice | MessageKind::Action
@@ -638,16 +562,10 @@ impl SessionState {
             return None;
         }
 
-        // A hushed sender's line is never loud, whatever it says. Asked here
-        // rather than inside `raises` because the question is about who spoke
-        // rather than about the text, and `raises` is the rule
-        // `fixtures/highlight.json` holds both languages to.
+        // A hushed sender's line is never loud, whatever it says.
         let highlight = !self.is_hushed(&message.sender.nick)
             && text::raises(&message.text, &self.nick, &self.highlight_words);
-        // Muted suppresses the badge going loud and nothing else. The answer
-        // returned below is the rule's, not the badge's: it is what keeps a
-        // notification rule from being asked about a message the host already
-        // raised, and mute is not the host changing its mind about that.
+        // Muted suppresses the badge going loud and nothing else.
         let quiet = self.is_muted(&key);
         let mut counted = false;
         let mut counted_highlight = false;
@@ -678,15 +596,12 @@ impl SessionState {
     }
 }
 
-/// The `msgid` a `+reply` names. Both spellings are read: the tag is ratified
-/// unprefixed, and clients written against the draft still send `+draft/reply`.
+/// The `msgid` a `+reply` names.
 pub(crate) fn reply_to(source: &Message) -> Option<String> {
     tag_value(source, &["+draft/reply", "+reply"])
 }
 
-/// The `+draft/react` value and whether it is being added. `None` when the
-/// message carries neither tag, or carries both: the specification forbids
-/// that pairing, and a line doing it says nothing that can be acted on.
+/// The `+draft/react` value and whether it is being added.
 pub(crate) fn reaction(source: &Message) -> Option<(String, bool)> {
     let added = tag_value(source, &["+draft/react", "+react"]);
     let removed = tag_value(source, &["+draft/unreact", "+unreact"]);

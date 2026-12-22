@@ -23,8 +23,7 @@ type Step = FormStep | "choose" | "connect";
 const FIRST = PUBLIC_NETWORKS[0] as PublicNetwork;
 
 /** Opens the flow on a form instead of the chooser, for the entry points that
- * already know which network they mean (#45). Back then leaves the flow, since
- * there is no chooser behind it to go back to. */
+ * already know which network they mean (#45). */
 export interface OnboardingStart {
   step: "server" | "advanced";
   draft: Draft;

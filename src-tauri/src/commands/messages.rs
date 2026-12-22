@@ -83,8 +83,7 @@ pub async fn set_typing(
 }
 
 /// What the inspector asks when it is opened on somebody whose real name is not
-/// known. Silent like `set_typing`: the answer arrives as a `MemberUpdated`,
-/// and a reader who is looking at a panel did not ask to read a whois.
+/// known.
 #[tauri::command]
 pub async fn look_up_member(
     app: State<'_, App>,
@@ -125,7 +124,7 @@ pub async fn set_draft(
 }
 
 /// Says something to a screen reader, which a live region in this window
-/// cannot. `crate::announce` has the why.
+/// cannot.
 #[tauri::command]
 pub async fn announce(window: tauri::WebviewWindow, message: String) -> Result<(), String> {
     if !message.is_empty() {

@@ -5,14 +5,7 @@ use super::*;
 impl SessionState {
     pub(super) fn handle_numeric(&mut self, code: u16, message: &Message) {
         // An answer to a typing notification is not an answer to the reader,
-        // and the label is what says which it is: a moderated channel refuses
-        // the notification the composer sends as they type, and `404` was being
-        // described as their message having been refused — twice a line, before
-        // they had sent one (#591).
-        //
-        // Only what this client labelled is claimed here. Without
-        // `labeled-response` a typing notification carries no label, nothing
-        // can be matched to it, and the sentence stays as it was.
+        // and the label is what says which it is.
         if message
             .tag("label")
             .is_some_and(|label| self.was_typing_notification(label))
@@ -21,22 +14,16 @@ impl SessionState {
         }
 
         // A refusal wearing a send's label belongs on the message it refuses,
-        // where the row draws the reason and offers the retry. It is not also a
-        // system row: that is the same sentence twice in one conversation, the
-        // second time detached from the line it is about — and where the
-        // message is a query's, the system row went to the server tab instead,
-        // so the conversation it failed in said nothing at all.
+        // where the row draws the reason and offers the retry.
         if self.fail_labelled_send(code, message) {
             return;
         }
 
-        // The first parameter of a numeric is our own nick; nothing below
-        // wants it. Borrowed, not cloned: a /list is tens of thousands of
-        // numerics through here.
+        // The first parameter of a numeric is our own nick; nothing below wants
+        // it.
         let params = message.params.get(1..).unwrap_or_default();
 
         // A whois nobody typed answers a panel rather than the server tab.
-        // What is wanted out of it is taken before this returns.
         if self.quiet_whois(code, params) {
             return;
         }
@@ -71,9 +58,7 @@ impl SessionState {
             RPL_LOCALUSERS | RPL_GLOBALUSERS => self.server_sentence(message),
             RPL_WHOWASUSER | ERR_WASNOSUCHNICK => self.on_whowas(code, params, message),
             RPL_ENDOFWHOWAS => self.on_end_of_whowas(params, message),
-            // The two numerics a whois and a whowas share. Inside a block they
-            // are about somebody who has gone, and the whois sentence for `312`
-            // would say they are connected.
+            // The two numerics a whois and a whowas share.
             RPL_WHOISSERVER | RPL_WHOISACTUALLY if self.inside_a_whowas(params) => {
                 self.on_whowas(code, params, message)
             }
@@ -100,8 +85,7 @@ impl SessionState {
             ERR_NICKNAMEINUSE => self.on_nick_refused(params, message, "is taken"),
             // As final as 433 while registering: without the same fallback the
             // session sat at `Registering` forever, no alternate tried and no
-            // failure declared. Registered, each describes a failed rename and
-            // falls through to the numeric's own sentence.
+            // failure declared.
             ERR_ERRONEUSNICKNAME if !self.registered => {
                 self.on_nick_refused(params, message, "was not accepted")
             }
@@ -116,10 +100,7 @@ impl SessionState {
                 self.account = Some(account.clone());
                 // 900 arrives for a NickServ login as readily as for SASL, so
                 // this is the one place a login the client had no part in
-                // overwrites what the client knows. Refusing to set the account
-                // outside SASL would leave everybody who identifies by hand
-                // reading "not signed in" while signed in; carrying the refusal
-                // forward says both true things instead. #390.
+                // overwrites what the client knows.
                 let refused = match &self.sasl {
                     SaslStatus::Failed { message } => Some(message.clone()),
                     _ => None,
@@ -167,10 +148,6 @@ impl SessionState {
 
         // A command ircx answers itself means here what it means in the
         // composer, and everything else is still a protocol line to send.
-        //
-        // It did not, and `/msg nickserv identify …` — the commonest line
-        // anybody puts here — went out as a literal `MSG`, which is not an IRC
-        // command. Libera answered 421 and the identify never happened. #269.
         for command in self.config.connect_commands.clone() {
             match crate::dispatch::connect_builtin(&command) {
                 Some(input) => {
@@ -193,15 +170,6 @@ impl SessionState {
     }
 
     /// Asks which conversations were spoken in while this client was away.
-    ///
-    /// Nobody joins a query — it exists because somebody spoke — so a private
-    /// message sent while ircx was closed leaves nothing to ask about, and
-    /// #220's on-join backfill never reaches it. This is the one request that
-    /// can find it. #237.
-    ///
-    /// Only with an archive to ask from. Without one there is no gap, only a
-    /// server's whole memory, and opening a conversation for everybody who ever
-    /// messaged this nick is not what "what did I miss" means.
     pub(super) fn find_missed_queries(&mut self) {
         if !self.caps.is_enabled("draft/chathistory") {
             return;
@@ -215,9 +183,7 @@ impl SessionState {
     }
 
     /// The network's `autojoin`, then whatever the user had joined by hand when
-    /// the connection went away. A channel joined by hand is remembered for the
-    /// session only: `autojoin` is a saved preference and a dropped socket is
-    /// not the user editing it.
+    /// the connection went away.
     pub(super) fn channels_to_join(&self) -> Vec<(String, Option<String>)> {
         let mut names: Vec<String> = self
             .config
@@ -241,8 +207,6 @@ impl SessionState {
             }
         }
         // The key each one was joined with, where this session still knows it.
-        // An `autojoin` entry gets one too: the saved list is names alone, and
-        // a channel named in both is still the channel with the key.
         names
             .into_iter()
             .map(|name| {
@@ -290,13 +254,7 @@ impl SessionState {
                     .map(|online| (self.fold(nick), online))
             })
             .collect();
-        // `archived` and `gap_fills` key on the same folded names — `restore`
-        // seeds them under the default fold before any 005 exists — but hold
-        // no original name to re-fold. The conversations supply it: every
-        // watermark belongs to one, and its value carries the name as spelt.
-        // Left under the old keys, a restored conversation's watermark was
-        // never found again — backfill saw no `since`, asked LATEST, and the
-        // gap-versus-first-sight distinction (#223) collapsed to first sight.
+        // `archived` and `gap_fills` key on the same folded names.
         let names: Vec<String> = self
             .channels
             .values()
@@ -353,10 +311,6 @@ impl SessionState {
 
     /// A numeric whose trailing text is already the whole sentence, and whose
     /// parameters are the same figures over again.
-    ///
-    /// `265` arrives as `2283 2496 :Current local users 2283, max 2496`, and
-    /// joining the parameters onto the sentence prints every number twice:
-    /// `2283 2496 Current local users 2283, max 2496`.
     pub(super) fn server_sentence(&mut self, message: &Message) {
         let Some(text) = message.params.last() else {
             return;
@@ -370,13 +324,6 @@ impl SessionState {
 
     /// Whether this numeric belongs to a whois the reader did not type, and so
     /// is to be read rather than drawn.
-    ///
-    /// Every whois numeric names the person it is about in its first parameter,
-    /// which is what identifies the block without listing the numerics a server
-    /// might answer with — `671` and `378` and whatever else it has. `318` ends
-    /// it. A server that answers a whois without one leaves the nick in the set
-    /// and goes on swallowing numerics about that person; nothing else gets in
-    /// there, because only a reader opening an inspector puts a name in it.
     pub(super) fn quiet_whois(&mut self, code: u16, params: &[String]) -> bool {
         let Some(who) = params.first() else {
             return false;
@@ -424,11 +371,6 @@ impl SessionState {
     }
 
     /// A `WHOWAS` reply: what the server remembers of somebody who has gone.
-    ///
-    /// Written apart from `on_whois` rather than beside it because two of these
-    /// numerics are the whois ones over again and say the opposite here. The
-    /// tense is the whole difference a reader needs: `was`, and where they were
-    /// last seen.
     pub(super) fn on_whowas(&mut self, code: u16, params: &[String], message: &Message) {
         let Some(who) = params.first().cloned() else {
             return;
@@ -467,10 +409,7 @@ impl SessionState {
         self.append(note);
     }
 
-    /// `369`. Libera answers a nickname it has never heard of with this and
-    /// nothing else — no `406` anywhere — so the end of the block is the only
-    /// place that can speak for one nothing came under, and a command that
-    /// answers with silence looks like one that failed.
+    /// `369`.
     pub(super) fn on_end_of_whowas(&mut self, params: &[String], message: &Message) {
         let Some(who) = params.first().cloned() else {
             return;
@@ -483,28 +422,12 @@ impl SessionState {
         self.append(note);
     }
 
-    /// What both ways of saying "never heard of them" come out as. A server
-    /// keeps its record for a while and then drops it, so this is about what
-    /// the server still holds rather than about who ever existed.
+    /// What both ways of saying "never heard of them" come out as.
     pub(super) fn forgotten(&self, who: &str) -> String {
         format!("{} remembers no nickname `{who}`", self.network_name())
     }
 
     /// A WHOIS reply, in a sentence rather than in the order it arrived.
-    ///
-    /// Every one of these puts its data before the server's trailing text, so
-    /// the fallback every unhandled numeric takes — join the parameters, append
-    /// the trailing — reads backwards. `330` came out as `syk brandn is logged
-    /// in as`, and `317` as `syk 477 1785604113 seconds idle, signon time`: two
-    /// unlabelled numbers, one of them a unix timestamp.
-    ///
-    /// Written here rather than in `numeric::describe` because the idle reply
-    /// needs the same clock `on_topic_who_time` uses, and because these read as
-    /// a block and are easier to keep consistent in one place.
-    ///
-    /// Anything not listed is left to the server's own words, which is the
-    /// right answer where the trailing text is already the whole sentence:
-    /// `671` says "is using a secure connection" and needs nothing from us.
     pub(super) fn on_whois(&mut self, code: u16, params: &[String], message: &Message) {
         let Some(who) = params.first() else { return };
         let sentence = match code {
@@ -569,17 +492,11 @@ impl SessionState {
     }
 
     /// Who set that topic and when, which the server sends straight after it.
-    ///
-    /// The seconds are turned into the same RFC 3339 the live path stores from
-    /// the `time` tag. They were kept as the raw epoch before, so one field
-    /// held two formats and whichever drew it would have shown a number half
-    /// the time.
     pub(super) fn on_topic_who_time(&mut self, params: &[String]) {
         let Some(name) = params.first() else { return };
         let key = self.fold(name);
         // Ergo sends the whole `nick!user@host` here and Libera sends a bare
-        // nick. The specification says "nick"; a mask in a sentence a person
-        // reads is noise either way.
+        // nick.
         let set_by = params
             .get(1)
             .map(|who| who.split('!').next().unwrap_or(who).to_string());
@@ -645,11 +562,7 @@ impl SessionState {
     }
 
     /// `322 <me> <channel> <users> :<topic>`, with the leading target already
-    /// stripped by the numeric dispatch — so the channel is the first parameter
-    /// here, not the second.
-    ///
-    /// Collected rather than shown: the user asked to find a channel, not to
-    /// read tens of thousands of lines.
+    /// stripped by the numeric dispatch.
     pub(super) fn on_list_reply(&mut self, params: &[String]) {
         if self.listing.len() >= MAX_LISTING {
             return;
@@ -664,8 +577,7 @@ impl SessionState {
         });
     }
 
-    /// `323`. The whole list goes at once, which is the difference between one
-    /// event and one per channel.
+    /// `323`.
     pub(super) fn on_list_end(&mut self) {
         let channels = std::mem::take(&mut self.listing);
         self.emit(IrcxEvent::ChannelsListed {

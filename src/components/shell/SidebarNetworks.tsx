@@ -41,19 +41,14 @@ type Row =
     }
   | { id: TargetKey; kind: "query"; query: Query; draft: boolean; pinned: boolean };
 
-/** One network's panel: the server's own row and every conversation on it.
- * Two networks both hosting a NickServ is what the flat list could not draw —
- * the queries section gathered every network's into one place, so two rows read
- * the same and neither said which server it was with. */
+/** One network's panel: the server's own row and every conversation on it. */
 interface Panel {
   header: Extract<Row, { kind: "network" }>;
   channels: Extract<Row, { kind: "channel" }>[];
   queries: Extract<Row, { kind: "query" }>[];
 }
 
-/** Modes that make a channel non-public: key, invite only, secret, private.
- * Only the flag token is inspected — a channel key is a mode parameter and may
- * itself contain any of those letters. */
+/** Modes that make a channel non-public: key, invite only, secret, private. */
 function isRestricted(channel: Channel): boolean {
   const flags = channel.modes.split(" ")[0] ?? "";
   return /[kisp]/.test(flags);
@@ -86,8 +81,7 @@ export function SidebarNetworks() {
   const setSidebarFilter = useAppStore((s) => s.setSidebarFilter);
 
   // The store's list selectors build a fresh array per call, which React's
-  // useSyncExternalStore treats as a changed snapshot; deriving here keeps the
-  // subscriptions on the stable record objects.
+  // useSyncExternalStore treats as a changed snapshot.
   const panels = useMemo<Panel[]>(() => {
     const out: Panel[] = [];
     const pinned = new Set(pinnedTargets);
@@ -235,8 +229,7 @@ export function SidebarNetworks() {
   }
 
   // A network row opens that network's console, which is the first place a
-  // person clicks when they want to know what the server said (#80). Collapse
-  // moved into the row's own menu.
+  // person clicks when they want to know what the server said (#80).
   function activate(row: Row) {
     if (row.kind === "network") {
       openConsole(row.network.id);
@@ -248,9 +241,7 @@ export function SidebarNetworks() {
   }
 
   /** Parts the channel if we are in it, drops it from the sidebar, and takes it
-   * out of the set a restart reopens — all of which `close_target` does. The
-   * events it sends are what remove the row, so nothing is dropped optimistically
-   * and a failure leaves the conversation where it was. */
+   * out of the set a restart reopens — all of which `close_target` does. */
   async function closeConversation(at: { network: string; target: string }) {
     setMenuFor(null);
     try {
@@ -260,9 +251,7 @@ export function SidebarNetworks() {
     }
   }
 
-  /** Picks a file and offers it to the person this query is with. The offer is
-   * drawn as a row in that conversation, which is where it is then watched and
-   * stopped, so nothing about it is reported here. */
+  /** Picks a file and offers it to the person this query is with. */
   async function offerFile(network: string, nick: string) {
     setMenuFor(null);
     try {
@@ -281,9 +270,7 @@ export function SidebarNetworks() {
     }
   }
 
-  /** Stops a network, or starts one that is stopped. A network that keeps
-   * failing is retrying, so what somebody reaching for this wants is the loop
-   * to end — `disconnect` is tolerant of a handle that has already gone. */
+  /** Stops a network, or starts one that is stopped. */
   async function toggleConnection(network: Network) {
     setMenuFor(null);
     const running = network.status.state !== "disconnected";
@@ -466,8 +453,7 @@ export function SidebarNetworks() {
 
       {Object.keys(networks).length === 0 ? (
         // Silent rather than empty-handed while the window is saying it could
-        // not read its own data: there may be a dozen networks configured, and
-        // this is the one thing on screen that would flatly deny it.
+        // not read its own data.
         startupFailed ? null : (
           <p className="px-3 py-2 text-[12px] text-[var(--text-muted)]">
             No networks configured.
@@ -750,16 +736,7 @@ function PinnedMark() {
   );
 }
 
-/**
- * Why a conversation is quiet, where somebody would go looking for it.
- *
- * The row is the answer to "why did this not go loud", and the settings window
- * only knows the conversation the client happened to be on when it opened. A
- * mute nobody can find is worse than no mute: the channel is simply broken.
- *
- * Beside the lock rather than instead of the badge — the count still rises, and
- * a muted conversation with unread messages has both things to say.
- */
+/** Why a conversation is quiet, where somebody would go looking for it. */
 function MutedMark() {
   return (
     <span className="text-[var(--text-faint)]" title="Muted" aria-label="Muted" role="img">
@@ -768,12 +745,8 @@ function MutedMark() {
   );
 }
 
-/**
- * Collapse, the protocol log, and the network's saved settings, all named in
- * words — #80 is a report that none of the three could be found. Hidden until
- * the row is hovered or holds focus, so a sidebar at rest stays the flat list
- * #28 asked for.
- */
+/** Collapse, the protocol log, and the network's saved settings, all named in
+ * words — #80 is a report that none of the three could be found. */
 function NetworkMenu({
   network,
   collapsed,
@@ -899,10 +872,7 @@ function NetworkMenu({
   );
 }
 
-/**
- * Closes a conversation or removes a network. Shown on hover and when the row
- * is selected, like the network row's overflow menu.
- */
+/** Closes a conversation or removes a network. */
 function CloseButton({
   label,
   tabbable,
@@ -938,10 +908,7 @@ function CloseButton({
  * new function every render, and the placing effect takes it as a dependency. */
 const anchorToRow = (menu: HTMLElement) => menu.parentElement;
 
-/**
- * What can be done to one conversation beyond the ×. Only closing, for now.
- * Reached from a right-click; the × is the direct route #121 asked for.
- */
+/** What can be done to one conversation beyond the ×. */
 function ConversationMenu({
   label,
   leaves,
@@ -953,8 +920,7 @@ function ConversationMenu({
   onSendFile,
 }: {
   label: string;
-  /** A channel is parted when it closes, which everyone in it sees. A query is
-   * closed privately, so the two do not read the same. */
+  /** A channel is parted when it closes, which everyone in it sees. */
   leaves: boolean;
   pinned: boolean;
   open: boolean;
@@ -962,18 +928,15 @@ function ConversationMenu({
   onTogglePinned: () => void;
   onClose: () => void;
   /** Absent for a channel: a file is offered to one person, and a channel row
-   * names a room rather than somebody to offer it to. This is the only way in
-   * for a query, which draws no header of its own to put a control in. */
+   * names a room rather than somebody to offer it to. */
   onSendFile?: (() => void) | undefined;
 }) {
   /* The row this was right-clicked on, which is the menu's own parent and the
-   * full width of the sidebar. Called before the early return below, hooks
-   * being hooks. */
+   * full width of the sidebar. */
   const menu = useHangingMenu(open, anchorToRow);
 
   /* A right-click leaves focus where it was, so the menu's own key handler
-   * never sees Escape and the only way out was to pick something. Both routes
-   * out are the window's, as the pointer menu's are. */
+   * never sees Escape and the only way out was to pick something. */
   useEffect(() => {
     if (!open) return;
     const closeOutside = (event: PointerEvent) => {

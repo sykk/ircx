@@ -11,31 +11,12 @@ import { ClosePaneButton } from "./ClosePaneButton";
 import { HeaderButton } from "./HeaderButton";
 import { ClearIcon, OverflowIcon, SearchIcon } from "./icons";
 
-/**
- * What a private conversation is called, and what can be done with it.
- *
- * A query had no header at all: the pane was a timeline and a composer, and the
- * only thing naming it was the composer's placeholder, which goes as soon as
- * anybody types. Two queries side by side were then indistinguishable.
- *
- * It is not `ChannelHeader` with the channel parts hidden. Half of that header
- * is about a room — the member count, the roster toggle, the topic banner, the
- * invite form — and a conversation with one person has none of those. What the
- * two share is the row they sit in and the buttons they draw, which is what
- * `HeaderButton` and `ClosePaneButton` already are; `ConsoleHeader` is a third
- * header on the same terms.
- *
- * There is no catch-up here, and its absence is the deliberate part. Catch-up
- * keeps the unread messages that mention you, answer you, or were reacted to.
- * In a channel that is the difference between what was said and what was said
- * to you; in a query everything was said to you, and filtering on a nick that
- * mostly is not typed would hide the conversation rather than summarise it.
- */
+/** What a private conversation is called, and what can be done with it. */
 export function QueryHeader({ view }: { view: ViewId | null }) {
   const query = useQueryForView(view);
   const network = useNetwork(query?.network);
   // The nick carries the focus indicator, so an unfocused pane reads a step
-  // quieter. With one pane there is nothing to tell apart.
+  // quieter.
   const focused = useAppStore((s) => s.viewOrder.length < 2 || s.activeViewId === view);
   const dcc = useAppStore((s) => s.features.dcc);
   const ignored = useAppStore((s) => (query ? (s.ignored[query.network] ?? EMPTY) : EMPTY));

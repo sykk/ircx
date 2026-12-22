@@ -64,7 +64,7 @@ function buildCatalog(): void {
   }
 }
 
-/** Every emoji Emoji Mart ships for Unicode 15. Built once on first use. */
+/** Every emoji Emoji Mart ships for Unicode 15. */
 export function allEmojis(): readonly EmojiEntry[] {
   if (!catalog) buildCatalog();
   return catalog!;

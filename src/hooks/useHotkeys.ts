@@ -16,9 +16,8 @@ import type { ActiveTarget, AppState, ViewId } from "@/store/types";
 const HISTORY_CAP = 100;
 
 /** Returning `false` declines the chord: the event keeps its default and
- * reaches whatever else is listening. Escape uses this so the composer still
- * sees it when no overlay is open. */
-export type HotkeyHandler = (arg: number | undefined) => boolean | void;
+ * reaches whatever else is listening. */
+type HotkeyHandler = (arg: number | undefined) => boolean | void;
 export type HotkeyHandlers = Partial<Record<ActionId, HotkeyHandler>>;
 
 export function useHotkeys(
@@ -54,7 +53,7 @@ export function useHotkeys(
   }, [map]);
 }
 
-/** The default table wired to the store. Mount once, at the shell root. */
+/** The default table wired to the store. */
 export function useAppHotkeys(bindings: readonly Binding[] = DEFAULT_BINDINGS): void {
   const history = useRef<{ entries: TargetKey[]; index: number }>({
     entries: [],
@@ -85,9 +84,7 @@ export function useAppHotkeys(bindings: readonly Binding[] = DEFAULT_BINDINGS): 
   const handlers = useMemo<HotkeyHandlers>(() => {
     const go = (key: TargetKey | undefined) => {
       if (!key) return;
-      // Walking the target list moves the pane you are in. `showTarget` would
-      // throw focus across the window mid-cycle, which is not what a chord
-      // that steps through a list means.
+      // Walking the target list moves the pane you are in.
       useAppStore.getState().setActive(splitTargetKey(key));
     };
 
@@ -176,15 +173,13 @@ export function useAppHotkeys(bindings: readonly Binding[] = DEFAULT_BINDINGS): 
   useHotkeys(handlers, bindings);
 }
 
-/** Focuses a pane and takes the caret with it. Moving the store's focus alone
- * would leave the next keystroke going to the pane the user just left. */
+/** Focuses a pane and takes the caret with it. */
 function focusPane(id: ViewId): void {
   useAppStore.getState().focusView(id);
   document.querySelector<HTMLTextAreaElement>(`[data-view="${id}"] textarea`)?.focus();
 }
 
-/** Position to count from. With nothing active, stepping forward starts before
- * the first target and stepping back starts after the last. */
+/** Position to count from. */
 function startIndex(state: AppState, order: TargetKey[], delta: number): number {
   const active = activeTarget(state);
   const at = active ? order.indexOf(targetKey(active.network, active.target)) : -1;
@@ -192,8 +187,7 @@ function startIndex(state: AppState, order: TargetKey[], delta: number): number 
   return delta > 0 ? -1 : order.length;
 }
 
-/** Where the focused view is looking. The hook form lives in `@/store/selectors`;
- * everything here works off a snapshot rather than a subscription. */
+/** Where the focused view is looking. */
 function activeTarget(state: AppState): ActiveTarget | null {
   const view = state.activeViewId ? state.views[state.activeViewId] : undefined;
   if (!view || !view.network) return null;

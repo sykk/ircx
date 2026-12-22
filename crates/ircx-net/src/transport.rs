@@ -23,15 +23,11 @@ pub struct ConnectionConfig {
     pub host: String,
     pub port: u16,
     pub tls: bool,
-    /// `false` accepts any certificate the server offers. It is a per-network
-    /// opt-in for self-signed servers, never a fallback: `Default` sets it
-    /// `true` and a failed handshake stays failed.
+    /// `false` accepts any certificate the server offers.
     pub tls_verify: bool,
     pub socks5_proxy: Option<String>,
     /// A PEM file holding the certificate to present and the key that signs for
-    /// it. What SASL EXTERNAL authenticates with, and read at connect time
-    /// rather than held in memory, so replacing an expired one takes a
-    /// reconnect rather than a restart.
+    /// it.
     pub client_certificate: Option<PathBuf>,
     /// Covers name resolution, the TCP connect, and the TLS handshake together.
     pub connect_timeout: Duration,
@@ -58,8 +54,7 @@ pub enum TransportEvent {
     Disconnected { reason: DisconnectReason },
 }
 
-/// A queued line and the ticket the caller knows it by. The ticket means
-/// nothing here beyond being the number reported once the line is written.
+/// A queued line and the ticket the caller knows it by.
 struct Outbound {
     line: String,
     ticket: u64,
@@ -71,9 +66,7 @@ pub struct LineSender {
 }
 
 impl LineSender {
-    /// Queues a line for sending. The terminator is added here; the rate
-    /// limiter may hold the line back, so returning does not mean it is on the
-    /// wire. `Transport::written` reaching `ticket` is what means that.
+    /// Queues a line for sending.
     pub async fn send(&self, line: impl Into<String>, ticket: u64) -> Result<(), NetError> {
         let line = line.into();
         if line.contains(['\r', '\n']) {
@@ -160,15 +153,12 @@ impl Transport {
         }
     }
 
-    /// The highest ticket written to the socket. It only ever rises, so a
-    /// reader that misses a change has missed nothing: every ticket at or below
-    /// what it reads has been written.
+    /// The highest ticket written to the socket.
     pub fn written(&self) -> watch::Receiver<u64> {
         self.written.clone()
     }
 
-    /// Closes the socket. Sends nothing first: QUIT is the caller's to send,
-    /// and to wait for, before calling this.
+    /// Closes the socket.
     pub async fn shutdown(&mut self) {
         let _ = self.stop.send(Some(DisconnectReason::Shutdown));
         for task in self.tasks.drain(..) {
@@ -432,10 +422,7 @@ async fn write_task(
 
         let mut frame = queued.line.into_bytes();
         frame.extend_from_slice(b"\r\n");
-        // The flush is load-bearing on the TLS path: `write_all` only hands
-        // the line to rustls, and when the socket was not ready the
-        // ciphertext waits in its buffer for the next write — which for a
-        // lone PONG on an idle queue is never. Plain TCP flushes for free.
+        // The flush is load-bearing on the TLS path.
         let sent = async {
             writer.write_all(&frame).await?;
             writer.flush().await
@@ -446,9 +433,6 @@ async fn write_task(
             break;
         }
         // After the write, so a mark that has moved is a line that went out.
-        // A `watch` rather than an event because the writer must never block on
-        // the reader: the reader is what drains `outbound`, and a writer waiting
-        // on a full event queue would be waiting for itself.
         let _ = written.send(queued.ticket);
     }
 

@@ -1,23 +1,4 @@
 //! The archive, written from somewhere other than the connection.
-//!
-//! `Store` is one SQLite connection behind a mutex, shared by every network and
-//! by every command the window runs. Before #410 the connection task took that
-//! mutex itself on the path that reads the socket, so exporting an archive
-//! stopped the client hearing anything for as long as the export took — the
-//! delay measured as the operation, not a fraction of it, in
-//! `tests/archive_lock.rs`.
-//!
-//! So the writes go to one task per network instead, and the connection hands
-//! them over rather than doing them. What the connection waits for now is a
-//! channel send, and the only thing that waits for the archive is a read that
-//! has to see what was just said.
-//!
-//! **Order is the whole contract.** An update reaches a row its insert put
-//! there, a note is written against a message the archive already holds, and a
-//! reaction names one too. Every one of those went through `flush_archive()`
-//! before, and goes through this queue now — a mutation that skipped it would
-//! be a `update_message` on a row that is not there yet, which SQLite answers by
-//! doing nothing at all.
 
 use std::sync::Arc;
 
@@ -27,11 +8,6 @@ use tokio::sync::{mpsc, oneshot};
 use tracing::warn;
 
 /// How many changes may be waiting before the connection has to wait too.
-///
-/// It is a bound rather than a drop: an archive that quietly loses what was
-/// said is worse than a client that pauses. Reaching it means the archive has
-/// been busy for a very long time — an export of something enormous — and at
-/// that point the old behaviour, waiting, is the honest one.
 const QUEUE: usize = 4096;
 
 /// One change to the archive, applied in the order it was asked for.
@@ -78,8 +54,7 @@ enum Change {
     Drained(oneshot::Sender<()>),
 }
 
-/// A handle on the writer. Cloning is cheap and every clone writes in the same
-/// order, which is what the annotator's note depends on.
+/// A handle on the writer.
 #[derive(Clone)]
 pub(crate) struct Archive {
     changes: mpsc::Sender<Change>,
@@ -96,7 +71,7 @@ impl Archive {
 
     async fn ask(&self, change: Change) {
         // A closed queue means the writer is gone, which happens on shutdown
-        // and nowhere else. Nothing left to write it to and nothing to say.
+        // and nowhere else.
         let _ = self.changes.send(change).await;
     }
 
@@ -129,9 +104,7 @@ impl Archive {
         .await;
     }
 
-    /// Behind the insert, through the same queue: a message redacted in the
-    /// same breath it arrived in has to find the row, and the row is written
-    /// by the job in front of this one.
+    /// Behind the insert, through the same queue.
     pub(crate) async fn redact(&self, network: NetworkId, message: String, by: String) {
         self.ask(Change::Redact {
             network,
@@ -179,10 +152,6 @@ impl Archive {
     }
 
     /// Waits for everything asked for so far to be written.
-    ///
-    /// What a read calls when it has to see what just arrived — a plugin being
-    /// handed the conversation, and the last write before a session ends.
-    /// Nothing on the path that reads the socket calls this.
     pub(crate) async fn drained(&self) {
         let (done, wait) = oneshot::channel();
         self.ask(Change::Drained(done)).await;
@@ -191,8 +160,7 @@ impl Archive {
 }
 
 /// Consecutive arrivals are written together, so a burst costs one transaction
-/// rather than one per line — which is what `ARCHIVE_BATCH` bought before, at
-/// the price of holding messages on the connection task.
+/// rather than one per line.
 fn write_until_closed(store: &Store, mut queue: mpsc::Receiver<Change>) {
     while let Some(change) = queue.blocking_recv() {
         let mut batch = match change {

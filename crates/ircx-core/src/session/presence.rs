@@ -4,9 +4,6 @@ use super::*;
 
 impl SessionState {
     /// The window reporting whether the reader is still at it.
-    ///
-    /// What counts as being at it is the window's question — it is where the
-    /// keyboard is — and what to do about the answer is this one's.
     pub fn on_idle(&mut self, idle: bool) -> Vec<Action> {
         self.idle = idle;
         self.follow_idle();
@@ -14,12 +11,6 @@ impl SessionState {
     }
 
     /// Says away, or comes back, where the idle timer is what decided it.
-    ///
-    /// An away the reader typed is left alone in both directions: going idle
-    /// does not overwrite the reason they wrote, and touching the keyboard
-    /// afterwards does not cancel it. `/back` while still idle is the same
-    /// bargain read the other way — it is an explicit "I am here", so this
-    /// leaves them here until they go idle again.
     pub(super) fn follow_idle(&mut self) {
         if !self.registered {
             return;
@@ -119,12 +110,6 @@ impl SessionState {
     }
 
     /// Records that this nick was heard from, which is what takes back a quit.
-    ///
-    /// `online` latched: it was set once when the query was created and
-    /// cleared on `QUIT`, so somebody who quit and came back stayed marked
-    /// gone for the rest of the session. It is only ever false because a quit
-    /// was seen and nothing has been heard since — a restored query has no
-    /// evidence either way and is not called offline on a guess.
     pub(super) fn mark_online(&mut self, nick: &str) {
         let key = self.fold(nick);
         let Some(query) = self.queries.get_mut(&key) else {

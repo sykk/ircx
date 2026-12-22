@@ -5,27 +5,17 @@ import { useAppStore } from "@/store";
 import { useRawLog } from "@/store/selectors";
 import type { ViewId } from "@/store/types";
 
-/** One unwrapped line at 11px on 1.6 leading. Lines that wrap are measured. */
+/** One unwrapped line at 11px on 1.6 leading. */
 const LINE_HEIGHT = 18;
 
 /** How close to the end still counts as following it. */
 const STUCK_PX = 24;
 
-/**
- * Every line the client and the server exchanged, in order. The store already
- * marks direction and caps the buffer; this is the window onto it.
- *
- * Virtualised, because the buffer holds two thousand lines and a `LIST` writes
- * to it faster than a person can read — #119, where drawing every line on every
- * arrival froze the window hard enough to need the process killed. `Timeline`
- * and `MemberList` were already virtualised; this was the list that was not.
- */
+/** Every line the client and the server exchanged, in order. */
 export function RawLog({ view, network }: { view: ViewId | null; network: string }) {
   const lines = useRawLog(network);
   const scrollRef = useRef<HTMLDivElement>(null);
-  // Read once, the way the timeline reads its own: from the restore onwards the
-  // scroller owns the position, and a subscription would fight every scroll
-  // event with a stale value.
+  // Read once, the way the timeline reads its own.
   const restoreTo = useRef(
     view === null ? null : (useAppStore.getState().rawAnchor[view] ?? null),
   );
@@ -51,10 +41,7 @@ export function RawLog({ view, network }: { view: ViewId | null; network: string
   }, [lines]);
 
   // Re-asserted every render until it lands, for the reason the timeline's own
-  // restore is (#307): a rebuilt pane is measured before it is laid out, so the
-  // first attempt often has no room to scroll in, and the virtualiser goes on
-  // moving the scroller as it measures lines for real. Once the line is at the
-  // top this does nothing, so the loop settles when the measurements do.
+  // restore is (#307).
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const line = restoreTo.current;
@@ -76,7 +63,7 @@ export function RawLog({ view, network }: { view: ViewId | null; network: string
       role="log"
       aria-label="Raw protocol log"
       // Anything that moves the scroller by hand, rather than `scroll` itself,
-      // which the restore above also raises. The reader has the pane now.
+      // which the restore above also raises.
       onWheel={takeOver}
       onPointerDown={takeOver}
       onKeyDown={takeOver}
@@ -84,15 +71,11 @@ export function RawLog({ view, network }: { view: ViewId | null; network: string
         const el = scrollRef.current;
         if (!el) return;
         // A pane waiting to be put back sits at the top because nothing has
-        // moved it yet, not because anybody read their way there — recording
-        // that would overwrite the line it is being put back to (#307).
+        // moved it yet, not because anybody read their way there.
         if (restoreTo.current !== null) return;
         following.current = el.scrollHeight - el.scrollTop - el.clientHeight < STUCK_PX;
         if (view === null) return;
-        // The line at the top of the screen, not the offset it sits at: a
-        // rebuilt pane comes back a different width, and a line that wrapped at
-        // one width does not at another. Following the tail names no line — it
-        // wants whatever is newest, which is what `null` says.
+        // The line at the top of the screen, not the offset it sits at.
         const top = following.current
           ? null
           : (virtualizer.getVirtualItemForOffset(el.scrollTop)?.index ?? null);

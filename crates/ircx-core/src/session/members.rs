@@ -4,9 +4,7 @@ use super::*;
 
 impl SessionState {
     /// Like the other channel replies below it, this one only updates a channel
-    /// the session already holds. `NAMES`, `TOPIC` and `MODE` can all be asked
-    /// about a channel we are not in, and an answer to one of those is not a
-    /// reason to put it in the user's channel list.
+    /// the session already holds.
     pub(super) fn on_names(&mut self, params: &[String]) {
         let Some(name) = params.get(1) else { return };
         let entries = params.get(2).cloned().unwrap_or_default();
@@ -68,19 +66,6 @@ impl SessionState {
     }
 
     /// One question per join, asked for everybody who was already there.
-    ///
-    /// `NAMES` arrives with the join and carries the prefixes and nothing else.
-    /// Who is away comes from `away-notify`, which speaks only for somebody who
-    /// moves while this client is watching, and an account and a real name come
-    /// from an `extended-join`, which speaks only for somebody who arrives after
-    /// it. Everybody already in the channel was drawn here, signed in to
-    /// nothing and called nothing, and stayed that way until they went away
-    /// again. A `WHO` is the one question that answers for all of them. #677.
-    ///
-    /// Sent unconditionally, on every join and so on every rejoin: what a
-    /// reconnect into twenty channels costs is twenty lines through the same
-    /// pacing every other line goes through, and a roster nobody asked about is
-    /// a roster that is wrong for as long as nobody moves.
     pub(super) fn ask_who(&mut self, channel: &str) {
         let Some(line) = who::request(channel, self.isupport.whox) else {
             return;
@@ -90,21 +75,11 @@ impl SessionState {
     }
 
     /// Whether a `WHO` reply is an answer to the one sent on joining.
-    ///
-    /// A reply naming any other channel is the server answering somebody who
-    /// typed a `WHO`, and goes to the server tab where a typed one has always
-    /// printed.
     pub(super) fn asked_who(&self, channel: &str) -> bool {
         self.pending_who.contains(&self.fold(channel))
     }
 
     /// What a `WHO` said about one member, folded into the one already held.
-    ///
-    /// Never a new member. `NAMES` is the roster and arrives first, so a reply
-    /// about somebody outside it has nowhere to go, and the whole run is drawn
-    /// once at `315` rather than a member at a time: a channel with a thousand
-    /// people in it is a thousand replies, and each of them an event of its own
-    /// would be a join that redrew the member list a thousand times.
     pub(super) fn take_who(&mut self, reply: who::Reply) {
         let key = self.fold(&reply.channel);
         let folded = self.fold(&reply.nick);
@@ -118,8 +93,7 @@ impl SessionState {
         match reply.away {
             // A `WHO` says whether somebody is away and never why, so a reason
             // an `AWAY` already gave is kept rather than blanked to an away
-            // with nothing on it. `Some("")` is what the member list already
-            // draws as away with no reason given.
+            // with nothing on it.
             Some(true) => {
                 member.away.get_or_insert_with(String::new);
             }
@@ -315,9 +289,7 @@ impl SessionState {
                     let folded = self.isupport.casemapping.fold(&new_nick);
                     channel.members.insert(folded.clone(), member);
                     // The roster is a list of names, so re-keying it here is
-                    // only half the change: without this the old name is left
-                    // beside the new one, and the part or quit that follows
-                    // names the new one and takes only that away.
+                    // only half the change.
                     self.emit(IrcxEvent::MemberRemoved {
                         network: self.config.network.clone(),
                         channel: name.clone(),
@@ -371,9 +343,7 @@ impl SessionState {
     }
 
     /// Somebody else's goes on their roster entry and draws no row: a name
-    /// changing is not a thing that happened in the conversation. Your own is
-    /// the sentence below, because you typed a command and it is the only
-    /// answer you get.
+    /// changing is not a thing that happened in the conversation.
     pub(super) fn handle_setname(&mut self, message: &Message) {
         let Some(realname) = message.param(0).map(str::to_string) else {
             return;

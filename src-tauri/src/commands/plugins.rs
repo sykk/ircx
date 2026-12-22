@@ -31,8 +31,7 @@ pub async fn set_plugin_grants(
     app.set_plugin_grants(&plugin, grants).await
 }
 
-/// `value` of `None` clears the setting. A secret is written and never read
-/// back: the answer says it is set.
+/// `value` of `None` clears the setting.
 #[tauri::command]
 pub async fn set_plugin_setting(
     app: State<'_, App>,
@@ -49,8 +48,7 @@ pub async fn plugin_actions(app: State<'_, App>) -> Result<Vec<ComposerAction>, 
 }
 
 /// `files` are what the user picked in the dialogue the composer opened, or
-/// dropped on it, and only for an action that picks files. They are checked
-/// to be files here, and the plugin is handed them by handle, never by path.
+/// dropped on it, and only for an action that picks files.
 #[tauri::command]
 pub async fn press_plugin_action(
     app: State<'_, App>,

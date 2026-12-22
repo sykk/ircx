@@ -5,12 +5,10 @@ import type { ThemeFaces } from "./typography";
 export type Appearance = "light" | "dark";
 
 /** How a theme writes the conversation out: as runs of prose, or one line per
- * event from the formats in its `classic` section. docs/design/themes.md. */
+ * event from the formats in its `classic` section. */
 export type ThemeKind = "modern" | "classic";
 
-/** `theme.json`. Everything the picker shows, plus the one thing a stylesheet
- * cannot say for itself: whether the window's native widgets should be drawn
- * light or dark. */
+/** `theme.json`. */
 export interface ThemeManifest {
   name: string;
   author: string;
@@ -19,20 +17,15 @@ export interface ThemeManifest {
   /** `modern` when theme.json leaves it out, so every theme written before
    * the field existed keeps working. */
   kind: ThemeKind;
-  /** Timeline defaults, beneath the reader's choices. Empty when theme.json
-   * leaves it out. */
+  /** Timeline defaults, beneath the reader's choices. */
   timeline: ThemeTimeline;
-  /** Faces from the lists in typography.ts, beneath the reader's choices.
-   * Empty when theme.json leaves it out. */
+  /** Faces from the lists in typography.ts, beneath the reader's choices. */
   faces: ThemeFaces;
-  /** How a classic theme writes each line, every format it left out filled in
-   * from the defaults. Null for a modern theme, which has no lines to write. */
+  /** How a classic theme writes each line, every format it left out filled in from the defaults. */
   classic: ClassicTheme | null;
 }
 
-/** A theme that passed validation. `tokens` maps `--surface-base` to its
- * value; `uiStylesheet` holds optional rules from ui.css for animations and
- * layout tweaks scoped with `[data-theme]` and `[data-ui]`. */
+/** A theme that passed validation. */
 export interface Theme {
   id: string;
   manifest: ThemeManifest;

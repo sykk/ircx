@@ -1,10 +1,4 @@
-/* Classic IRC: irssi's blue topic and status bars, and Splitline's member list.
- *
- * Nothing here names a colour. The bars rebind the tokens their contents are
- * already drawn in, so everything inside them follows — the status bar's
- * warning and error text included — and the member list takes its rank
- * colours from --member-op and --member-voice. Nothing is moved, hidden or
- * added: the bars are the same bars, and the headings say the same words. */
+/* Classic IRC: irssi's blue topic and status bars, and Splitline's member list. */
 
 [data-theme="ircx-classic"] [data-ui="topic-banner"],
 [data-theme="ircx-classic"] [data-ui="statusbar"] {

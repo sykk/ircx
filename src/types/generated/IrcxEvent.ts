@@ -13,8 +13,7 @@ import type { Transfer } from "./Transfer";
 
 /**
  * One channel for every backend push, so the frontend reducer stays a single
- * exhaustive match and ordering holds across kinds. Ordering matters:
- * `MemberJoined` must not land before the `ChannelUpdated` that created it.
+ * exhaustive match and ordering holds across kinds.
  */
 export type IrcxEvent = { "type": "networkUpdated", network: Network, } | { "type": "networkRemoved", network: string, } | { "type": "connectionChanged", network: string, status: ConnectionStatus, } | { "type": "saslChanged", network: string, status: SaslStatus, } | { "type": "capsChanged", network: string, enabled: Array<string>, } | { "type": "messagesAppended", network: string, target: string, messages: Array<ChatMessage>, answers: string | null, } | { "type": "messageUpdated", message: ChatMessage, } | { "type": "channelUpdated", channel: Channel, } | { "type": "channelRemoved", network: string, name: string, } | { "type": "queryUpdated", query: Query, } | { "type": "readMarkerUpdated", network: string, target: string, timestamp: string, } | { "type": "queryRemoved", network: string, nick: string, } | { "type": "queryRenamed", network: string, from: string, to: string, } | { "type": "channelsListed", network: string, channels: Array<ChannelListing>, 
 /**
@@ -27,9 +26,7 @@ truncated: boolean, } | { "type": "membersReplaced", network: string, channel: s
  */
 message: string, 
 /**
- * The nick that asked for it, which is not always the author: a
- * channel operator may withdraw somebody else's line, and the server
- * is what decides whether they may.
+ * The nick that asked for it, which is not always the author.
  */
 by: string, } | { "type": "reactionChanged", network: string, target: string, 
 /**
@@ -45,9 +42,7 @@ active: boolean, } | { "type": "messageAnnotated", network: string, target: stri
  */
 message: string, 
 /**
- * Which plugin said it. Drawn with the note, for the reason a
- * command's answer is named: it is how a reader tells what somebody
- * else's code said from what the person said.
+ * Which plugin said it.
  */
 plugin: string, text: string, } | { "type": "messageRaised", network: string, target: string, 
 /**

@@ -14,8 +14,7 @@ import {
 const STORAGE_KEY = "ircx.theme.classic";
 
 /** What a person changed about how one classic theme writes its lines, in the
- * shape of `theme.json`'s `classic` section and only the parts they changed.
- * Saving the look as a theme writes this out as it stands. */
+ * shape of `theme.json`'s `classic` section and only the parts they changed. */
 export interface ClassicEdits {
   nick?: ClassicNick;
   wrap?: ClassicWrap;
@@ -46,13 +45,7 @@ export const EVENT_NAMES: Record<ClassicEvent, string> = {
   digest: "Many joins and parts",
 };
 
-/**
- * A theme's classic section with the reader's edits over it.
- *
- * Held against the edits it was made from, because every row of a timeline
- * asks, and the answer has to be the same object for as long as nothing
- * changed.
- */
+/** A theme's classic section with the reader's edits over it. */
 const merged = new WeakMap<ClassicEdits, { base: ClassicTheme; result: ClassicTheme }>();
 
 export function withClassicEdits(
@@ -121,8 +114,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 /** The edits worth using, from anything at all: localStorage and an imported
- * profile are both files a person can write in. Each part has to be one a
- * theme.json could have held, and one that is not is dropped on its own. */
+ * profile are both files a person can write in. */
 export function sanitiseClassicEdits(raw: unknown): ClassicEditsByTheme {
   const kept: ClassicEditsByTheme = {};
   if (!isRecord(raw)) return kept;

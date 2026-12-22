@@ -1,5 +1,4 @@
-//! IRC line parsing and serialisation. No I/O, no async, no allocation beyond
-//! the parsed message itself.
+//! IRC line parsing and serialisation.
 
 mod builder;
 mod message;

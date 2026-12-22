@@ -1,6 +1,4 @@
-//! What an upload sends and what its answer means, with no host calls: the
-//! plugin's glue reads the settings, asks for random bytes and the time, and
-//! hands them in, so everything here can be tested natively.
+//! What an upload sends and what its answer means, with no host calls.
 
 use crate::sigv4::{self, Credentials, UNSIGNED_PAYLOAD};
 
@@ -63,22 +61,13 @@ pub enum Body {
 }
 
 /// Random bytes in front of the file's own name.
-///
-/// Two people uploading `screenshot.png` must not overwrite each other, and a
-/// provider addressed by path has no other way to keep them apart.
 pub const PREFIX_BYTES: usize = 8;
 
 /// Random bytes naming the boundary between the parts of a form upload.
-///
-/// The boundary has to be a run the file does not contain, and sixteen random
-/// bytes is not a run anything contains by accident. Guessing it is not the
-/// threat — the file is the user's own — so this is about collision, not
-/// secrecy.
 pub const BOUNDARY_BYTES: usize = 16;
 
 /// `reqtype=fileupload, time=1h` as the host wants it, in the order it was
-/// typed. A pair with no `=` is a name the user has not finished typing, not
-/// a field with an empty value, so it is left out rather than sent.
+/// typed.
 pub fn parse_fields(text: &str) -> Vec<(String, String)> {
     text.split(',')
         .filter_map(|pair| {
@@ -90,10 +79,6 @@ pub fn parse_fields(text: &str) -> Vec<(String, String)> {
 }
 
 /// What the provider is told the file is.
-///
-/// Short on purpose: these are the types ircx itself previews, and claiming a
-/// type for anything else would be guessing on the user's behalf about a file
-/// it cannot read. Everything else is bytes, which is true.
 pub fn content_type(name: &str) -> &'static str {
     match name
         .rsplit('.')
@@ -112,10 +97,6 @@ pub fn content_type(name: &str) -> &'static str {
 
 /// The name the file is stored under: a random prefix, then as much of the
 /// user's own name as is safe to repeat back.
-///
-/// Path separators and control characters go, because this is interpolated
-/// into a URL that is then requested. `..` would otherwise let a file name
-/// choose where on the provider it lands.
 pub fn object_name(file_name: &str, random: &[u8]) -> String {
     let prefix = sigv4::hex(random);
     let safe: String = file_name
@@ -135,15 +116,13 @@ pub fn object_name(file_name: &str, random: &[u8]) -> String {
     }
 }
 
-/// Where the file is sent. An endpoint naming `{name}` addresses the object
-/// by path; one that does not is a host that names the object itself.
+/// Where the file is sent.
 pub fn endpoint_for(endpoint: &str, name: &str) -> String {
     endpoint.replace("{name}", name)
 }
 
 /// The `Host` header and the path ircx will send for `url`, which is what a
-/// signature has to cover: the host as written, with the port only when it
-/// is not https's own, and the path with its query.
+/// signature has to cover.
 pub fn target(url: &str) -> Option<(String, String)> {
     let rest = url.strip_prefix("https://")?;
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
@@ -171,10 +150,6 @@ pub fn host_of(url: &str) -> Option<String> {
 }
 
 /// The request for one file, or why there is none.
-///
-/// `secret` is the token or the secret access key, whichever `shape` needs,
-/// read at the moment of the upload. `random` names the object, `boundary`
-/// separates a form's parts, and `unix` is now, for a signature.
 pub fn plan(
     provider: &Provider,
     secret: Option<&str>,
@@ -285,13 +260,8 @@ pub fn plan(
     }
 }
 
-/// The text either side of the file in a `multipart/form-data` body: the
-/// fields the host wants told, the file's own part header, and the end.
-///
-/// Nothing here is escaped, because nothing here can be: a quote or a line
-/// break inside a header would end the part early and let the rest be read
-/// as another one. They are dropped instead, by `field_safe`, which is the
-/// only answer that keeps the request a request.
+/// The text either side of the file in a `multipart/form-data` body: the fields
+/// the host wants told, the file's own part header, and the end.
 pub fn form_around(
     fields: &[(String, String)],
     file_field: &str,
@@ -326,11 +296,6 @@ fn field_safe(text: &str) -> String {
 }
 
 /// The address the file now has.
-///
-/// A `201 Created` names it in `Location`, which is what that status is for.
-/// Otherwise a provider that answered with a URL is believed — that is the
-/// whole of what a POST host's reply is for. One that answered with nothing
-/// has stored the object where it was put, so the request URL is the answer.
 pub fn link_from(status: u16, location: Option<&str>, reply: &str, request_url: &str) -> String {
     let is_url = |text: &str| text.starts_with("https://") || text.starts_with("http://");
     if let Some(location) = location
@@ -346,12 +311,8 @@ pub fn link_from(status: u16, location: Option<&str>, reply: &str, request_url: 
     }
 }
 
-/// Why the provider would not take it, for whoever has to fix it, or `None`
-/// for a status that means it did.
-///
-/// A redirect is not followed — ircx follows none for a plugin — and is not a
-/// success either: following it would put the user's file on a host they
-/// never chose. The address it named is the one to set.
+/// Why the provider would not take it, for whoever has to fix it, or `None` for
+/// a status that means it did.
 pub fn refusal(name: &str, host: &str, status: u16, location: Option<&str>) -> Option<String> {
     match status {
         200..=299 => None,
@@ -375,10 +336,6 @@ pub fn refusal(name: &str, host: &str, status: u16, location: Option<&str>) -> O
 }
 
 /// Why the address will not open for whoever it is sent to, or `None`.
-///
-/// A stored object is not a readable one: an S3 bucket is private until
-/// somebody makes it otherwise. A `HEAD` asks the server without fetching the
-/// file, and a server that will not answer one says nothing either way.
 pub fn unreadable(status: u16) -> Option<String> {
     match status {
         200..=399 => None,
@@ -659,9 +616,7 @@ mod tests {
         assert_eq!(after, b"\r\n--B--\r\n");
     }
 
-    /// The fields are the user's own text going into headers. A quote or a
-    /// line break would end the part early and let the rest be read as
-    /// another one.
+    /// The fields are the user's own text going into headers.
     #[test]
     fn a_field_cannot_open_a_part_of_its_own() {
         let (before, after) = form_around(
@@ -677,9 +632,8 @@ mod tests {
         let body = [before, b"x".to_vec(), after].concat();
         let body = String::from_utf8(body).expect("text");
 
-        // A delimiter only counts where a line ended before it, so what is
-        // left of the value sits inside its own part as text: two delimiters,
-        // the one opening the file part and the one closing the body.
+        // A delimiter only counts where a line ended before it, so what is left
+        // of the value sits inside its own part as text.
         assert_eq!(body.matches("\r\n--abcd1234").count(), 2, "{body}");
         assert!(
             !body.contains("\r\nContent-Disposition: form-data; name=\"sneak\""),

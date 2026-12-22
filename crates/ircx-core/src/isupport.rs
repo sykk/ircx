@@ -12,18 +12,14 @@ pub struct ISupport {
     pub chanmodes: [String; 4],
     pub network: Option<String>,
     /// Prefixes a message target may carry to reach a slice of a channel:
-    /// Libera's `STATUSMSG=@+` makes `@#chan` the ops of `#chan`. Empty when
-    /// the server names none, which is the RFC default.
+    /// Libera's `STATUSMSG=@+` makes `@#chan` the ops of `#chan`.
     pub statusmsg: String,
-    /// The most history one `CHATHISTORY` may ask for. `None` is the server
-    /// stating no limit, not a limit of zero.
+    /// The most history one `CHATHISTORY` may ask for.
     pub chathistory: Option<u32>,
     /// `None` when MONITOR was not advertised; `Some(None)` when the server
     /// states no limit; otherwise the most nicks it will hold.
     pub monitor: Option<Option<u32>>,
-    /// Whether a `WHO` may name the fields it wants back. Without it the roster
-    /// question still gets an answer, in a `352` that has nowhere to put an
-    /// account.
+    /// Whether a `WHO` may name the fields it wants back.
     pub whox: bool,
     targmax: Vec<(String, Option<u32>)>,
 }
@@ -112,9 +108,8 @@ impl ISupport {
             .is_some_and(|c| self.chantypes.contains(c))
     }
 
-    /// The channel a `STATUSMSG`-prefixed target reaches: `@#chan` is
-    /// `#chan`, spoken only to its ops. `None` when the target carries no
-    /// such prefix, or what is left is not a channel.
+    /// The channel a `STATUSMSG`-prefixed target reaches: `@#chan` is `#chan`,
+    /// spoken only to its ops.
     pub fn statusmsg_channel<'a>(&self, target: &'a str) -> Option<&'a str> {
         let channel = target.trim_start_matches(|c| self.statusmsg.contains(c));
         (channel.len() < target.len() && self.is_channel(channel)).then_some(channel)
@@ -139,7 +134,7 @@ impl ISupport {
             .unwrap_or(usize::MAX)
     }
 
-    /// How many targets one command may name. `None` means no stated limit.
+    /// How many targets one command may name.
     pub fn targmax(&self, command: &str) -> Option<u32> {
         self.targmax
             .iter()
@@ -148,7 +143,6 @@ impl ISupport {
     }
 
     /// Splits the leading membership prefixes off a `RPL_NAMREPLY` entry.
-    /// Without `multi-prefix` only the highest one is there to find.
     pub fn split_prefixes<'a>(&self, entry: &'a str) -> (Vec<String>, &'a str) {
         let end = entry
             .char_indices()

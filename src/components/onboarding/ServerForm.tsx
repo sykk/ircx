@@ -40,15 +40,7 @@ interface Props {
   error: string | null;
 }
 
-/**
- * What can be chosen, which is every mechanism this client can perform.
- *
- * EXTERNAL was taken out in #373 for the right reason — it names the client
- * certificate in its own label and nothing here could present one, so choosing
- * it bought a connection that succeeded and a login that did not. #401 built
- * the certificate, so it is a choice again. Choosing it without one is refused
- * before the form is submitted rather than by the server.
- */
+/** What can be chosen, which is every mechanism this client can perform. */
 const MECHANISMS: { value: SaslMechanism | "none"; label: string }[] = [
   { value: "none", label: "None" },
   { value: "PLAIN", label: "PLAIN — account and password" },
@@ -380,26 +372,14 @@ export function ServerForm({
 
 /** `save_network` writes the password to the keyring and never reads it back,
  * so an empty box here would read as a lost credential. */
-/** What the backend said about one path. Held together so neither half can be
- * shown against a file it did not come from. */
+/** What the backend said about one path. */
 interface Read {
   path: string;
   fingerprint: string | null;
   problem: string | null;
 }
 
-/**
- * The PEM a network presents, and the fingerprint of it.
- *
- * The fingerprint is the point of the field. A certificate authenticates
- * nothing until the account service has been told about it — `/msg NickServ
- * CERT ADD <fingerprint>` — and a user who cannot read it here has to go and
- * ask `openssl` for the same number.
- *
- * Read through the backend on every change of path, because the frontend
- * cannot open a file and should not: what this window sees of the certificate
- * is the fingerprint and nothing else.
- */
+/** The PEM a network presents, and the fingerprint of it. */
 function CertificateField({
   path,
   onChange,
@@ -407,8 +387,7 @@ function CertificateField({
 }: {
   path: string;
   onChange: (path: string) => void;
-  /** Set when the mechanism needs a file and none has been named. Separate from
-   * the backend's answer about the file itself, which cannot be asked yet. */
+  /** Set when the mechanism needs a file and none has been named. */
   missing: string | null;
 }) {
   const wanted = path.trim();

@@ -26,8 +26,7 @@ impl SessionState {
         CommandOutcome::Handled
     }
 
-    /// `/ctcp sable version` sends `\x01VERSION\x01` in a private message. In a
-    /// query tab, `/ctcp version` uses the person being spoken with.
+    /// `/ctcp sable version` sends `\x01VERSION\x01` in a private message.
     pub(super) fn cmd_ctcp(&mut self, target: &str, args: &str) -> CommandOutcome {
         let args = args.trim();
         if args.is_empty() {
@@ -91,9 +90,7 @@ impl SessionState {
     }
 
     /// The timeline sends every reaction through here, spelling the msgid it
-    /// already holds, so a click and a typed line take one path. The value is
-    /// the rest of the line rather than one word: the `react` tag puts no
-    /// restriction on it, and `hear hear` is a reaction.
+    /// already holds, so a click and a typed line take one path.
     pub(super) fn cmd_react(&mut self, target: &str, args: &str, active: bool) -> CommandOutcome {
         let verb = if active { "react" } else { "unreact" };
         let usage = format!("`/{verb} <msgid> <value>` needs both");
@@ -148,13 +145,6 @@ impl SessionState {
     }
 
     /// Withdraws a message.
-    ///
-    /// Whether it may be withdrawn is the server's answer and not this
-    /// client's: an operator may take away somebody else's line, a window may
-    /// have closed on your own, and both come back as a `FAIL REDACT` that
-    /// already draws. So nothing here checks who sent what — sending the line
-    /// and reading the refusal is the only account of the rules that is not a
-    /// guess about them.
     pub(super) fn cmd_redact(&mut self, target: &str, args: &str) -> CommandOutcome {
         let (msgid, reason) = args.split_once(' ').unwrap_or((args, ""));
         if msgid.is_empty() {

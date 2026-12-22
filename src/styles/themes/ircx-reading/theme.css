@@ -1,11 +1,6 @@
 /* Reading room: the default theme, and the floor every other theme falls back
  * on — global.css imports this file statically and REQUIRED_TOKENS is derived
- * from it. Slate surfaces, one soft blue accent, and a prose-first timeline
- * (docs/design/themes.md; board B of the rework mockups).
- *
- * The nick palette and the pending opacity below were solved against these
- * surfaces rather than carried over: the surfaces are lighter than the old dark
- * theme's, so a queued message at the old 0.55 fell under the AA body floor. */
+ * from it. */
 
 :root {
   /* Surfaces, darkest to lightest. */
@@ -49,23 +44,7 @@
   --mention-bg: #8fb4ff17;
 
   /* Deterministic nickname colours, hashed from the nick so a person keeps the
-   * same one everywhere.
-   *
-   * Warm hues are reserved for security and connection state. An
-   * unconstrained palette collides with them: the previous values put a nick
-   * on --danger at 4deg and on --success at 125deg, so a nickname could render
-   * in the colour that means "connection error". See readability/READABILITY.md,
-   * Nick colors.
-   *
-   * Hues are spread evenly across 186-335deg, which keeps every entry more
-   * than 20deg from --danger, --warning and --success in both themes. Each is
-   * then solved for the lightness clearing 4.7:1 against the worst surface it
-   * can land on. tokens.test.ts asserts both constraints, for this theme and
-   * for every other one shipped.
-   *
-   * Colour is reinforcement, never a carrier. The nickname string is the
-   * identifier and is written out in full; turning these off costs speed and
-   * nothing else, which is also why ten is enough. */
+   * same one everywhere. */
   --nick-1: #29a3b0;
   --nick-2: #429cd3;
   --nick-3: #6d94dd;
@@ -81,73 +60,36 @@
   --radius-md: 8px;
   --radius-lg: 12px;
 
-  /* How far a disabled control fades. One fraction for every disabled control,
-   * so two of them cannot drift apart again.
-   *
-   * The value solves for 2.5:1 between --accent faded over the surface it sits
-   * on and that same surface. Below that the control reads as absent rather
-   * than as present and unavailable, which is what the previous 0.4 did on the
-   * light theme. Fading toward black loses contrast more slowly than fading
-   * toward white, so the light theme carries a higher fraction for the same
-   * result. tokens.test.ts asserts the floor. */
+  /* How far a disabled control fades. */
   --disabled-opacity: 0.55;
 
-  /* A message still queued for the socket. It has to hold --text-primary above
-   * the AA body floor over the surfaces a row is drawn on, which is a stricter
-   * job than --disabled-opacity's: a disabled control is exempt from AA on
-   * purpose, and this is prose the reader is meant to read. #334 is why it has
-   * to be legible at all — the state used to last an echo round trip and now
-   * lasts as long as the rate limiter holds the line. 0.6 is the first step
-   * that clears 4.5:1 on the lightest surface here. */
+  /* A message still queued for the socket. */
   --pending-opacity: 0.6;
 
-  /* How tightly the timeline packs. readability/READABILITY.md defines three
-   * densities — compact for log reading, comfortable for being in the
-   * conversation, read for nine hours of backlog — and a density is these
-   * three numbers and nothing else, which is what makes it a theme rather than
-   * a fork. The values below are comfortable.
-   *
-   * They live here rather than on the element that reads them because an
-   * inline style beats any stylesheet: declared in the component, a theme
-   * redefining them on :root was silently ignored. */
+  /* How tightly the timeline packs. */
   --timeline-row-pad-y: 1px;
   --timeline-block-gap: 14px;
   --timeline-body-leading: 1.6;
 
   /* The horizontal ladder: a spine at the rail, then the one content column
    * that every block header and every line of prose begins at, running to a
-   * bounded measure. Every row reads these, so the columns hold whatever a row
-   * turns out to contain.
-   *
-   * There is no clock column. It used to open the ladder and cost 120px before
-   * the first word of the conversation, while standing empty on every row that
-   * did not change the minute; the time is in the block header now. */
+   * bounded measure. */
   --timeline-rail-pad: 32px;
   --timeline-spine-width: 3px;
   --timeline-spine-gap: 18px;
   --timeline-rule-gap: 20px;
   --timeline-measure: 660px;
-  /* Reserved for the reply and react controls, which appear with the pointer.
-     They used to sit over the far end of the measure to avoid taking room; a
-     long line then ran underneath them and could not be clicked. */
+  /* Reserved for the reply and react controls, which appear with the pointer. */
   --timeline-actions-col: 60px;
   --timeline-actions-gap: 16px;
 
-  /* A reply quote's connector. Solid because reply_to is a fact the sender
-   * declared over the protocol. */
+  /* A reply quote's connector. */
   --timeline-quote-width: 2px;
 
-  /* How two blocks of one group meet. Of the block gap, this much sits outside
-   * the spine and the rest inside it, up to the whole gap: 0 joins a group's
-   * blocks into one unbroken line, and anything more breaks the line between
-   * them while the hue still says they are one conversation. Reading room gives
-   * each run its own bar, starting level with the name. */
+  /* How two blocks of one group meet. */
   --timeline-group-gap: 14px;
 
-  /* The room above and below a presence digest, on top of the block gap. A
-   * digest is weather between two stretches of conversation; here it is set as
-   * close as a run, so a channel that is mostly comings and goings does not
-   * read as mostly empty. */
+  /* The room above and below a presence digest, on top of the block gap. */
   --timeline-digest-gap: 0px;
 
   /* solid, dotted or dashed: the line of a date, history or unread rule. */

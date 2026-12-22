@@ -353,7 +353,7 @@ impl Store {
         let row = self
             .reading()
             .query_row(
-                "SELECT stun, turn_url, turn_username, relay_only
+                "SELECT stun, turn_url, turn_username, relay_only, input, output
                  FROM call_settings WHERE only = 0",
                 [],
                 |row| {
@@ -367,6 +367,8 @@ impl Store {
                             password: None,
                         }),
                         relay_only: row.get::<_, i64>(3)? != 0,
+                        input: row.get(4)?,
+                        output: row.get(5)?,
                     })
                 },
             )
@@ -384,18 +386,23 @@ impl Store {
     pub fn save_call_settings(&self, settings: &CallSettings) -> Result<(), StoreError> {
         let turn = settings.turn.as_ref();
         self.writing().execute(
-            "INSERT INTO call_settings (only, stun, turn_url, turn_username, relay_only)
-             VALUES (0, ?1, ?2, ?3, ?4)
+            "INSERT INTO call_settings
+                 (only, stun, turn_url, turn_username, relay_only, input, output)
+             VALUES (0, ?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT (only) DO UPDATE SET
                  stun = excluded.stun,
                  turn_url = excluded.turn_url,
                  turn_username = excluded.turn_username,
-                 relay_only = excluded.relay_only",
+                 relay_only = excluded.relay_only,
+                 input = excluded.input,
+                 output = excluded.output",
             params![
                 settings.stun,
                 turn.map(|turn| &turn.url),
                 turn.map(|turn| &turn.username),
-                settings.relay_only as i64
+                settings.relay_only as i64,
+                settings.input,
+                settings.output
             ],
         )?;
         match turn {

@@ -14,6 +14,11 @@ pub async fn set_call_settings() -> Result<(), String> {
     Err(NO_CALLS.into())
 }
 
+#[tauri::command]
+pub async fn list_audio_devices() -> Result<AudioDevices, String> {
+    Err(NO_CALLS.into())
+}
+
 /// No calls to list, which is not an error.
 #[tauri::command]
 pub async fn list_calls() -> Result<Vec<Call>, String> {

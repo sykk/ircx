@@ -251,12 +251,16 @@ mod tests {
             stun: Some("stun:stun.example.org".into()),
             turn: Some(turn(Some("hunter2"))),
             relay_only: true,
+            input: Some("alsa:pipewire".into()),
+            output: None,
         };
         store.save_call_settings(&settings).unwrap();
 
         let read = store.call_settings().unwrap();
         assert_eq!(read.turn, Some(turn(None)));
         assert!(read.relay_only);
+        assert_eq!(read.input.as_deref(), Some("alsa:pipewire"));
+        assert_eq!(read.output, None);
         assert_eq!(store.turn_password().unwrap().as_deref(), Some("hunter2"));
         let in_sqlite: i64 = store
             .reading()

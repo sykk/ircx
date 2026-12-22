@@ -50,7 +50,20 @@ impl Context {
     pub(super) fn start_call(&self, id: String, video: bool, remote: Option<String>) {
         let (control, commands) = mpsc::unbounded_channel();
         let inbox = self.own_inbox.clone();
-        tokio::spawn(call::run_call(id.clone(), video, remote, inbox, commands));
+        // Read when the call starts, so a change made during one waits for
+        // the next.
+        let settings = self.store.call_settings().unwrap_or_else(|error| {
+            warn!(%error, "could not read the call settings; calling without them");
+            ircx_ipc::CallSettings::default()
+        });
+        tokio::spawn(call::run_call(
+            id.clone(),
+            video,
+            remote,
+            settings,
+            inbox,
+            commands,
+        ));
         self.running_calls().insert(id, control);
     }
 

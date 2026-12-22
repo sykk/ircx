@@ -16,6 +16,13 @@ pub async fn set_call_settings(app: State<'_, App>, settings: CallSettings) -> R
     app.store().save_call_settings(&settings).map_err(describe)
 }
 
+#[tauri::command]
+pub async fn list_audio_devices() -> Result<AudioDevices, String> {
+    tauri::async_runtime::spawn_blocking(ircx_core::audio_devices)
+        .await
+        .map_err(|_| "The sound devices could not be listed".to_string())
+}
+
 /// Every network's calls, ringing, running or recently ended.
 #[tauri::command]
 pub async fn list_calls(app: State<'_, App>) -> Result<Vec<Call>, String> {
@@ -94,9 +101,15 @@ pub async fn set_call_muted(
 /// What is wrong with these settings, in words, or `None`.
 fn refuse_save(settings: &CallSettings) -> Option<String> {
     if let Some(stun) = &settings.stun {
-        if !has_scheme(stun, &["stun:", "stuns:"]) {
+        // Asking is one packet over UDP; stuns: would be TLS over TCP.
+        if has_scheme(stun, &["stuns:"]) {
+            return Some(
+                "ircx asks STUN servers over UDP, so it needs a stun: address, not stuns:".into(),
+            );
+        }
+        if !has_scheme(stun, &["stun:"]) {
             return Some(format!(
-                "\"{stun}\" is not a STUN server. It should start with stun: or stuns:"
+                "\"{stun}\" is not a STUN server. It should start with stun:"
             ));
         }
     }
@@ -156,7 +169,8 @@ mod tests {
             ..CallSettings::default()
         };
         assert_eq!(refuse_save(&stun("stun:stun.example.org:3478")), None);
-        assert_eq!(refuse_save(&stun("STUNS:stun.example.org")), None);
+        assert_eq!(refuse_save(&stun("STUN:stun.example.org")), None);
+        assert!(refuse_save(&stun("stuns:stun.example.org")).is_some());
         assert!(refuse_save(&stun("stun.example.org")).is_some());
         assert!(refuse_save(&stun("stun:")).is_some());
 

@@ -10,6 +10,7 @@ import type {
   BuildFeatures,
   Attachment,
   Call,
+  AudioDevices,
   CallSettings,
   ChatMessage,
   CommandOutcome,
@@ -177,6 +178,7 @@ export const ipc = {
    * leave it `null` to keep the one already kept. */
   callSettings: () => invoke<CallSettings>("call_settings"),
   setCallSettings: (settings: CallSettings) => invoke<void>("set_call_settings", { settings }),
+  listAudioDevices: () => invoke<AudioDevices>("list_audio_devices"),
   /** Every network's calls, ringing, running or recently ended. */
   listCalls: () => invoke<Call[]>("list_calls"),
   /** Rings one person; a call already running goes on hold. */

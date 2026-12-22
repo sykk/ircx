@@ -14,4 +14,13 @@ stun: string | null, turn: TurnServer | null,
  * Offer only relayed candidates, so no peer learns this machine's address.
  * Needs `turn`.
  */
-relayOnly: boolean, };
+relayOnly: boolean, 
+/**
+ * The microphone's id from `list_audio_devices`, or `None` for the
+ * system's choice. One that has gone is the system's choice too.
+ */
+input: string | null, 
+/**
+ * The speaker's, the same way.
+ */
+output: string | null, };

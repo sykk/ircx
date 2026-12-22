@@ -471,6 +471,29 @@ pub struct CallSettings {
     /// Offer only relayed candidates, so no peer learns this machine's address.
     /// Needs `turn`.
     pub relay_only: bool,
+    /// The microphone's id from `list_audio_devices`, or `None` for the
+    /// system's choice. One that has gone is the system's choice too.
+    pub input: Option<String>,
+    /// The speaker's, the same way.
+    pub output: Option<String>,
+}
+
+/// A microphone or a speaker a call can use.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDevice {
+    /// Stable across runs, for the settings to keep.
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioDevices {
+    pub inputs: Vec<AudioDevice>,
+    pub outputs: Vec<AudioDevice>,
 }
 
 /// A relay for calls that cannot connect directly.

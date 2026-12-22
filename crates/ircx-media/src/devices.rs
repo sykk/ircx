@@ -1,0 +1,254 @@
+//! The microphone and speaker, through cpal.
+//!
+//! The streams live on a thread of their own, because a stream is not `Send`
+//! everywhere, and the call reaches them only through the ring buffers in
+//! `AudioEnds`.
+
+use std::sync::mpsc;
+use std::thread;
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
+use ringbuf::traits::{Consumer, Observer, Producer};
+use ringbuf::{HeapCons, HeapProd};
+use tracing::warn;
+
+use crate::resample::Resampler;
+use crate::{AudioEnds, AudioPorts, MediaError, FRAME, RATE};
+
+/// How much the speaker gathers before it starts, and again after it ran dry:
+/// enough to ride out a late packet.
+const PRIME: usize = FRAME * 6;
+
+/// The most the speaker lets build up before it drops the oldest, so a burst
+/// does not become a delay that never goes away.
+const MOST_QUEUED: usize = FRAME * 20;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Device {
+    /// Stable across runs, for settings to keep.
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Devices {
+    pub inputs: Vec<Device>,
+    pub outputs: Vec<Device>,
+}
+
+/// Every microphone and speaker the system reports.
+pub fn list() -> Devices {
+    let host = cpal::default_host();
+    let describe = |device: cpal::Device| {
+        let id = device.id().ok()?.to_string();
+        let name = device
+            .description()
+            .map(|description| description.name().to_string())
+            .unwrap_or_else(|_| id.clone());
+        Some(Device { id, name })
+    };
+    Devices {
+        inputs: host
+            .input_devices()
+            .map(|devices| devices.filter_map(describe).collect())
+            .unwrap_or_default(),
+        outputs: host
+            .output_devices()
+            .map(|devices| devices.filter_map(describe).collect())
+            .unwrap_or_default(),
+    }
+}
+
+/// Open sound devices. Dropping this closes them.
+pub struct Sound {
+    stop: Option<mpsc::Sender<()>>,
+}
+
+impl Drop for Sound {
+    fn drop(&mut self) {
+        self.stop.take();
+    }
+}
+
+/// Opens a microphone and a speaker, by id, or the system's choice for
+/// `None`, and returns the call's ends of them.
+pub fn open(
+    input: Option<String>,
+    output: Option<String>,
+) -> Result<(AudioPorts, Sound), MediaError> {
+    let (ports, ends) = AudioPorts::pair();
+    let (opened, result) = mpsc::channel();
+    let (stop, stopped) = mpsc::channel::<()>();
+    thread::Builder::new()
+        .name("ircx-sound".into())
+        .spawn(move || {
+            let streams = streams(input.as_deref(), output.as_deref(), ends);
+            match streams {
+                Ok(streams) => {
+                    let _ = opened.send(Ok(()));
+                    // Blocks until `Sound` is dropped.
+                    let _ = stopped.recv();
+                    drop(streams);
+                }
+                Err(error) => {
+                    let _ = opened.send(Err(error));
+                }
+            }
+        })
+        .map_err(|error| MediaError::Device(error.to_string()))?;
+    result
+        .recv()
+        .map_err(|_| MediaError::Device("The sound devices stopped answering".into()))??;
+    Ok((ports, Sound { stop: Some(stop) }))
+}
+
+fn streams(
+    input: Option<&str>,
+    output: Option<&str>,
+    ends: AudioEnds,
+) -> Result<(Stream, Stream), MediaError> {
+    let host = cpal::default_host();
+    let microphone = match input {
+        Some(id) => find(host.input_devices(), id),
+        None => host.default_input_device(),
+    }
+    .ok_or_else(|| MediaError::Device("No microphone was found".into()))?;
+    let speaker = match output {
+        Some(id) => find(host.output_devices(), id),
+        None => host.default_output_device(),
+    }
+    .ok_or_else(|| MediaError::Device("No speaker or headphones were found".into()))?;
+
+    let capture = capture(&microphone, ends.microphone)?;
+    let playback = playback(&speaker, ends.speaker)?;
+    capture.play().map_err(device)?;
+    playback.play().map_err(device)?;
+    Ok((capture, playback))
+}
+
+fn find<I: Iterator<Item = cpal::Device>>(
+    devices: Result<I, cpal::Error>,
+    id: &str,
+) -> Option<cpal::Device> {
+    devices
+        .ok()?
+        .find(|device| device.id().is_ok_and(|found| found.to_string() == id))
+}
+
+fn device(error: impl std::fmt::Display) -> MediaError {
+    MediaError::Device(format!("The sound device failed: {error}"))
+}
+
+fn capture(device: &cpal::Device, microphone: HeapProd<f32>) -> Result<Stream, MediaError> {
+    let supported = device.default_input_config().map_err(device_error)?;
+    let format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+    match format {
+        SampleFormat::F32 => capture_as::<f32>(device, config, microphone),
+        SampleFormat::I16 => capture_as::<i16>(device, config, microphone),
+        SampleFormat::U16 => capture_as::<u16>(device, config, microphone),
+        SampleFormat::I32 => capture_as::<i32>(device, config, microphone),
+        other => Err(MediaError::Device(format!(
+            "The microphone sends {other} samples, which ircx cannot read"
+        ))),
+    }
+}
+
+fn capture_as<T>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    mut microphone: HeapProd<f32>,
+) -> Result<Stream, MediaError>
+where
+    T: SizedSample,
+    f32: FromSample<T>,
+{
+    let channels = usize::from(config.channels).max(1);
+    let mut resampler = Resampler::new(config.sample_rate, RATE);
+    let mut mono = Vec::new();
+    let mut resampled = Vec::new();
+    device
+        .build_input_stream(
+            config,
+            move |data: &[T], _: &cpal::InputCallbackInfo| {
+                mono.clear();
+                mono.extend(data.chunks(channels).map(|frame| {
+                    frame.iter().map(|s| f32::from_sample(*s)).sum::<f32>() / channels as f32
+                }));
+                resampled.clear();
+                resampler.process(&mono, &mut resampled);
+                microphone.push_slice(&resampled);
+            },
+            |error| warn!(%error, "microphone"),
+            None,
+        )
+        .map_err(device_error)
+}
+
+fn playback(device: &cpal::Device, speaker: HeapCons<f32>) -> Result<Stream, MediaError> {
+    let supported = device.default_output_config().map_err(device_error)?;
+    let format = supported.sample_format();
+    let config: StreamConfig = supported.into();
+    match format {
+        SampleFormat::F32 => playback_as::<f32>(device, config, speaker),
+        SampleFormat::I16 => playback_as::<i16>(device, config, speaker),
+        SampleFormat::U16 => playback_as::<u16>(device, config, speaker),
+        SampleFormat::I32 => playback_as::<i32>(device, config, speaker),
+        other => Err(MediaError::Device(format!(
+            "The speaker takes {other} samples, which ircx cannot write"
+        ))),
+    }
+}
+
+fn playback_as<T>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    mut speaker: HeapCons<f32>,
+) -> Result<Stream, MediaError>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let channels = usize::from(config.channels).max(1);
+    let mut resampler = Resampler::new(RATE, config.sample_rate);
+    let mut chunk = [0.0; FRAME];
+    let mut ready: Vec<f32> = Vec::new();
+    let mut primed = false;
+    device
+        .build_output_stream(
+            config,
+            move |data: &mut [T], _: &cpal::OutputCallbackInfo| {
+                let wanted = data.len() / channels;
+                let queued = speaker.occupied_len();
+                if queued > MOST_QUEUED {
+                    speaker.skip(queued - PRIME);
+                }
+                if !primed && speaker.occupied_len() >= PRIME {
+                    primed = true;
+                }
+                while primed && ready.len() < wanted {
+                    let read = speaker.pop_slice(&mut chunk);
+                    if read == 0 {
+                        // Ran dry: wait to gather again rather than stutter.
+                        primed = false;
+                        break;
+                    }
+                    resampler.process(&chunk[..read], &mut ready);
+                }
+                let take = ready.len().min(wanted);
+                for (frame, sample) in data.chunks_mut(channels).zip(ready.drain(..take)) {
+                    frame.fill(T::from_sample(sample));
+                }
+                for frame in data.chunks_mut(channels).skip(take) {
+                    frame.fill(T::EQUILIBRIUM);
+                }
+            },
+            |error| warn!(%error, "speaker"),
+            None,
+        )
+        .map_err(device_error)
+}
+
+fn device_error(error: impl std::fmt::Display) -> MediaError {
+    MediaError::Device(format!("The sound device could not be opened: {error}"))
+}

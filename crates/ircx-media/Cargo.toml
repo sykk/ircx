@@ -1,0 +1,28 @@
+[package]
+name = "ircx-media"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Everything a call carries once IRC has introduced the two ends: the WebRTC
+# connection, Opus, echo cancellation and the sound devices. It knows nothing
+# about IRC. Every piece is Rust, so a build needs no cmake, no libopus and no
+# system audio-processing library; cpal still links ALSA on Linux.
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+base64 = "0.22"
+miniz_oxide = "0.8"
+str0m = { version = "0.26", default-features = false, features = ["rust-crypto"] }
+opus-pure = "0.2.6"
+sonora = "0.3"
+cpal = "0.18"
+ringbuf = "0.4"
+if-addrs = "0.16"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+ringbuf = "0.4"

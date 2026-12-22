@@ -168,11 +168,17 @@ impl SessionState {
         let record = &mut self.calls[at];
         record.call.state = CallState::Connecting;
         record.call.camera = video;
+        // Answering a voice call with the camera makes it a video call: this
+        // side makes the offer, so it decides what the call carries.
+        if video {
+            record.call.media = CallMedia::AudioVideo;
+        }
         record.deadline = Some(Instant::now() + CONNECT_FOR);
         record.prepared = true;
         self.actions.push(Action::PrepareCall {
             id: id.to_string(),
-            video,
+            video: record.call.media == CallMedia::AudioVideo,
+            camera: video,
             remote: None,
         });
         self.emit_call(at);
@@ -222,6 +228,40 @@ impl SessionState {
                 }
                 self.emit_call(at);
             }
+        }
+        self.drain()
+    }
+
+    /// Turns this side's camera on or off. Only a video call has pictures to
+    /// carry; a voice call stays one.
+    pub fn set_call_camera(&mut self, id: &str, on: bool) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            let record = &mut self.calls[at];
+            let can = !on || record.call.media == CallMedia::AudioVideo;
+            if record.live() && can && record.call.camera != on {
+                record.call.camera = on;
+                if record.prepared {
+                    self.actions.push(Action::CameraCall {
+                        id: id.to_string(),
+                        on,
+                    });
+                }
+                self.emit_call(at);
+            }
+        }
+        self.drain()
+    }
+
+    /// The camera would not open: the call goes on without it, and the
+    /// conversation says why.
+    pub fn call_camera_failed(&mut self, id: &str, problem: &str) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            self.calls[at].call.camera = false;
+            let peer = self.calls[at].call.peer.clone();
+            let target = self.canonical(&peer);
+            let note = self.local_message(&target, MessageKind::Client, problem.to_string());
+            self.append(note);
+            self.emit_call(at);
         }
         self.drain()
     }
@@ -358,9 +398,11 @@ impl SessionState {
                 record.prepared = true;
                 record.connecting = true;
                 let video = record.call.media == CallMedia::AudioVideo;
+                let camera = record.call.camera;
                 self.actions.push(Action::PrepareCall {
                     id,
                     video,
+                    camera,
                     remote: Some(handshake),
                 });
                 self.emit_call(at);
@@ -788,7 +830,7 @@ mod tests {
         assert_eq!(only(&session).state, CallState::Connecting);
         assert!(actions.iter().any(|action| matches!(
             action,
-            Action::PrepareCall { id, video: false, remote: Some(remote) }
+            Action::PrepareCall { id, video: false, remote: Some(remote), .. }
                 if *id == call.id && remote == HANDSHAKE
         )));
 
@@ -834,7 +876,7 @@ mod tests {
         accepted.unwrap();
         assert!(actions.iter().any(|action| matches!(
             action,
-            Action::PrepareCall { id, video: true, remote: None } if id == "abc"
+            Action::PrepareCall { id, video: true, camera: true, remote: None } if id == "abc"
         )));
         // Nothing with an address in it goes out until the media has one.
         assert!(signals(&actions).is_empty());
@@ -1131,6 +1173,54 @@ mod tests {
             ["The call with sable ended: No microphone was found"]
         );
         assert_eq!(signals(&actions), [Signal::Hangup { id: "abc".into() }]);
+    }
+
+    #[test]
+    fn the_camera_comes_and_goes_in_a_video_call_only() {
+        let mut voice = session();
+        ring(&mut voice, "sable", "voice");
+        voice.accept_call("voice", false).0.unwrap();
+        let actions = voice.set_call_camera("voice", true);
+        assert!(!actions
+            .iter()
+            .any(|action| matches!(action, Action::CameraCall { .. })));
+        assert!(!only(&voice).camera, "a voice call stays one");
+
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        // Answering with the camera makes the call carry pictures.
+        let (accepted, actions) = session.accept_call("abc", true);
+        accepted.unwrap();
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::PrepareCall {
+                video: true,
+                camera: true,
+                ..
+            }
+        )));
+        assert_eq!(only(&session).media, CallMedia::AudioVideo);
+        let actions = session.set_call_camera("abc", false);
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::CameraCall { id, on: false } if id == "abc"
+        )));
+        assert!(!only(&session).camera);
+        session.set_call_camera("abc", true);
+        assert!(only(&session).camera);
+    }
+
+    #[test]
+    fn a_camera_that_will_not_open_leaves_the_call_going() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", true).0.unwrap();
+        let actions = session.call_camera_failed("abc", "The camera could not be opened: busy");
+        assert_eq!(notes(&actions), ["The camera could not be opened: busy"]);
+        assert!(signals(&actions).is_empty(), "no hang-up");
+        let call = only(&session);
+        assert!(!call.camera);
+        assert_eq!(call.state, CallState::Connecting);
     }
 
     #[test]

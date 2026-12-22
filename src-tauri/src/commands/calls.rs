@@ -23,6 +23,110 @@ pub async fn list_audio_devices() -> Result<AudioDevices, String> {
         .map_err(|_| "The sound devices could not be listed".to_string())
 }
 
+#[tauri::command]
+pub async fn list_cameras() -> Result<Vec<MediaDevice>, String> {
+    tauri::async_runtime::spawn_blocking(ircx_core::cameras)
+        .await
+        .map_err(|_| "The cameras could not be listed".to_string())
+}
+
+#[tauri::command]
+pub async fn set_call_camera(
+    app: State<'_, App>,
+    network: NetworkId,
+    id: String,
+    on: bool,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::SetCallCamera { id, on })
+        .await
+}
+
+/// A call's pictures, each as one message of raw bytes: a byte that is 1 for
+/// this side's camera and 0 for the other side, the width and the height as
+/// two bytes each, big-endian, then the I420 planes. Watching a call again
+/// ends the earlier stream.
+#[tauri::command]
+pub async fn watch_call_video(
+    id: String,
+    on_picture: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
+) -> Result<(), String> {
+    let mut pictures = ircx_core::watch_call_video(&id);
+    tauri::async_runtime::spawn(async move {
+        while let Some(picture) = pictures.recv().await {
+            let frame = picture.frame;
+            let mut bytes = Vec::with_capacity(5 + frame.data.len());
+            bytes.push(u8::from(picture.own));
+            bytes.extend((frame.width as u16).to_be_bytes());
+            bytes.extend((frame.height as u16).to_be_bytes());
+            bytes.extend(frame.data);
+            if on_picture
+                .send(tauri::ipc::InvokeResponseBody::Raw(bytes))
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn unwatch_call_video(id: String) -> Result<(), String> {
+    ircx_core::stop_watching_call_video(&id);
+    Ok(())
+}
+
+/// The microphone test running now, if any: dropping its sender stops it.
+static MICROPHONE_TEST: std::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>> =
+    std::sync::Mutex::new(None);
+
+/// How long a microphone test runs if nobody stops it.
+const MICROPHONE_TEST_FOR: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Opens the microphone alone and sends its level, 0 to 1, about 25 times a
+/// second, until `stop_microphone_test`, another test, or 15 seconds. The
+/// channel's last message is -1, so the page knows the test is over.
+#[tauri::command]
+pub async fn test_microphone(
+    input: Option<String>,
+    on_level: tauri::ipc::Channel<f32>,
+) -> Result<(), String> {
+    let listening =
+        tauri::async_runtime::spawn_blocking(move || ircx_core::listen_to_microphone(input))
+            .await
+            .map_err(|_| "The microphone could not be opened".to_string())??;
+    let (stop, mut stopped) = tokio::sync::oneshot::channel();
+    *MICROPHONE_TEST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(stop);
+    tauri::async_runtime::spawn(async move {
+        let until = tokio::time::Instant::now() + MICROPHONE_TEST_FOR;
+        let mut every = tokio::time::interval(std::time::Duration::from_millis(40));
+        loop {
+            tokio::select! {
+                _ = every.tick() => {}
+                _ = &mut stopped => break,
+                _ = tokio::time::sleep_until(until) => break,
+            }
+            if on_level.send(listening.level()).is_err() {
+                break;
+            }
+        }
+        drop(listening);
+        let _ = on_level.send(-1.0);
+    });
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn stop_microphone_test() -> Result<(), String> {
+    MICROPHONE_TEST
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .take();
+    Ok(())
+}
+
 /// Every network's calls, ringing, running or recently ended.
 #[tauri::command]
 pub async fn list_calls(app: State<'_, App>) -> Result<Vec<Call>, String> {

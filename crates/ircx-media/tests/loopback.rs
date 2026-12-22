@@ -157,3 +157,19 @@ fn opens_the_default_devices() {
     let (_ports, _sound) = ircx_media::devices::open(None, None).expect("the default devices");
     std::thread::sleep(Duration::from_millis(500));
 }
+
+/// Opens this machine's microphone alone and prints its level for a second.
+/// Ignored: it needs a microphone.
+#[test]
+#[ignore]
+fn the_microphone_test_hears_a_level() {
+    let listening = ircx_media::devices::listen(None).expect("a microphone");
+    let mut loudest = 0f32;
+    for _ in 0..25 {
+        std::thread::sleep(std::time::Duration::from_millis(40));
+        let level = listening.level();
+        assert!((0.0..=1.0).contains(&level), "{level}");
+        loudest = loudest.max(level);
+    }
+    println!("loudest level heard: {loudest}");
+}

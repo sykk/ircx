@@ -23,4 +23,8 @@ input: string | null,
 /**
  * The speaker's, the same way.
  */
-output: string | null, };
+output: string | null, 
+/**
+ * The camera's id from `list_cameras`, or `None` for the first.
+ */
+camera: string | null, };

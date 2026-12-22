@@ -188,12 +188,14 @@ export const SEED = `
     drafts: [],
   };
 
+  // \`&video=1\` makes it a video call, its pictures a moving test pattern.
+  const videoCall = new URLSearchParams(location.search).get("video") === "1";
   const call = (network, peer, direction, state) => ({
     id: "call-" + peer,
     network,
     peer,
     direction,
-    media: "audio",
+    media: videoCall ? "audioVideo" : "audio",
     state,
     ended: null,
     started: new Date().toISOString(),
@@ -203,7 +205,7 @@ export const SEED = `
         ? new Date(Date.now() - 252000).toISOString()
         : null,
     muted: false,
-    camera: false,
+    camera: videoCall,
   });
   const callState = new URLSearchParams(location.search).get("call");
   const calls = callState
@@ -217,7 +219,32 @@ export const SEED = `
     relayOnly: false,
     input: "alsa:sysdefault:CARD=Headset",
     output: null,
+    camera: null,
   };
+
+  // One I420 picture as the channel carries it: whose camera, the size, then
+  // the planes. Bars that drift, so a frozen picture shows as one.
+  const picture = (own, width, height, tick) => {
+    const cw = width >> 1;
+    const ch = height >> 1;
+    const bytes = new Uint8Array(5 + width * height + 2 * cw * ch);
+    bytes[0] = own ? 1 : 0;
+    bytes[1] = width >> 8;
+    bytes[2] = width & 255;
+    bytes[3] = height >> 8;
+    bytes[4] = height & 255;
+    for (let row = 0; row < height; row++)
+      for (let column = 0; column < width; column++)
+        bytes[5 + row * width + column] = 40 + ((column + tick * 4) % 160);
+    const u = 5 + width * height;
+    for (let at = 0; at < cw * ch; at++) {
+      const band = Math.floor(((at % cw) + tick * 2) / 40) % 2;
+      bytes[u + at] = own ? 90 : band ? 160 : 100;
+      bytes[u + cw * ch + at] = own ? 170 : band ? 100 : 150;
+    }
+    return bytes.buffer;
+  };
+  const watching = {};
 
   const drafts = {};
   const grants = { permissions: [], channels: [], hosts: [] };
@@ -244,6 +271,42 @@ export const SEED = `
     hang_up: () => null,
     hold_call: () => null,
     set_call_muted: () => null,
+    set_call_camera: () => null,
+    list_cameras: () => [{ id: "0", name: "Integrated Camera" }],
+    // A voice that rises and falls, so the meter can be watched moving.
+    test_microphone: ({ onLevel }) => {
+      clearInterval(watching.microphone);
+      let index = 0;
+      watching.microphone = setInterval(() => {
+        const send = window["_" + onLevel.id];
+        if (send) send({ index: index, message: Math.abs(Math.sin(index / 6)) * 0.7 });
+        index += 1;
+      }, 40);
+      return null;
+    },
+    stop_microphone_test: () => {
+      clearInterval(watching.microphone);
+      return null;
+    },
+    watch_call_video: ({ id, onPicture }) => {
+      clearInterval(watching[id]);
+      let index = 0;
+      watching[id] = setInterval(() => {
+        const send = window["_" + onPicture.id];
+        if (!send) return;
+        send({ index: index, message: picture(false, 640, 360, index) });
+        index += 1;
+        if (index % 3 === 0) {
+          send({ index: index, message: picture(true, 640, 360, index) });
+          index += 1;
+        }
+      }, 80);
+      return null;
+    },
+    unwatch_call_video: ({ id }) => {
+      clearInterval(watching[id]);
+      return null;
+    },
     call_settings: () => callSettings,
     set_call_settings: ({ settings }) => {
       if (settings.stun !== null && !/^stun:./i.test(settings.stun))

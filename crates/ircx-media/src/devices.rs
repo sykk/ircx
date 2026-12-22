@@ -4,13 +4,15 @@
 //! everywhere, and the call reaches them only through the ring buffers in
 //! `AudioEnds`.
 
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{mpsc, Arc};
 use std::thread;
+use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, Sample, SampleFormat, SizedSample, Stream, StreamConfig};
-use ringbuf::traits::{Consumer, Observer, Producer};
-use ringbuf::{HeapCons, HeapProd};
+use ringbuf::traits::{Consumer, Observer, Producer, Split};
+use ringbuf::{HeapCons, HeapProd, HeapRb};
 use tracing::warn;
 
 use crate::resample::Resampler;
@@ -116,6 +118,77 @@ pub fn open(
         .recv()
         .map_err(|_| MediaError::Device("The sound devices stopped answering".into()))??;
     Ok((ports, Sound { stop: Some(stop) }))
+}
+
+/// A microphone open on its own, for Settings to show how loud it hears.
+/// Dropping it closes the microphone.
+pub struct Listening {
+    level: Arc<AtomicU32>,
+    _sound: Sound,
+}
+
+impl Listening {
+    /// The loudest sample heard lately, from 0 to 1.
+    pub fn level(&self) -> f32 {
+        f32::from_bits(self.level.load(Ordering::Relaxed))
+    }
+}
+
+/// How often the level is taken, and how quickly it falls back between
+/// sounds, so the meter moves the way a voice does.
+const LEVEL_EVERY: Duration = Duration::from_millis(40);
+const LEVEL_FALLS: f32 = 0.8;
+
+/// Opens only the microphone, by id or the system's choice, and keeps its
+/// level. No speaker is opened, so a test cannot howl.
+pub fn listen(input: Option<String>) -> Result<Listening, MediaError> {
+    let level = Arc::new(AtomicU32::new(0));
+    let kept = level.clone();
+    let (opened, result) = mpsc::channel();
+    let (stop, stopped) = mpsc::channel::<()>();
+    thread::Builder::new()
+        .name("ircx-mic-test".into())
+        .spawn(move || {
+            let (producer, mut consumer) = HeapRb::<f32>::new(RATE as usize).split();
+            let host = cpal::default_host();
+            let stream = input
+                .as_deref()
+                .and_then(|id| find(host.input_devices(), id).or_else(|| gone("microphone", id)))
+                .or_else(|| host.default_input_device())
+                .ok_or_else(|| MediaError::Device("No microphone was found".into()))
+                .and_then(|microphone| capture(&microphone, producer))
+                .and_then(|stream| stream.play().map(|()| stream).map_err(device));
+            let stream = match stream {
+                Ok(stream) => {
+                    let _ = opened.send(Ok(()));
+                    stream
+                }
+                Err(error) => {
+                    let _ = opened.send(Err(error));
+                    return;
+                }
+            };
+            let mut shown = 0f32;
+            let mut heard = Vec::new();
+            while let Err(mpsc::RecvTimeoutError::Timeout) = stopped.recv_timeout(LEVEL_EVERY) {
+                heard.clear();
+                heard.extend(consumer.pop_iter());
+                let peak = heard
+                    .iter()
+                    .fold(0f32, |peak, sample| peak.max(sample.abs()));
+                shown = peak.max(shown * LEVEL_FALLS).min(1.0);
+                kept.store(shown.to_bits(), Ordering::Relaxed);
+            }
+            drop(stream);
+        })
+        .map_err(|error| MediaError::Device(error.to_string()))?;
+    result
+        .recv()
+        .map_err(|_| MediaError::Device("The microphone stopped answering".into()))??;
+    Ok(Listening {
+        level,
+        _sound: Sound { stop: Some(stop) },
+    })
 }
 
 fn streams(

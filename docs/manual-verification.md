@@ -236,6 +236,60 @@ cannot drive and the conditions a loopback rig does not have.
   not answer: Platform secure storage failure: DBus error: ..." rather than a
   false success.
 
+## Calls
+
+Calls are tested headless down to the packets: two engines on this machine
+connect, a relay-only call through a TURN server written for the test, and a
+video call that carries a picture from one side to the other. What no test
+reaches is a person's devices, a second desktop and a real server.
+
+- [x] Two ircx sessions on a local `ergo` call each other, headless: ring,
+  answer, connect, hang up after four seconds, and both conversations say
+  "Call with … · 0:04". Connected half a second after the answer. Then the
+  same as a video call on a machine with no camera: each side says "No camera
+  was found, so the call goes on without your picture", and the call connects
+  and ends the same way. CachyOS, 2026-12-22, through the real sound devices,
+  with a probe kept outside the repository until the calls branches merge,
+  when it belongs in `sykk/ircx-tests`.
+- [ ] Call between two running windows, on two machines or two users: ring,
+  answer, talk both ways, mute, hold and resume, hang up. The other side
+  should hear nothing while muted or held, and no echo through speakers.
+- [ ] A video call between two machines with cameras. Both pictures move, the
+  self-view shows your own, the camera button turns your picture off for the
+  other side within a second and back on with a fresh picture, and hold
+  freezes neither window.
+- [ ] Answer a voice call "With video" and confirm the caller sees you.
+- [ ] Unplug the chosen headset before a call: the call uses the system's
+  devices, and Settings → Calls still shows the headset as "Not connected
+  now". The same for a chosen camera.
+- [ ] Start a camera in another app first, then a video call: the call goes on
+  and the conversation says the camera did not open.
+- [ ] The microphone test in Settings → Calls moves with a voice and stops
+  after fifteen seconds. On the machine the meter was written on, the
+  built-in microphone input with nothing plugged in reads pinned at full
+  scale, and `pw-record` hears the same, so a pinned meter there is the
+  input, not the test.
+- [ ] Two machines behind different routers, with a STUN server set, connect;
+  without one they fail with the sentence pointing at Settings → Calls.
+- [x] Relay-only through a real TURN server: two headless sessions on the
+  local `ergo`, both relay-only through coturn 4.19.2 on 127.0.0.1
+  (`--lt-cred-mech --allow-loopback-peers`), connected 0.8 s after the answer.
+  coturn logged an allocation and a permission for each side, about 285 media
+  packets relayed each way over four seconds, and both allocations released
+  at hang-up. CachyOS, 2026-12-22.
+- [ ] Relay-only through a TURN server on another machine, with
+  `RUST_LOG=ircx_media=debug` showing that neither side's offer names a local
+  address. On one machine the relayed and local addresses are both loopback.
+- [x] A wrong TURN password ends the call with "the TURN server refused the
+  username and password" on the side that could not log in, after coturn's
+  401, and "Call to … ended before it connected" on the other. Same run.
+- [ ] macOS asks for the microphone on the first call and for the camera on
+  the first video call, with the sentences in `src-tauri/Info.plist`.
+- [ ] Windows and both macOS release artifacts carry video: libvpx is linked
+  statically from vcpkg there, and no release has been built that way yet.
+- [ ] Wayland in a Flatpak: the camera there needs the PipeWire portal, which
+  nokhwa does not use, so expect "No camera was found" until it does.
+
 ## External and local integration probes
 
 These tests are ignored by the normal suite because they need a service or make

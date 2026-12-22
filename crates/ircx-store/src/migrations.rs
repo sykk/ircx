@@ -407,7 +407,8 @@ CREATE TABLE call_settings (
     turn_username TEXT,
     relay_only    INTEGER NOT NULL,
     input         TEXT,
-    output        TEXT
+    output        TEXT,
+    camera        TEXT
 );
 "#;
 

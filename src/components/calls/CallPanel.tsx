@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { Icon, type IconName } from "@/components/common/Icon";
+import { CallVideo } from "./CallVideo";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import {
   callAction,
@@ -35,6 +36,7 @@ export function CallPanel({ call }: { call: Call }) {
 
   const colour = nickColors ? nickColor(call.peer) : "var(--text-primary)";
   const connected = call.state === "active" || call.state === "onHold";
+  const video = call.media === "audioVideo";
   const heading = connected && elapsed !== null ? `Call ${elapsed}` : stateWords(call.state, call.peer);
 
   return (
@@ -64,24 +66,29 @@ export function CallPanel({ call }: { call: Call }) {
           {call.peer}
         </span>
         <span className="truncate text-[11px] text-[var(--text-muted)]">
-          {network?.name ?? call.network} · voice
+          {network?.name ?? call.network} · {video ? "voice and video" : "voice"}
         </span>
       </div>
 
-      {/* The peer's tile. With no video yet it is their name in their colour,
-          which is what it will stay whenever their camera is off. */}
+      {/* The peer's tile: their picture in a video call, and their name in
+          their colour whenever there is no picture to show. */}
       <div
         role="img"
         aria-label={`${call.peer}, ${stateWords(call.state, call.peer).toLowerCase()}`}
         className={clsx(
-          "relative flex h-40 items-center justify-center rounded-[var(--radius-md)] bg-[var(--surface-overlay)]",
+          "relative flex items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-[var(--surface-overlay)]",
+          video ? "aspect-video" : "h-40",
           call.state === "active" && "outline outline-2 -outline-offset-2 outline-[var(--accent-muted)]",
         )}
       >
-        <span className="text-[18px] font-semibold" style={{ color: colour }}>
-          {call.peer}
-        </span>
-        {connected && (
+        {video ? (
+          <CallVideo call={call} colour={colour} />
+        ) : (
+          <span className="text-[18px] font-semibold" style={{ color: colour }}>
+            {call.peer}
+          </span>
+        )}
+        {connected && !(video && call.camera) && (
           <span className="absolute top-2 right-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[10.5px] text-[var(--text-muted)]">
             you{call.muted ? " · muted" : ""}
           </span>
@@ -102,6 +109,11 @@ export function CallPanel({ call }: { call: Call }) {
             <TextButton tone="accent" onClick={() => void run(() => callCommands.accept(call))}>
               Answer
             </TextButton>
+            {video && (
+              <TextButton tone="accent" onClick={() => void run(() => callCommands.accept(call, true))}>
+                With video
+              </TextButton>
+            )}
             <TextButton tone="danger" onClick={() => void run(() => callCommands.decline(call))}>
               Decline
             </TextButton>
@@ -117,6 +129,14 @@ export function CallPanel({ call }: { call: Call }) {
                 pressed={call.muted}
                 onClick={() => void run(() => callCommands.mute(call, !call.muted))}
               />
+              {video && (
+                <RoundButton
+                  icon={call.camera ? "video" : "videoOff"}
+                  label={call.camera ? "Turn camera off" : "Turn camera on"}
+                  pressed={!call.camera}
+                  onClick={() => void run(() => callCommands.camera(call, !call.camera))}
+                />
+              )}
               <RoundButton
                 icon="pause"
                 label={call.state === "onHold" ? "Resume" : "Hold"}

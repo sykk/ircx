@@ -58,6 +58,15 @@ impl Drop for Camera {
 /// Opens a camera by id, or the first for `None`, and gives back its frames
 /// at the call's size. Frames the call has not taken yet are dropped.
 pub fn open(id: Option<String>) -> Result<(mpsc::Receiver<Frame>, Camera), MediaError> {
+    let cameras = list();
+    if cameras.is_empty() {
+        return Err(MediaError::Device(
+            "No camera was found, so the call goes on without your picture".into(),
+        ));
+    }
+    // A camera chosen once and since unplugged leaves the call with the first,
+    // as a missing microphone leaves it with the system's.
+    let id = id.filter(|id| cameras.iter().any(|camera| camera.id == *id));
     let (frames, taken) = mpsc::sync_channel(2);
     let (opened, result) = mpsc::channel();
     let stop = Arc::new(AtomicBool::new(false));
@@ -94,9 +103,12 @@ fn capture(
             camera
         }
         Err(error) => {
-            let _ = opened.send(Err(MediaError::Device(format!(
-                "The camera could not be opened: {error}"
-            ))));
+            warn!(%error, "the camera did not open");
+            let _ = opened.send(Err(MediaError::Device(
+                "Your camera did not open, so the call goes on without your picture. \
+                 Another app may be using it"
+                    .into(),
+            )));
             return;
         }
     };

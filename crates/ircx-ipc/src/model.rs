@@ -476,13 +476,15 @@ pub struct CallSettings {
     pub input: Option<String>,
     /// The speaker's, the same way.
     pub output: Option<String>,
+    /// The camera's id from `list_cameras`, or `None` for the first.
+    pub camera: Option<String>,
 }
 
-/// A microphone or a speaker a call can use.
+/// A microphone, a speaker or a camera a call can use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
-pub struct AudioDevice {
+pub struct MediaDevice {
     /// Stable across runs, for the settings to keep.
     pub id: String,
     pub name: String,
@@ -492,8 +494,8 @@ pub struct AudioDevice {
 #[ts(export)]
 #[serde(rename_all = "camelCase")]
 pub struct AudioDevices {
-    pub inputs: Vec<AudioDevice>,
-    pub outputs: Vec<AudioDevice>,
+    pub inputs: Vec<MediaDevice>,
+    pub outputs: Vec<MediaDevice>,
 }
 
 /// A relay for calls that cannot connect directly.

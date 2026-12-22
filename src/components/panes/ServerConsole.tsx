@@ -10,15 +10,10 @@ import { SERVER_TARGET } from "@/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { RawLog } from "./RawLog";
 
-/** A command box nothing has been typed into. One shared object, so the
- * selector falling back to it returns the same reference every render. */
+/** A command box nothing has been typed into. */
 const EMPTY: ConsoleInput = { text: "", error: null };
 
-/**
- * The pane on `SERVER_TARGET`: what the server says to you rather than to a
- * channel — the connection line, the MOTD, notices, your own umode — and the
- * raw transcript underneath it.
- */
+/** The pane on `SERVER_TARGET`: what the server says to you rather than to a channel. */
 export function ServerConsole({ view, network }: { view: ViewId | null; network: string }) {
   const raw = useView(view)?.raw ?? false;
   const setViewRaw = useAppStore((s) => s.setViewRaw);
@@ -43,15 +38,7 @@ export function ServerConsole({ view, network }: { view: ViewId | null; network:
   );
 }
 
-/**
- * Commands, not conversation. There is no recipient here, so nothing reports
- * typing and nothing saves a draft; plain text is refused by core with the
- * reason, which this shows.
- *
- * What is typed lives in the store rather than here, keyed by the pane: a
- * change to the layout's shape rebuilds every pane in the window (#308), and
- * component state does not survive that.
- */
+/** Commands, not conversation. */
 function ConsoleComposer({
   view,
   network,
@@ -84,8 +71,7 @@ function ConsoleComposer({
     const outcome = await ipc.submitInput(network, SERVER_TARGET, input);
     if (outcome.kind !== "rejected") return;
     // The text goes back only into an empty box: the next command may already
-    // be half typed. Read from the store rather than closed over, because what
-    // is in the box now is not what was there when the command went out.
+    // be half typed.
     const current = view ? (useAppStore.getState().consoleInput[view] ?? EMPTY) : EMPTY;
     hold({ text: current.text === "" ? input : current.text, error: outcome.value });
   };

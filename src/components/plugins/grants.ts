@@ -30,11 +30,7 @@ export function togglePermission(
   };
 }
 
-/**
- * `*` stands alone. Named channels beside it would say the user picked them
- * when the wildcard already covers them, and picking one beside `*` narrows
- * nothing — so choosing either kind clears the other.
- */
+/** `*` stands alone. */
 export function toggleChannel(grants: PluginGrants, channel: string): PluginGrants {
   if (grants.channels.includes(channel)) {
     return { ...grants, channels: grants.channels.filter((held) => held !== channel) };
@@ -48,26 +44,14 @@ export function toggleChannel(grants: PluginGrants, channel: string): PluginGran
   };
 }
 
-/**
- * Whether the user may name a conversation the manifest did not list. A plugin
- * asking for `*` asked for all of them, so `Grants::within` takes any single
- * one as less than what it asked for — and narrowing an eager plugin to one
- * channel is the whole point of the scope.
- */
+/** Whether the user may name a conversation the manifest did not list. */
 export function allowsNaming(asked: readonly string[]): boolean {
   return asked.includes(EVERY_CONVERSATION);
 }
 
-/**
- * The rows the conversations scope draws: what the manifest listed, then the
+/** The rows the conversations scope draws: what the manifest listed, then the
  * conversations the reader is in, then anything they have named that is in
- * neither.
- *
- * The reader's own are offered only where naming is allowed. A manifest that
- * listed its channels has already said which ones, and a row outside that list
- * is one `Grants::within` refuses — offering it would be offering a save that
- * cannot happen.
- */
+ * neither. */
 export function offeredChannels(
   asked: readonly string[],
   chosen: readonly string[],
@@ -90,8 +74,7 @@ export function toggleHost(grants: PluginGrants, host: string): PluginGrants {
 }
 
 /** Sending and reading are scoped by `access-channels` rather than by a list of
- * their own, so either one without it reaches nothing. A manifest asking for
- * one without the other is refused, so this is always fixable by ticking it. */
+ * their own, so either one without it reaches nothing. */
 const NEEDS_CHANNELS: PluginPermission[] = ["send-messages", "read-messages"];
 
 /** Whether this permission is one that `access-channels` says where for. */
@@ -106,8 +89,7 @@ export function reachesAnyChannel(grants: PluginGrants): boolean {
 }
 
 /** True while an allowed permission reaches nothing — a scope left empty, or
- * sending and reading with no conversation to do it in. Either way it is a
- * grant that gives nothing while reading as though it gives something. */
+ * sending and reading with no conversation to do it in. */
 export function unscoped(grants: PluginGrants): boolean {
   const reaches = reachesAnyChannel(grants);
   return grants.permissions.some((permission) => {
@@ -117,9 +99,7 @@ export function unscoped(grants: PluginGrants): boolean {
   });
 }
 
-/** Whether the user handed over fewer conversations or websites than the
- * manifest asked for. Counting permissions alone would call a plugin narrowed
- * from every conversation to one "granted everything it asked for". */
+/** Whether the user handed over fewer conversations or websites than the manifest asked for. */
 function narrowed(plugin: InstalledPlugin): boolean {
   const { grants, requests } = plugin;
   const lostWildcard =
@@ -143,14 +123,7 @@ export function grantLine(plugin: InstalledPlugin): string {
     : "Granted everything it asked for";
 }
 
-/**
- * What the status bar says about the installed plugins.
- *
- * The count is of plugins the user can actually reach. Custom slash commands
- * are the one extension point built, so a plugin without `add-commands` has
- * nothing anyone can invoke however much else it was allowed — counting it
- * would read as working.
- */
+/** What the status bar says about the installed plugins. */
 export function pluginStatus(plugins: readonly InstalledPlugin[]): {
   text: string;
   detail: string;

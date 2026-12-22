@@ -1,22 +1,9 @@
 //! AWS Signature Version 4, enough of it to store one object.
-//!
-//! Not an SDK. It signs a single `PUT` for the one operation this plugin
-//! performs against S3-compatible storage, and knows nothing about sessions,
-//! chunked uploads or temporary credentials.
-//!
-//! The body is a file ircx streams from disk, which this plugin never holds,
-//! so an upload is signed with `UNSIGNED-PAYLOAD`: the signature covers the
-//! request line and headers, and TLS covers the bytes. S3, R2, MinIO and B2
-//! all take it over https, and the endpoint setting only takes https.
-//!
-//! `signed()` is checked against the example AWS publishes for a single-chunk
-//! `PUT`, which is the same operation with the payload hash given.
 
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
 
-/// What the provider issued. The secret is read at the moment of the upload
-/// and never held anywhere it could be shown.
+/// What the provider issued.
 pub struct Credentials<'a> {
     pub access_key_id: &'a str,
     pub secret: &'a str,
@@ -26,8 +13,7 @@ pub struct Credentials<'a> {
 /// What an upload says in place of the body's hash.
 pub const UNSIGNED_PAYLOAD: &str = "UNSIGNED-PAYLOAD";
 
-/// The service name in the credential scope. Every S3-compatible provider uses
-/// S3's, whatever they call themselves.
+/// The service name in the credential scope.
 const SERVICE: &str = "s3";
 const ALGORITHM: &str = "AWS4-HMAC-SHA256";
 
@@ -40,14 +26,6 @@ pub fn sha256_hex(body: &[u8]) -> String {
 }
 
 /// The headers to add to the request, in the order they should be sent.
-///
-/// `host` and `path` must be exactly what is sent — a signature covering a
-/// different host or path is rejected with nothing to say why. `unix` is the
-/// time in seconds since 1970, UTC.
-///
-/// `extra` is every other header that will be sent and should be covered.
-/// Anything sent but not listed here is unsigned, which S3 allows for
-/// everything except its own `x-amz-` headers.
 pub fn signed(
     method: &str,
     host: &str,
@@ -123,8 +101,7 @@ fn timestamp(unix: u64) -> String {
 }
 
 /// The calendar date `days` after 1970-01-01, by Howard Hinnant's
-/// `civil_from_days`. Written out rather than pulled in, because it is the
-/// only date this plugin ever formats.
+/// `civil_from_days`.
 fn civil(days: u64) -> (u64, u64, u64) {
     let z = days + 719_468;
     let era = z / 146_097;
@@ -168,12 +145,7 @@ mod tests {
     const MAY_24_2013: u64 = 1_369_353_600;
 
     /// Amazon's own worked example for storing an object in a single chunk,
-    /// from "Signature Calculations for the Authorization Header". Their
-    /// credentials, their bucket, their clock, their answer.
-    ///
-    /// Worth having as the whole of the conformance evidence: every part of
-    /// this is a string transformation with no failure mode short of a wrong
-    /// signature, and a wrong signature is a 403 with nothing in it to debug.
+    /// from "Signature Calculations for the Authorization Header".
     fn aws_example() -> (String, Vec<(String, String)>) {
         let body = b"Welcome to Amazon S3.";
         let payload = sha256_hex(body);
@@ -269,7 +241,7 @@ mod tests {
     }
 
     /// Every part of the key is walked in, so a signature is good for one day,
-    /// one region and one service. Changing any of them changes the answer.
+    /// one region and one service.
     #[test]
     fn a_signature_is_bound_to_its_day_and_region() {
         let payload = sha256_hex(b"");

@@ -1,11 +1,5 @@
-//! Requests a plugin started, from the call that started them to the call
-//! that tells the plugin how they ended.
-//!
-//! A plugin's call has a two-second deadline and an upload does not fit in
-//! one, so a request outlives the call: the sandbox checks it and hands it
-//! back, this module sends it on a task of its own with progress for the
-//! window, and its end goes back to the session as a command, the way a DCC
-//! transfer's does. The plugin is then called again, with the answer.
+//! Requests a plugin started, from the call that started them to the call that
+//! tells the plugin how they ended.
 
 use std::time::Instant;
 
@@ -14,12 +8,10 @@ use ircx_plugin::{CommandReply, PluginFailure, PluginRequest, PluginResponse};
 
 use super::*;
 
-/// How often progress reaches the window. A 64 KiB write on a fast line is
-/// thousands a second, and the window redraws a bar, not a counter.
+/// How often progress reaches the window.
 const PROGRESS_EVERY: Duration = Duration::from_millis(150);
 
-/// A request with a task behind it. Held so Cancel can stop the task and the
-/// plugin can still be told, against the conversation it was pressed in.
+/// A request with a task behind it.
 pub(super) struct RunningRequest {
     task: JoinHandle<()>,
     plugin: String,
@@ -29,7 +21,7 @@ pub(super) struct RunningRequest {
 
 impl Context {
     /// Starts whatever requests the reply carries, and hands the rest of it
-    /// back to be applied. A reply that failed started nothing.
+    /// back to be applied.
     pub(super) fn start_requests(
         &self,
         plugin: &str,
@@ -71,8 +63,7 @@ impl Context {
         lock(&self.requests).insert(id, running);
     }
 
-    /// A request ended on its own. The plugin hears how, and its answer is
-    /// applied in the conversation the action was pressed in.
+    /// A request ended on its own.
     pub(super) async fn request_finished(
         &self,
         session: &mut SessionState,
@@ -86,8 +77,7 @@ impl Context {
         self.tell_plugin(session, running, id, result).await
     }
 
-    /// The user pressed Cancel. The task is stopped, which closes its socket,
-    /// and the plugin is told it was cancelled rather than left waiting.
+    /// The user pressed Cancel.
     pub(super) async fn cancel_request(&self, session: &mut SessionState, id: u64) -> Vec<Action> {
         let Some(running) = lock(&self.requests).remove(&id) else {
             return Vec::new();
@@ -138,8 +128,7 @@ impl Context {
         actions
     }
 
-    /// Stops every request, for a session that is ending. Nobody is told: the
-    /// plugin's thread outlives the session, and the conversation does not.
+    /// Stops every request, for a session that is ending.
     pub(super) fn abandon_requests(&self) {
         for (_, running) in lock(&self.requests).drain() {
             running.task.abort();

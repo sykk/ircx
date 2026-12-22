@@ -1,27 +1,14 @@
-/** Composite map keys, joined on NUL: it cannot occur in a network id or an
- * IRC target. Written as an escape rather than as the byte itself — a raw
- * one reads as a space everywhere it is printed, which is how a prefix built
- * with a literal space came to look right and match nothing (#280, #282). */
+/** Composite map keys, joined on NUL: it cannot occur in a network id or an IRC target. */
 const SEP = "\0";
 
 export type TargetKey = string & { readonly __brand: "TargetKey" };
 
-/**
- * Folded, because this is an identity map and IRC target identity ignores case.
- * A query opened as `nickserv` and answered by `NickServ` was two timelines,
- * one of them the one on screen and empty. #190.
- *
- * The casing a target is displayed with comes from the message, never from
- * this — `splitTargetKey` is for finding the conversation again, not for
- * naming it.
- */
+/** Folded, because this is an identity map and IRC target identity ignores case. */
 export function targetKey(network: string, target: string): TargetKey {
   return `${network}${SEP}${target.toLowerCase()}` as TargetKey;
 }
 
-/** What every key belonging to `network` begins with. Anything filtering a
- * keyed map by network must build its prefix here rather than by hand: the
- * separator is not a character you can type and see. */
+/** What every key belonging to `network` begins with. */
 export function networkPrefix(network: string): string {
   return `${network}${SEP}`;
 }

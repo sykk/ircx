@@ -92,13 +92,13 @@ interface PortableProfile {
   plugins: PortablePlugin[];
 }
 
-export interface PlannedNetwork {
+interface PlannedNetwork {
   action: "add" | "update";
   config: NetworkConfig;
   authentication: "ready" | "manual";
 }
 
-export type PlannedUpload =
+type PlannedUpload =
   | { action: "unchanged" }
   | { action: "save"; endpoint: string; method: "PUT" | "POST" }
   | { action: "manual"; endpoint: string };
@@ -116,7 +116,7 @@ export interface ProfileImportPlan {
   uploadsInstalled: boolean;
 }
 
-export interface ProfileImportSummary {
+interface ProfileImportSummary {
   added: number;
   updated: number;
   muted: number;
@@ -236,9 +236,8 @@ export async function prepareProfileImport(contents: string): Promise<ProfileImp
         altNicks: network.altNicks,
         username: network.username,
         realname: network.realname,
-        // The profile carries the account but not what proves it belongs to
-        // the reader. Keep matching destination credentials; a new or changed
-        // login waits for the network settings form.
+        // The profile carries the account but not what proves it belongs to the
+        // reader.
         sasl: held?.sasl ?? null,
         connectCommands: held?.connectCommands ?? [],
         autojoin: network.autojoin,
@@ -294,9 +293,7 @@ export async function applyProfileImport(plan: ProfileImportPlan): Promise<Profi
     if (network !== undefined) await ipc.setMuted(network, mute.target || null, true);
   }
 
-  // Into the Uploads plugin's settings, when it is installed. Without it
-  // there is nowhere to put a provider, and refusing one here would stop the
-  // import before the appearance below is applied.
+  // Into the Uploads plugin's settings, when it is installed.
   if (plan.upload.action === "save" && plan.uploadsInstalled) {
     await ipc.setPluginSetting(UPLOADS_PLUGIN, "shape", plan.upload.method === "PUT" ? "put" : "post");
     await ipc.setPluginSetting(UPLOADS_PLUGIN, "header", null);

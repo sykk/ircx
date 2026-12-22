@@ -3,8 +3,6 @@ import type { Topic } from "./Topic";
 
 export type Channel = { network: string, name: string, topic: Topic | null, modes: string, joined: boolean, memberCount: number, unread: number, highlights: number, 
 /**
- * Set by muting this conversation or the network it is on. The count
- * beside it still rises; what mute stops is `highlights`, so the badge
- * stays quiet rather than going away.
+ * Set by muting this conversation or the network it is on.
  */
 muted: boolean, };

@@ -1,6 +1,5 @@
-//! An annotator: handed each message as it arrives, answering with its own
-//! text or with nothing. It cannot send, it cannot fetch, and it cannot change
-//! what anybody said — see docs/plugins.md for why.
+//! An annotator: handed each message as it arrives, answering with its own text
+//! or with nothing.
 
 // The generated bindings pass a whole record as separate arguments.
 #![allow(clippy::too_many_arguments)]
@@ -24,9 +23,8 @@ impl Guest for Units {
             .collect())
     }
 
-    // Units declares no commands and no notification rule, so ircx never
-    // calls these. Every plugin has all three hooks; plugin.json says which
-    // ones it uses.
+    // Units declares no commands and no notification rule, so ircx never calls
+    // these.
     fn run_command(_request: CommandRequest) -> Result<Option<String>, String> {
         Err("Units adds no commands.".into())
     }
@@ -62,7 +60,7 @@ fn celsius(text: &str) -> Option<i64> {
 }
 
 /// A number starting at `start`: an optional minus, digits, and an optional
-/// decimal part. Its value and where it ends.
+/// decimal part.
 fn number_at(chars: &[char], start: usize) -> Option<(f64, usize)> {
     let mut end = start;
     if chars.get(end) == Some(&'-') {

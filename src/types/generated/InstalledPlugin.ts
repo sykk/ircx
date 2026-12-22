@@ -5,27 +5,23 @@ import type { PluginSetting } from "./PluginSetting";
 
 /**
  * An installed plugin: what it declared about itself, and what the user
- * allowed it. Nothing here says whether it is running — a plugin's thread
- * starts on its first call and that is not the user's concern.
+ * allowed it.
  */
 export type InstalledPlugin = { id: string, name: string, version: string, description: string, commands: Array<PluginCommand>, 
 /**
- * What the manifest asks for. Nothing outside this can be granted.
+ * What the manifest asks for.
  */
 requests: PluginGrants, 
 /**
- * What the user allowed, which may be less. Empty until they say
- * otherwise: installing a plugin grants it nothing.
+ * What the user allowed, which may be less.
  */
 grants: PluginGrants, 
 /**
- * A JavaScript plugin from an earlier ircx. It is kept, with its grants
- * and data, and never runs until it is replaced by one built for
- * WebAssembly.
+ * A JavaScript plugin from an earlier ircx.
  */
 needsUpdate: boolean, 
 /**
  * The fields its manifest declares, in its order, with what the user
- * entered. Empty for a plugin with nothing to set.
+ * entered.
  */
 settings: Array<PluginSetting>, };

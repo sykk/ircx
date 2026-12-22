@@ -18,9 +18,8 @@ export function ChatPane({ view }: { view: ViewId | null }) {
   const focusView = useAppStore((s) => s.focusView);
   const split = useAppStore((s) => s.viewOrder.length > 1);
   const active = useAppStore((s) => s.activeViewId === view);
-  // The roster belongs to this conversation, so it is drawn here rather than
-  // in a shared sidebar deciding which pane to point at. A pane on a console or
-  // a query has nobody to list and draws no column at all.
+  // The roster belongs to this conversation, so it is drawn here rather than in
+  // a shared sidebar deciding which pane to point at.
   const hidden = useAppStore((s) => (view ? s.rosterHidden[view] === true : true));
   const ref = useRef<HTMLElement>(null);
   const conversation = pane?.network ? `${pane.network}\0${pane.target}` : null;
@@ -28,8 +27,6 @@ export function ChatPane({ view }: { view: ViewId | null }) {
   const catchUp = conversation !== null && catchUpFor === conversation;
 
   // A pane opened by a split arrives focused, so the caret follows into it.
-  // Later focus changes are left alone: clicking into a pane to read or select
-  // must not pull the caret out of what was clicked.
   const opened = useRef(true);
   useEffect(() => {
     if (!opened.current) return;
@@ -56,8 +53,7 @@ export function ChatPane({ view }: { view: ViewId | null }) {
       onFocusCapture={focus}
       className={clsx(
         // A container so the roster can answer to this pane's width rather than
-        // the window's: two panes side by side are the same window and very
-        // different widths, and it is the pane the roster has to fit inside.
+        // the window's.
         "@container flex h-full min-h-0 min-w-0",
         // The rule is the focus indicator and only earns its pixel once there
         // is more than one pane to tell apart.

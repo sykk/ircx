@@ -14,7 +14,7 @@ import {
 } from "./connection";
 
 /** `getCurrentWindow` reads globals the webview injects, so it throws under
- * vitest and in a plain browser. The controls go inert there instead. */
+ * vitest and in a plain browser. */
 function appWindow() {
   return insideTauri() ? getCurrentWindow() : null;
 }

@@ -20,10 +20,6 @@ impl SessionState {
     /// `367 <me> <channel> <mask> [<who> <set-at>]`, and the same shape under
     /// `348` and `346`, with the leading target already stripped by the numeric
     /// dispatch.
-    ///
-    /// A row apiece rather than one collected list like `/list`: the reader
-    /// asked what is banned in the channel they are in, and the answer belongs
-    /// beside the rest of what has happened to it.
     pub(super) fn on_mode_list(&mut self, list: ModeList, params: &[String], message: &Message) {
         let (Some(channel), Some(mask)) = (params.first(), params.get(1)) else {
             return;
@@ -53,10 +49,7 @@ impl SessionState {
         self.append(note);
     }
 
-    /// `368`, and the two like it. The entries have already said everything
-    /// there is to say, so this speaks only for a list nothing came under —
-    /// where the server's own line is `#ircx :End of list` and a question
-    /// answered with that alone reads as one that failed.
+    /// `368`, and the two like it.
     pub(super) fn on_end_of_mode_list(
         &mut self,
         list: ModeList,
@@ -74,10 +67,7 @@ impl SessionState {
         self.append(note);
     }
 
-    /// Where the answer goes, and what it calls the channel: the conversation
-    /// while the reader is in it, under the spelling they joined by rather than
-    /// the one the numeric came back with, and the server tab otherwise — a
-    /// list can be asked for about a channel nobody has open.
+    /// Where the answer goes, and what it calls the channel.
     pub(super) fn mode_list_target(&self, channel: &str) -> (String, String) {
         match self.channels.get(&self.fold(channel)) {
             Some(held) => (held.name.clone(), held.name.clone()),
@@ -104,10 +94,7 @@ impl SessionState {
         let mut rest = arguments.iter().skip(1);
         let mut adding = true;
         let mut touched = Vec::new();
-        // What to say, and about whom. A standing on a member is about that
-        // member: the digest counts "1 took ops" and the reader wants to know
-        // who now holds it, not who handed it over. Everything else is about
-        // the channel and stays with whoever changed it.
+        // What to say, and about whom.
         let mut said: Vec<(Sender, String)> = Vec::new();
         let mut channel_modes: Vec<(char, bool)> = Vec::new();
 

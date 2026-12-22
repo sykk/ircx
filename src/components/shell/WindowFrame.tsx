@@ -6,13 +6,8 @@ import { insideTauri } from "@/lib/ipc";
  * read back off the method rather than spelled out again here. */
 type Direction = Parameters<Window["startResizeDragging"]>[0];
 
-/**
- * The window is `decorations: false`, so the desktop draws no border around it
- * and there is nothing to take hold of: until this shipped the only sizes the
- * window had were the one it opened at and maximised. These are that border —
- * four edges four pixels deep, and four corners of twelve, laid after the edges
- * so a corner wins the pixel both want.
- */
+/** The window is `decorations: false`, so the desktop draws no border around it
+ * and there is nothing to take hold of. */
 const GRIPS: ReadonlyArray<{ dir: Direction; className: string }> = [
   { dir: "North", className: "top-0 right-3 left-3 h-1 cursor-ns-resize" },
   { dir: "South", className: "right-3 bottom-0 left-3 h-1 cursor-ns-resize" },
@@ -24,11 +19,8 @@ const GRIPS: ReadonlyArray<{ dir: Direction; className: string }> = [
   { dir: "SouthEast", className: "right-0 bottom-0 size-3 cursor-nwse-resize" },
 ];
 
-/**
- * Aria-hidden throughout, and that is not an oversight: resizing a window from
- * the keyboard is the desktop's job and it already has a way to do it. A
- * separator here would announce a control that answers to nothing.
- */
+/** Aria-hidden throughout, and that is not an oversight: resizing a window from
+ * the keyboard is the desktop's job and it already has a way to do it. */
 export function WindowFrame() {
   // In a browser — the dev server, a test — there is no window to resize, and a
   // resize cursor over an edge that does nothing is a worse lie than no cursor.

@@ -10,13 +10,7 @@ const CHIPS: readonly string[] = ["--surface-base", "--accent", "--text-primary"
 
 const BUILT_IN = new Set(BUILT_IN_SOURCES.map((source) => source.id));
 
-/**
- * Every theme that loaded, the ones that ship apart from the ones that were
- * added.
- *
- * A list and not a row of samples: the preview beside it is the theme in force
- * drawn in full, so a small picture of each one says less than choosing it.
- */
+/** Every theme that loaded, the ones that ship apart from the ones that were added. */
 export function ThemeList({
   themes,
   themeId,
@@ -55,9 +49,7 @@ export function ThemeList({
   );
 }
 
-/** One theme. The chips are painted by putting its tokens on their own box as
- * inline custom properties, with the reader's edits over them, so they show
- * the theme as this person has it while the row keeps the theme in force. */
+/** One theme. */
 function ThemeRow({
   theme,
   edits,

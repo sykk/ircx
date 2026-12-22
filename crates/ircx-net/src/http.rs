@@ -1,9 +1,4 @@
 //! One capped GET over HTTP/1.1, for a fetch the user explicitly asked for.
-//!
-//! Not a general client: no cookies, no authentication, no compression, no
-//! connection reuse, no proxy, no HTTP/2. It lives here so `ircx-net` stays
-//! the only crate that opens an outbound socket, and so the same trust roots
-//! and rustls configuration serve both this and the IRC transport.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -31,18 +26,14 @@ pub struct FetchPolicy {
     /// enforced again while reading it for servers that declare nothing.
     pub max_bytes: usize,
     /// Covers name resolution, connect, handshake, every redirect and the body
-    /// together. A user is watching a click, not a download.
+    /// together.
     pub timeout: Duration,
     /// Only redirects within the site are followed, so this bounds a server
     /// looping back to itself rather than a chain across hosts.
     pub max_redirects: u8,
-    /// Loopback, private, link-local and carrier-NAT addresses are refused:
-    /// the URL came from whoever spoke in the channel, and the machines behind
-    /// the user's router are not theirs to reach. Tests serving 127.0.0.1 set
-    /// this true.
+    /// Loopback, private, link-local and carrier-NAT addresses are refused.
     pub allow_local_addresses: bool,
-    /// Sent as `Accept`. Servers that content-negotiate get told what the
-    /// caller can actually use.
+    /// Sent as `Accept`.
     pub accept: String,
 }
 
@@ -123,7 +114,7 @@ pub enum HttpError {
     Refused { url: String, why: String },
 }
 
-/// Fetches `url` whole, or fails. Nothing calls this except on a user action.
+/// Fetches `url` whole, or fails.
 pub async fn fetch(url: &str, policy: &FetchPolicy) -> Result<Fetched, HttpError> {
     let target = Target::parse(url)?;
     let host = target.host.clone();
@@ -417,8 +408,7 @@ impl Target {
         self.port == if self.https { 443 } else { 80 }
     }
 
-    /// The `Host` header exactly as it goes on the wire. One definition of it,
-    /// because a signature that covers a different one signs nothing.
+    /// The `Host` header exactly as it goes on the wire.
     fn host_header(&self) -> String {
         if self.default_port() {
             self.host.clone()
@@ -440,9 +430,7 @@ impl Target {
     }
 
     /// Absent by design: `Cookie`, `Referer`, `Authorization`, and any
-    /// `Accept-Encoding` beyond identity. The User-Agent is honest rather than
-    /// disguised — a blank one is refused by enough hosts to be useless, and
-    /// the server already learns the IP and the URL.
+    /// `Accept-Encoding` beyond identity.
     fn request_bytes(&self, accept: &str) -> Vec<u8> {
         let host = self.host_header();
         format!(
@@ -460,27 +448,11 @@ impl Target {
 }
 
 /// A header value with the framing characters taken out.
-///
-/// The endpoint and its headers come from the user's own settings, so this is
-/// not a defence against an attacker so much as against a paste: a token with a
-/// stray newline in it would otherwise write a second request into the first,
-/// and the failure would look like the provider rejecting a good token.
 fn single_line(value: &str) -> String {
     value.replace(['\r', '\n'], "")
 }
 
 /// Whether a redirect stays on the site the user chose.
-///
-/// The same host, or the same name with a leading `www.` added or dropped.
-/// That pair is one site by any reading a user would recognise, and refusing
-/// it refused most of the web: `www.host` redirecting to `host` is one of the
-/// commonest redirects there is, and a preview that will not follow it reads as
-/// broken rather than as careful.
-///
-/// It is the narrowest loosening that helps. `i.imgur.com` and `imgur.com` are
-/// still two hosts, because deciding otherwise needs a public suffix list —
-/// without one, matching on a shared suffix would take `evil-imgur.com` for
-/// `imgur.com`, which is the attack the rule exists to stop.
 fn same_site(from: &str, to: &str) -> bool {
     let bare = |host: &str| -> String {
         let host = host.to_ascii_lowercase();
@@ -490,8 +462,7 @@ fn same_site(from: &str, to: &str) -> bool {
 }
 
 /// Redirects within the site are followed because no new party learns anything
-/// from them. A redirect to another host is refused and named, so the second
-/// host gets the user's IP only if the user goes there deliberately.
+/// from them.
 fn redirect_target(from: &Target, location: &str) -> Result<Target, HttpError> {
     let location = location.trim();
     let candidate = if let Some(rest) = location.strip_prefix("//") {
@@ -630,9 +601,7 @@ mod tests {
         assert!(same_site("files.example", "files.example"));
     }
 
-    /// The narrowest loosening that helps. Anything that needs a public suffix
-    /// list to decide is refused, because deciding it wrong by matching on a
-    /// shared suffix is the attack this rule exists to stop.
+    /// The narrowest loosening that helps.
     #[test]
     fn nothing_else_is_the_same_site() {
         assert!(!same_site("imgur.com", "i.imgur.com"));

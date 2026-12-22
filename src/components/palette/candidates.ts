@@ -17,12 +17,10 @@ export type CandidateKind =
   | "action"
   | "theme";
 
-/** What Enter does. Kept as data so a result row is comparable and testable
- * without a React tree. */
-export type CandidateAction =
+/** What Enter does. */
+type CandidateAction =
   | { type: "activate"; network: string; target: string }
-  /** Puts the command in the palette's own input so its arguments can be typed
-   * there. Nothing else in the app owns an input the palette can reach. */
+  /** Puts the command in the palette's own input so its arguments can be typed there. */
   | { type: "refine"; text: string }
   | { type: "run"; network: string; target: string; input: string }
   | { type: "toggleRoster" }
@@ -43,8 +41,7 @@ export type CandidateAction =
   /** Carries what it will leave the setting at rather than reading the store
    * when it runs, so the row and what running it does cannot disagree. */
   | { type: "nickEveryLine"; on: boolean }
-  /** A theme that failed to load. Running it prints why, which is the only
-   * place the reasons can reach the person holding the file. */
+  /** A theme that failed to load. */
   | { type: "themeProblem"; id: string; problems: string[] };
 
 export interface Candidate {
@@ -52,7 +49,7 @@ export interface Candidate {
   kind: CandidateKind;
   label: string;
   detail: string;
-  /** Matched against the query. Only the label, so highlight offsets index it. */
+  /** Matched against the query. */
   hay: Haystack;
   /** Set for channels and queries, so `recent` can break score ties. */
   key: TargetKey | null;
@@ -92,14 +89,7 @@ export interface CommandContext {
   target: string;
 }
 
-/**
- * The command the query already is, ready to run.
- *
- * Before the first channel is joined the palette's input is the only one the
- * app has, so `/join #x` typed there has to go somewhere. Null when the query
- * is not a command, or is a command still short of a required argument — that
- * case belongs to the `command` candidate, which fills the name in and waits.
- */
+/** The command the query already is, ready to run. */
 export function commandLineCandidate(
   query: string,
   where: CommandContext | null,
@@ -126,9 +116,8 @@ export function commandLineCandidate(
   };
 }
 
-/** The slices of the store the list is built from. Narrower than `AppState` so
- * the palette can memoise on exactly these and nothing else. */
-export type CandidateSources = Pick<
+/** The slices of the store the list is built from. */
+type CandidateSources = Pick<
   AppState,
   | "channels"
   | "queries"
@@ -143,8 +132,7 @@ export type CandidateSources = Pick<
 > &
   Partial<Pick<AppState, "features">>;
 
-/** Rebuilt when the store's channel, query, or network maps change — not per
- * keystroke. `prepare` is the expensive part and runs exactly once per label. */
+/** Rebuilt when the store's channel, query, or network maps change — not per keystroke. */
 export function buildCandidates(state: CandidateSources): Candidate[] {
   const candidates: Candidate[] = [];
 
@@ -230,10 +218,7 @@ export function buildCandidates(state: CandidateSources): Candidate[] {
       unread: 0,
     });
 
-    // A failed network is still retrying — `failed` and `reconnecting` alternate
-    // — so treating failed as "not connected" hid Disconnect at exactly the
-    // moment somebody wanted to stop the loop. What they want to stop is the
-    // session, and there is one until the state says otherwise.
+    // A failed network is still retrying.
     const connected = network.status.state !== "disconnected";
     candidates.push({
       id: `${connected ? "disconnect" : "connect"}:${id}`,
@@ -288,11 +273,7 @@ export function buildCandidates(state: CandidateSources): Candidate[] {
     });
   }
 
-  // The one timeline setting with a row of its own. It changes how much of the
-  // window a conversation takes, so it is the one somebody turns on to read a
-  // busy channel and off again afterwards — the appearance sheet is a long way
-  // to go for that. Named for what running it leaves behind, the way Connect
-  // and Disconnect are.
+  // The one timeline setting with a row of its own.
   const everyLine = state.presentation.nickEveryLine;
   const nickLabel = everyLine ? "Nickname once above a run" : "Nickname on every line";
   candidates.push({
@@ -354,14 +335,7 @@ function describeTheme(theme: Theme, inUse: boolean): string {
   return `${appearance} · ${author} · ${version}${inUse ? " · in use" : ""}`;
 }
 
-/**
- * The chord that does the same thing, named in the row that teaches it.
- *
- * Splitting had no way in but its shortcut, which is a feature nobody finds
- * (#224). A palette entry that does not also say the key trades one problem for
- * a slower one: the reader learns the command and reaches it through the
- * palette every time.
- */
+/** The chord that does the same thing, named in the row that teaches it. */
 function withChord(detail: string, action: ActionId): string {
   const binding = DEFAULT_BINDINGS.find((candidate) => candidate.action === action);
   return binding ? `${detail} · ${displayChord(binding.chord)}` : detail;
@@ -406,8 +380,7 @@ const STATIC_ACTIONS: readonly { label: string; detail: string; action: Candidat
     detail: "Show or hide this pane's member list",
     action: { type: "toggleRoster" },
   },
-  // The only thing that advertises the filter. Typing into the roster opens it,
-  // and nothing on screen says so while the band above the list is empty.
+  // The only thing that advertises the filter.
   {
     label: "Filter members",
     detail: "Narrow this pane's member list to a name",

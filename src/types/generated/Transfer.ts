@@ -4,9 +4,6 @@ import type { TransferState } from "./TransferState";
 
 /**
  * One file moving between this client and one other person, or waiting to.
- *
- * Not archived and not restored: a transfer is a live connection, and a client
- * that has been restarted is not party to one it was party to before.
  */
 export type Transfer = { id: string, network: string, 
 /**
@@ -19,14 +16,11 @@ peer: string, direction: TransferDirection,
  */
 file: string, 
 /**
- * Where the file is on this machine. `None` for an offer nobody has
- * accepted, because the directory is chosen at that moment.
+ * Where the file is on this machine.
  */
 path: string | null, 
 /**
- * What the offer claimed, or the file's own length when sending. Zero from
- * a sender that did not say, which makes a progress bar impossible and is
- * the reason the number is drawn as well.
+ * What the offer claimed, or the file's own length when sending.
  */
 size: bigint, 
 /**
@@ -34,7 +28,7 @@ size: bigint,
  */
 at: bigint, state: TransferState, 
 /**
- * Why it ended badly, written for the user. `None` in every other state.
+ * Why it ended badly, written for the user.
  */
 failure: string | null, 
 /**
@@ -43,9 +37,6 @@ failure: string | null,
 started: string, 
 /**
  * The row that announced this transfer, by message id, so the conversation
- * can carry the controls rather than only a sentence about them. `None`
- * for an offer this client made, which is announced by the transfer alone,
- * and for one whose row was written before a restart — the transfer is
- * gone by then too, so nothing is left pointing at nothing.
+ * can carry the controls rather than only a sentence about them.
  */
 message: string | null, };

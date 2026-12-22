@@ -3,9 +3,6 @@
 use super::*;
 
 /// What the archive holds, and what this conversation's rule is.
-///
-/// `target` is optional because the sheet opens with or without a conversation
-/// in front of it, and the network's own rule is worth showing either way.
 #[tauri::command]
 pub async fn archive_summary(
     app: State<'_, App>,
@@ -37,8 +34,7 @@ pub async fn archive_summary(
     })
 }
 
-/// `days` of `None` keeps messages forever. `target` of `None` sets the
-/// network's own rule rather than an override.
+/// `days` of `None` keeps messages forever.
 #[tauri::command]
 pub async fn set_retention(
     app: State<'_, App>,
@@ -64,9 +60,7 @@ pub async fn export_archive(
 }
 
 /// Writes a profile the window has already rendered, and answers with its size
-/// for the same reason `export_archive` does. The JSON is built in the frontend,
-/// where most of what it describes is kept; only the write needs a process that
-/// can reach the path the save dialog gave back.
+/// for the same reason `export_archive` does.
 #[tauri::command]
 pub async fn export_profile(path: String, contents: String) -> Result<u64, String> {
     std::fs::write(&path, contents.as_bytes()).map_err(|error| unwritable(&path, &error))?;
@@ -75,9 +69,7 @@ pub async fn export_profile(path: String, contents: String) -> Result<u64, Strin
 
 pub(super) const PROFILE_LIMIT: u64 = 1024 * 1024;
 
-/// Reads no more than a profile can reasonably contain. The file picker is a
-/// hint rather than a boundary, so the command still treats the path as
-/// untrusted input.
+/// Reads no more than a profile can reasonably contain.
 #[tauri::command]
 pub async fn read_profile(path: String) -> Result<String, String> {
     read_profile_file(&path)
@@ -100,9 +92,7 @@ pub(super) fn read_profile_file(path: &str) -> Result<String, String> {
 }
 
 /// The export without the Tauri state around it, so a test can aim it at a
-/// destination that refuses the write. The sentences below are chosen by
-/// `io::ErrorKind`, and a kind built by hand only ever proves the wording —
-/// not that the kernel raises that kind here.
+/// destination that refuses the write.
 pub(super) fn write_export(store: &Store, scope: &ArchiveScope, path: &str) -> Result<u64, String> {
     // Streamed rather than rendered into memory first: "Everything" on an old
     // archive is the whole archive.
@@ -120,10 +110,7 @@ pub(super) fn write_export(store: &Store, scope: &ArchiveScope, path: &str) -> R
             .map_err(|error| gave_up(path, error))?,
     }
     // An export short enough to fit in the buffer has not written anything yet,
-    // so this is where its one write happens and where it fails. A longer one
-    // empties the buffer as it goes and fails above instead. The two paths
-    // report through different code and have to say the same thing; the
-    // `a_full_disk_*` tests below hold them to it.
+    // so this is where its one write happens and where it fails.
     let file = out
         .into_inner()
         .map_err(|error| stopped(path, error.error()))?;
@@ -137,8 +124,7 @@ pub(super) fn write_export(store: &Store, scope: &ArchiveScope, path: &str) -> R
 /// Which file would not take the export, and why.
 pub(super) fn unwritable(path: &str, error: &std::io::Error) -> String {
     // Windows answers `File::create` on a directory with `PermissionDenied`
-    // rather than `IsADirectory`. The path is what the user picked, so name
-    // what it is instead of sending them looking for a permission they lack.
+    // rather than `IsADirectory`.
     let reason = if std::path::Path::new(path).is_dir() {
         in_words(&std::io::Error::from(std::io::ErrorKind::IsADirectory))
     } else {
@@ -148,21 +134,6 @@ pub(super) fn unwritable(path: &str, error: &std::io::Error) -> String {
 }
 
 /// The same, once the file is open and part of the export may be in it.
-///
-/// "Could not be written" over a file holding a third of the archive sends
-/// somebody looking for nothing, while it takes up the room they need to try
-/// again — which on a full disk is the room the export itself just used. So a
-/// destination with bytes in it is described as what it is.
-///
-/// Nothing here removes the file. JSON Lines truncates cleanly, so what arrived
-/// is readable to the last newline, and on a disk with no room it may be the
-/// only part of the archive that got out. Deleting it would also put a second
-/// thing that can fail inside the handling of the first.
-///
-/// **Decided by how far the export got, not by what is on disk.** A file that
-/// already existed and was refused has bytes in it too, and they are somebody
-/// else's rather than this export's — so only the failures after `File::create`
-/// come through here.
 pub(super) fn stopped(path: &str, error: &std::io::Error) -> String {
     match std::fs::metadata(path).map(|meta| meta.len()) {
         Ok(bytes) if bytes > 0 => {
@@ -173,9 +144,7 @@ pub(super) fn stopped(path: &str, error: &std::io::Error) -> String {
 }
 
 /// An export that stops partway stopped for one of two reasons, and only one of
-/// them is about the file. The store raises `Io` without knowing which file it
-/// was handed a writer for, so the path is put back here; anything else is the
-/// archive failing and has nothing to do with where it was going.
+/// them is about the file.
 pub(super) fn gave_up(path: &str, error: StoreError) -> String {
     match error {
         StoreError::Io(io) => stopped(path, &io),
@@ -183,7 +152,7 @@ pub(super) fn gave_up(path: &str, error: StoreError) -> String {
     }
 }
 
-/// There is no undo. Whatever asks for this has to have said so.
+/// There is no undo.
 #[tauri::command]
 pub async fn delete_archive(app: State<'_, App>, scope: ArchiveScope) -> Result<(), String> {
     let store = app.store();

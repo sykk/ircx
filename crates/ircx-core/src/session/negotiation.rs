@@ -167,10 +167,7 @@ impl SessionState {
             return false;
         }
         // EXTERNAL authenticates with the credentials of the layer underneath,
-        // which for IRC is the TLS client certificate. Refused where there is
-        // none to present rather than sent anyway: the 904 that comes back
-        // otherwise is answered with a sentence about a password, and EXTERNAL
-        // has no password in it. #373, #401.
+        // which for IRC is the TLS client certificate.
         if credentials.mechanism == SaslMechanism::External
             && self.config.client_certificate.is_none()
         {
@@ -199,8 +196,7 @@ impl SessionState {
             return;
         };
 
-        // PLAIN and EXTERNAL answer the empty challenge and are done. SCRAM is
-        // four messages, so everything after the first is data it has to read.
+        // PLAIN and EXTERNAL answer the empty challenge and are done.
         let hash = match credentials.mechanism {
             SaslMechanism::ScramSha256 => Some(scram::Hash::Sha256),
             SaslMechanism::ScramSha512 => Some(scram::Hash::Sha512),
@@ -234,8 +230,6 @@ impl SessionState {
 
         // A challenge longer than one line arrives in 400-byte pieces, and a
         // short piece is what ends it — the same rule the outgoing side keeps.
-        // Nothing a real server sends here is that long, but a challenge read
-        // half-way is a signature that fails for the wrong reason.
         if param != "+" {
             self.challenge.push_str(param);
             if param.len() == sasl::CHUNK {
@@ -255,8 +249,7 @@ impl SessionState {
         };
         if exchange.expecting_signature() {
             match exchange.verify(&decoded) {
-                // The server proved it knew the password too. The empty
-                // response is what tells it we are done, and 903 follows.
+                // The server proved it knew the password too.
                 Ok(()) => self.send_payload(""),
                 Err(why) => self.abort_scram(&why),
             }
@@ -275,19 +268,7 @@ impl SessionState {
     }
 
     /// A SCRAM exchange that cannot be finished stops the connection, as a
-    /// rejected password does: carrying on would leave the user unauthenticated
-    /// while the client acted as though they were signed in.
-    ///
-    /// `AUTHENTICATE *` first, which is how a client abandons an exchange —
-    /// without it the server is left waiting on a response that is never coming.
-    ///
-    /// Which sentence the user gets turns on whose fault it was. Four of the
-    /// five ways an exchange dies are the server answering wrongly, and ircx is
-    /// the side that walked away — so saying the server "rejected the account"
-    /// and to go and check the password is wrong twice over. Walked against a
-    /// proxy that forged the server's signature: the window said something was
-    /// answering for the account, and then sent the reader to the password
-    /// field.
+    /// rejected password does.
     pub(super) fn abort_scram(&mut self, why: &scram::ScramError) {
         self.scram = None;
         self.challenge.clear();
@@ -301,12 +282,6 @@ impl SessionState {
     }
 
     /// What a rejected login says to the person who has to fix it.
-    ///
-    /// The server's own words go in the middle rather than at the end, because
-    /// Libera answers `904` with "SASL authentication failed" and a sentence
-    /// built around it read "SASL authentication with Libera.Chat failed —
-    /// SASL authentication failed". Naming the account matters: it is as
-    /// likely to be wrong as the password, and it is not on screen anywhere.
     pub(super) fn sasl_refused(&self, reason: &str) -> String {
         let who = match self.sasl_account() {
             Some(account) => format!(" the account {account}"),
@@ -317,9 +292,7 @@ impl SessionState {
             false => format!(" — {reason}"),
         };
         // EXTERNAL has no password to be wrong, and the thing that is wrong is
-        // not in this network's settings at all: the certificate is fine, the
-        // account simply does not claim it. #401 — and the same complaint #373
-        // made about the sentence sent before one was ever sent.
+        // not in this network's settings at all.
         let fix = match self.config.sasl.as_ref().map(|sasl| sasl.mechanism) {
             Some(SaslMechanism::External) => {
                 "Register this certificate's fingerprint with the account — on the network, \
@@ -331,12 +304,6 @@ impl SessionState {
     }
 
     /// What an exchange the *server* could not hold up its end of says.
-    ///
-    /// Nobody rejected anything here: ircx stopped, because a server that
-    /// cannot prove it knows the password is not one to sign in to. The reason
-    /// already says what went wrong, so this adds only where to look — and says
-    /// plainly that the password is not it, because the sentence it replaces
-    /// sent people there.
     pub(super) fn sasl_untrusted(&self, reason: &str) -> String {
         let who = match self.sasl_account() {
             Some(account) => format!(" as {account}"),

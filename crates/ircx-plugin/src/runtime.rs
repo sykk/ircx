@@ -1,12 +1,4 @@
-//! The part of the plugin system the application talks to: what is installed,
-//! what it was granted, which slash command belongs to which plugin, and one
-//! call into a plugin that always comes back.
-//!
-//! Each plugin runs on its own thread and is spoken to over a channel, so the
-//! caller never holds a WebAssembly instance and a plugin that will not come
-//! back cannot take a caller's thread with it. Threads are spawned on a plugin's
-//! first call, so installing a plugin and never using it costs a directory
-//! entry, and having none costs nothing at all.
+//! The part of the plugin system the application talks to.
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -26,8 +18,8 @@ use crate::{
     Transformer,
 };
 
-/// Which plugin owns a slash command, and what it was granted at the moment
-/// the command was typed. Cheap to hand out: routing must not start a runtime.
+/// Which plugin owns a slash command, and what it was granted at the moment the
+/// command was typed.
 #[derive(Debug, Clone)]
 pub struct Route {
     pub plugin: String,
@@ -37,15 +29,12 @@ pub struct Route {
 
 impl Route {
     /// Whether this plugin should be handed the recent messages of `target`.
-    /// The caller reads the archive only when this says so, so an ungranted
-    /// plugin costs no query.
     pub fn reads_messages(&self, target: &str) -> bool {
         self.grants.holds(Permission::ReadMessages) && self.grants.reaches(target)
     }
 }
 
-/// A plugin that annotates a conversation. Named rather than a bare id so the
-/// caller cannot hand `annotate` the name of a plugin nobody checked.
+/// A plugin that annotates a conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Annotator {
     pub plugin: String,
@@ -62,8 +51,7 @@ pub struct PluginAction {
 }
 
 /// A plugin that decides what is worth interrupting the user for in a
-/// conversation. Its own type rather than an `Annotator`, so a plugin granted
-/// one hook cannot be handed to the other.
+/// conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notifier {
     pub plugin: String,
@@ -78,18 +66,14 @@ pub struct PluginRuntime {
     /// again, and code installed over it is never mistaken for it.
     compiled: Mutex<HashMap<String, (u64, Compiled)>>,
     limits: Limits,
-    /// How a plugin granted `network-requests` reaches the network. Handed in,
-    /// because `ircx-net` owns every outbound socket. `net::refuses` is the one
-    /// for a host that makes no requests.
+    /// How a plugin granted `network-requests` reaches the network.
     fetch: Fetcher,
-    /// Where plugins' secret settings are kept. Handed in, because the keyring
-    /// belongs to `ircx-store`; `no_secrets` until the host says otherwise.
+    /// Where plugins' secret settings are kept.
     secrets: SecretStore,
 }
 
 impl PluginRuntime {
-    /// Reads what is installed under `root`. A missing directory is the
-    /// ordinary case and is not an error.
+    /// Reads what is installed under `root`.
     pub fn open(root: PathBuf, limits: Limits, fetch: Fetcher) -> Result<Self, LibraryError> {
         let library = Library::open(root)?;
         let routes = routes_of(&library);
@@ -111,10 +95,8 @@ impl PluginRuntime {
         self
     }
 
-    /// Keeps what the user entered in one of a plugin's settings, or clears
-    /// it when `value` is `None`. A secret goes to the keyring and nowhere
-    /// else. The plugin is started again on its next call, because a running
-    /// one holds the values it started with.
+    /// Keeps what the user entered in one of a plugin's settings, or clears it
+    /// when `value` is `None`.
     pub fn set_setting(
         &self,
         id: &str,
@@ -155,8 +137,7 @@ impl PluginRuntime {
         hold(&self.library).installed()
     }
 
-    /// Copies a plugin into the library. It is granted nothing until
-    /// [`PluginRuntime::set_grants`] is called with what the user allowed.
+    /// Copies a plugin into the library.
     pub fn install(&self, source: &Path) -> Result<Installed, LibraryError> {
         let mut library = hold(&self.library);
         let installed = library.install(source)?;
@@ -165,8 +146,7 @@ impl PluginRuntime {
         Ok(installed)
     }
 
-    /// Offers a plugin ircx carries inside itself. See
-    /// [`Library::offer_bundled`].
+    /// Offers a plugin ircx carries inside itself.
     pub fn offer_bundled(&self, manifest: &[u8], code: &[u8]) -> Result<Offered, LibraryError> {
         let mut library = hold(&self.library);
         let offered = library.offer_bundled(manifest, code)?;
@@ -178,9 +158,7 @@ impl PluginRuntime {
         Ok(offered)
     }
 
-    /// Grants exactly what it is given, so revoking is granting less. The
-    /// plugin's runtime is thrown away, because a running one holds the
-    /// surface it was loaded with.
+    /// Grants exactly what it is given, so revoking is granting less.
     pub fn set_grants(&self, id: &str, grants: Grants) -> Result<Installed, LibraryError> {
         let mut library = hold(&self.library);
         let installed = library.set_grants(id, grants)?;
@@ -189,9 +167,7 @@ impl PluginRuntime {
         Ok(installed)
     }
 
-    /// Its secrets go with it. They were entered for this plugin and nothing
-    /// else can read them, so a keyring entry left behind would be a password
-    /// kept for nobody.
+    /// Its secrets go with it.
     pub fn remove(&self, id: &str) -> Result<(), LibraryError> {
         let mut library = hold(&self.library);
         let secrets: Vec<String> = library
@@ -218,21 +194,14 @@ impl PluginRuntime {
         Ok(())
     }
 
-    /// The plugin that owns `/command`, if one does. A command belongs to a
-    /// plugin only while that plugin holds `add-commands`: withdrawing the
-    /// grant takes the command out of the client.
+    /// The plugin that owns `/command`, if one does.
     pub fn route(&self, command: &str) -> Option<Route> {
         hold(&self.routes)
             .get(&command.to_ascii_lowercase())
             .cloned()
     }
 
-    /// Runs one command in the plugin that owns it. A plugin that needs an
-    /// update still owns its commands, so typing one says why it did not run
-    /// rather than that no such command exists. Blocking, and bounded: it
-    /// returns within the call deadline plus the grace the limits allow,
-    /// whatever the plugin does — plus, the first time a version of a plugin
-    /// runs, the host compiling it, which is not the plugin's to spend.
+    /// Runs one command in the plugin that owns it.
     pub fn run(
         &self,
         route: &Route,
@@ -242,12 +211,6 @@ impl PluginRuntime {
     }
 
     /// Sends one job to a plugin's worker and waits, bounded, for the answer.
-    ///
-    /// On a timeout, nothing the instance can see is still running, so the
-    /// thread is parked somewhere the deadline could not reach — a host
-    /// function that did not come back. Quarantine it: the plugin is dropped,
-    /// its thread is left to finish on its own, and the next call gets a new
-    /// one.
     fn ask<Reply>(
         &self,
         plugin: &str,
@@ -281,9 +244,8 @@ impl PluginRuntime {
         }
     }
 
-    /// The buttons the composer draws, from every plugin granted
-    /// `add-actions`, in install order. Read from the library, so drawing them
-    /// starts nothing.
+    /// The buttons the composer draws, from every plugin granted `add-actions`,
+    /// in install order.
     pub fn actions(&self) -> Vec<PluginAction> {
         hold(&self.library)
             .installed()
@@ -306,13 +268,7 @@ impl PluginRuntime {
             .collect()
     }
 
-    /// Runs one pressed action in the plugin that declared it. Blocking and
-    /// bounded, as [`PluginRuntime::run`] is.
-    ///
-    /// The press is checked against the library rather than trusted from the
-    /// caller: an action the plugin does not declare, or one pressed after the
-    /// grant was withdrawn, does not reach it, and nor do files for an action
-    /// that does not pick them.
+    /// Runs one pressed action in the plugin that declared it.
     pub fn press(
         &self,
         plugin: &str,
@@ -352,9 +308,7 @@ impl PluginRuntime {
         self.ask(plugin, |reply| Work::Action(request, reply))
     }
 
-    /// Tells a plugin one of its requests finished. Blocking and bounded. A
-    /// plugin removed or stopped in the meantime is told nothing, and a fresh
-    /// instance no longer holds the files the old one was handed.
+    /// Tells a plugin one of its requests finished.
     pub fn request_done(
         &self,
         plugin: &str,
@@ -366,7 +320,6 @@ impl PluginRuntime {
 
     /// The plugins that annotate `target`, so the caller can skip a
     /// conversation nothing watches without starting a runtime to find out.
-    /// A plugin that declared `annotates` and was not granted it is not one.
     pub fn annotators(&self, target: &str) -> Vec<Annotator> {
         hold(&self.library)
             .installed()
@@ -401,10 +354,7 @@ impl PluginRuntime {
     }
 
     /// The plugins that may change what the user sends in `target`, in the
-    /// order a line goes through them: by id, so the order does not change
-    /// with the order they were installed in. Answered from the library, as
-    /// [`PluginRuntime::annotators`] is, so a conversation no plugin was
-    /// granted sends without waiting on anything.
+    /// order a line goes through them.
     pub fn transformers(&self, target: &str) -> Vec<Transformer> {
         let mut found: Vec<Transformer> = hold(&self.library)
             .installed()
@@ -422,8 +372,7 @@ impl PluginRuntime {
         found
     }
 
-    /// Runs a line the user is about to send through one plugin. Blocking and
-    /// bounded, as [`PluginRuntime::run`] is.
+    /// Runs a line the user is about to send through one plugin.
     pub fn transform(
         &self,
         transformer: &Transformer,
@@ -432,8 +381,7 @@ impl PluginRuntime {
         self.ask(&transformer.plugin, |reply| Work::Outgoing(request, reply))
     }
 
-    /// Runs one batch through one notification rule. Blocking and bounded, as
-    /// [`PluginRuntime::annotate`] is.
+    /// Runs one batch through one notification rule.
     pub fn notify(
         &self,
         notifier: &Notifier,
@@ -442,8 +390,7 @@ impl PluginRuntime {
         self.ask(&notifier.plugin, |reply| Work::Notify(request, reply))
     }
 
-    /// Runs one batch through one annotator. Blocking and bounded, exactly as
-    /// [`PluginRuntime::run`] is.
+    /// Runs one batch through one annotator.
     pub fn annotate(
         &self,
         annotator: &Annotator,
@@ -454,11 +401,6 @@ impl PluginRuntime {
 
     /// The library lock is taken before the worker map's and never the other
     /// way round, so installing while a command runs cannot deadlock the two.
-    ///
-    /// It is held across the insert as well: reading what a plugin was allowed
-    /// and spawning the thread that enforces it are one step. A `set_grants`
-    /// landing between them would leave a worker holding withdrawn grants for
-    /// every later call to reuse.
     fn worker(&self, id: &str) -> Result<Arc<Mutex<Worker>>, Failure> {
         if let Some(worker) = hold(&self.workers).get(id) {
             return Ok(Arc::clone(worker));
@@ -491,13 +433,7 @@ impl PluginRuntime {
         Ok(Arc::clone(worker))
     }
 
-    /// The plugin's code, compiled. Read from disk each time a worker starts,
-    /// so what is compiled is what is installed now; compiled only when it is
-    /// not what was compiled last.
-    ///
-    /// Code read just before an install and grants read just after it would
-    /// pair the old code with the new install's grants, which are none: the
-    /// next call then starts again from both.
+    /// The plugin's code, compiled.
     fn compiled(&self, installed: &Installed) -> Result<Compiled, Failure> {
         if installed.needs_update() {
             return Err(Failure::Host(
@@ -521,8 +457,7 @@ impl PluginRuntime {
         Ok(compiled)
     }
 
-    /// Drops the plugin's worker. The thread ends when it next looks for work,
-    /// or never, if it is wedged — either way nothing waits for it here.
+    /// Drops the plugin's worker.
     fn stop(&self, id: &str) {
         hold(&self.workers).remove(id);
     }
@@ -594,8 +529,7 @@ impl Worker {
     }
 }
 
-/// The plugin's whole life. The instance is built here, on this thread, and
-/// never leaves it.
+/// The plugin's whole life.
 fn work(
     installed: Installed,
     compiled: Compiled,

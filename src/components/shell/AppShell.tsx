@@ -57,9 +57,7 @@ export function AppShell({ children }: { children?: ReactNode }) {
       collapsedNetworks: Object.keys(collapsedNetworks).filter((id) => collapsedNetworks[id]),
       pinnedNetworks,
       pinnedTargets,
-      // Only once a pane is open. The layout is null until then, and writing
-      // that null would throw away the one this run has not restored yet —
-      // which is what `saveViewState` merging rather than replacing is for.
+      // Only once a pane is open.
       ...(layout ? { layout: toStored(layout, views) } : {}),
     });
   }, [sidebarWidth, rosterWidth, collapsedNetworks, pinnedNetworks, pinnedTargets, layout, views]);

@@ -1,14 +1,12 @@
 //! `store local data`: a string map per plugin, in one file the plugin never
-//! names. There is no filesystem in the sandbox, so this is the only writing a
-//! plugin can do, and it can only do it inside its own directory.
+//! names.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::path::PathBuf;
 
-/// Enough for settings and a cache of what a command looked up. A plugin that
-/// wants a database wants something this client does not offer.
+/// Enough for settings and a cache of what a command looked up.
 const MAX_BYTES: usize = 256 * 1024;
 const MAX_KEY: usize = 128;
 

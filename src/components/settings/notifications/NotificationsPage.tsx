@@ -25,15 +25,8 @@ import { useAppStore } from "@/store";
 import type { SettingsScope } from "@/components/settings/scope";
 import type { IgnoredPerson, MutedConversation, TraySettings, WatchedPerson } from "@/types";
 
-/**
- * What is allowed to interrupt the reader: the words that raise a conversation,
- * and the conversations that may not.
- *
- * Both lists are read here rather than out of the store, because this window
- * runs no event bridge and nothing has primed one for it. They are the
- * backend's anyway: the badge is counted there, against the same words and the
- * same mutes.
- */
+/** What is allowed to interrupt the reader: the words that raise a
+ * conversation, and the conversations that may not. */
 export function NotificationsPage({
   here,
   onDone,
@@ -66,9 +59,7 @@ export function NotificationsPage({
     );
   }, []);
 
-  /* Separate from the words above rather than awaited with them: this list
-   * empty is a page that hushes nobody, which is the state the client is in
-   * anyway, while the words being null is a page with nothing to draw. */
+  /* Separate from the words above rather than awaited with them. */
   useEffect(() => {
     void ipc.hushedNicks().then(
       (held) => setHushed(held),
@@ -135,8 +126,7 @@ export function NotificationsPage({
   );
 
   /* Only ever the undo: an ignore is started where the person is, which is the
-     roster and the composer. This window has no list of who is on a network to
-     start one from. */
+   * roster and the composer. */
   const hear = useCallback(
     async (network: string, nick: string) => {
       report(true);
@@ -152,14 +142,7 @@ export function NotificationsPage({
     [readIgnored, report],
   );
 
-  /**
-   * Turns a notification switch on or off.
-   *
-   * The desktop is asked for permission when a switch goes on rather than at
-   * startup: the prompt is about something the reader has just asked for. A
-   * refusal leaves the switch off and says so, because the alternative is a
-   * setting that reads as on and does nothing.
-   */
+  /** Turns a notification switch on or off. */
   const choose = useCallback(async (next: Notifications) => {
     const before = storedNotifications();
     const turningOn =
@@ -181,13 +164,7 @@ export function NotificationsPage({
     storeNotifications(next);
   }, []);
 
-  /**
-   * Mutes or unmutes one conversation, or a whole network for a null target.
-   *
-   * The list is re-read rather than patched: the network's name comes back
-   * with each row, and this page has no network list of its own to make one
-   * out of a row it invented.
-   */
+  /** Mutes or unmutes one conversation, or a whole network for a null target. */
   const mute = useCallback(
     async (network: string, target: string | null, next: boolean) => {
       report(true);
@@ -204,14 +181,8 @@ export function NotificationsPage({
     [readMuted, report],
   );
 
-  /**
-   * Writes the list and tells the client, which is drawing a conversation
-   * against the old one until it hears.
-   *
-   * The screen is moved first and put back if the write fails. Every control
-   * on every settings page commits as it is used, and a word that waits for a
-   * round trip before appearing reads as a keystroke that was dropped.
-   */
+  /** Writes the list and tells the client, which is drawing a conversation
+   * against the old one until it hears. */
   const commit = useCallback(
     async (next: string[], before: string[]) => {
       setWords(next);
@@ -625,8 +596,7 @@ export function NotificationsPage({
   );
 }
 
-/** Whether this conversation is muted, or the network it is on. A null target
- * asks about the network itself. */
+/** Whether this conversation is muted, or the network it is on. */
 function isMuted(muted: MutedConversation[], network: string, target: string | null): boolean {
   return muted.some(
     (row) =>
@@ -639,18 +609,7 @@ function isMuted(muted: MutedConversation[], network: string, target: string | n
 
 const blurb = "What is worth interrupting you for, beside your own nickname.";
 
-/**
- * A list of names the reader types, added to and taken from.
- *
- * Two of these sit at the top of this page and they were the same fifty lines
- * twice: the words that raise a conversation, and the people who never raise
- * one. What differs between them is only what they are called and what the
- * notes say, which is what these props are.
- *
- * The duplicate check is caseless because both matches are: offering to add
- * `Deploy` to a list already holding `deploy` offers a word that would change
- * nothing, and the same is true of a nickname.
- */
+/** A list of names the reader types, added to and taken from. */
 function TypedList({
   title,
   label,
@@ -666,9 +625,7 @@ function TypedList({
 }: {
   title: string;
   label: string;
-  /** What this list's Add button is called, the page having two of them.
-   * Distinct from `label` above, so that asking for the field by its label
-   * does not also find the button beside it. */
+  /** What this list's Add button is called, the page having two of them. */
   addLabel: string;
   placeholder: string;
   items: string[];

@@ -11,25 +11,14 @@ import { PermissionsForm } from "./PermissionsForm";
 import { PluginList } from "./PluginList";
 import { SettingsForm, type SettingChange } from "./SettingsForm";
 
-/**
- * Everything the user does to a plugin: what is installed, what each one may
- * do, and the way to add or remove one. The permissions screen is the same
- * whether it opens on an install or on a plugin that has been there for
- * months.
- *
- * Every change here is announced to the client, which has no plugin screen of
- * its own any more but does count them in its status bar. Installing runs in
- * the backend, so the client cannot see it happen — nothing would be wrong on
- * screen except a number that stayed where it was.
- */
+/** Everything the user does to a plugin: what is installed, what each one may
+ * do, and the way to add or remove one. */
 export function PluginsPage({ onDone }: { onDone: () => void }) {
   const plugins = useAppStore((s) => s.plugins);
   const unavailable = useAppStore((s) => s.pluginsUnavailable);
 
   /* The conversations to offer a plugin, which this page can ask for because it
-   * is a dialog inside the client rather than the window settings used to be:
-   * the store is the one the sidebar reads. Derived rather than selected, so a
-   * fresh array is built when the maps change and not on every render. */
+   * is a dialog inside the client rather than the window settings used to be. */
   const channels = useAppStore((s) => s.channels);
   const queries = useAppStore((s) => s.queries);
   const conversations = useMemo(
@@ -41,8 +30,7 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
    * themselves rather than any one plugin. */
   const [summaries, setSummaries] = useState<PluginPermissionInfo[] | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
-  /* A plugin's settings, which replace the page as its permissions do. Never
-     both at once: each is a question about one plugin. */
+  /* A plugin's settings, which replace the page as its permissions do. */
   const [configuring, setConfiguring] = useState<string | null>(null);
   const [busy, setBusyHere] = useState(false);
   /* The window's Escape is caught on the document, above every page, so a
@@ -135,10 +123,7 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
     setBusy(false);
   }
 
-  /** One call per changed field, in the manifest's order. A refusal stops
-   * there and says which field it was, with the fields before it already
-   * kept — the plugin that comes back from each call is what the page draws,
-   * so what is shown is what is saved. */
+  /** One call per changed field, in the manifest's order. */
   async function saveSettings(id: string, changes: SettingChange[]) {
     setError(null);
     setBusy(true);
@@ -180,8 +165,7 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
   }
 
   /* The permissions screen replaces the page rather than sitting under it, as
-   * it did in the sheet: it is a question about one plugin and the list behind
-   * it is not part of the answer. */
+   * it did in the sheet. */
   if (editingPlugin !== null) {
     return (
       <SettingsPage
@@ -235,8 +219,6 @@ export function PluginsPage({ onDone }: { onDone: () => void }) {
         onInstall={() => void install()}
         onPermissions={(id) => {
           // A failed install or removal belongs to the screen it happened on.
-          // Carried across it would sit exactly where a rejected save does and
-          // read as one.
           setError(null);
           setEditing(id);
         }}

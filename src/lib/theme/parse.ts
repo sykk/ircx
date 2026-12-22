@@ -12,18 +12,7 @@ const FETCHES = /(?:^|[^a-z-])(url|image-set|-webkit-image-set|element)\s*\(/i;
 
 /* Every value here ends at `setProperty`, whether it was read out of a
  * theme.css or typed into the appearance editor, and a custom property whose
- * value is not a `<declaration-value>` is refused there without a word: no
- * throw, no return value, the token simply never lands. An unset token is the
- * failure src/lib/theme/overrides.ts argues against for "" — it uncovers the
- * theme global.css imports statically, so a light theme paints a dark
- * surface — and reaching it is as ordinary as pasting `#0969da;` straight out
- * of a stylesheet.
- *
- * Refused is only what no further typing can rescue: a `;` or a `!` outside
- * any bracket, and a bracket that closes one which was never opened. The other
- * half of the grammar, a bracket left open, is deliberately let through,
- * because the editor commits every keystroke and `rgb(31 35 40 / 0.42` is what
- * `--scrim` looks like halfway through being typed. */
+ * value is not a `<declaration-value>` is refused there without a word. */
 function strayChar(value: string): string | null {
   let open = 0;
   for (const char of value) {
@@ -39,10 +28,8 @@ function strayChar(value: string): string | null {
   return null;
 }
 
-/** What is wrong with one token's value, in a sentence for whoever wrote it,
- * or null when nothing is. Stated once and used twice: a stylesheet is not the
- * only way a value reaches the root element, and a value typed into the
- * appearance editor has to clear the same bar as one read from a file. */
+/** What is wrong with one token's value, in a sentence for whoever wrote it, or
+ * null when nothing is. */
 export function tokenProblem(token: string, value: string): string | null {
   const fetches = FETCHES.exec(value);
   if (fetches) {
@@ -57,9 +44,8 @@ export function tokenProblem(token: string, value: string): string | null {
   return null;
 }
 
-/** Reads the custom properties out of a theme's stylesheet, ignoring
- * selectors, at-rules and anything else in the file. A theme is a set of token
- * values; it cannot restyle a component because nothing else is read. */
+/** Reads the custom properties out of a theme's stylesheet, ignoring selectors,
+ * at-rules and anything else in the file. */
 export function parseStylesheet(css: string): {
   tokens: Record<string, string>;
   problems: string[];
@@ -87,8 +73,7 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() !== "" ? value.trim() : null;
 }
 
-/** Parses `theme.json`. Every failure names the field and says what belongs
- * in it, because the person reading it is holding the file that is wrong. */
+/** Parses `theme.json`. */
 export function parseManifest(json: string): {
   manifest: ThemeManifest | null;
   problems: string[];

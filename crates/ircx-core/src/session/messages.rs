@@ -8,10 +8,7 @@ impl SessionState {
             return;
         };
         // A STATUSMSG target is the channel, spoken to a slice of it: `@#chan`
-        // reaches the ops of `#chan`. Filed under the channel — classified by
-        // first character it read as a nick, so every ops broadcast opened a
-        // query on whoever sent it, and `Remember` kept the query across
-        // restarts.
+        // reaches the ops of `#chan`.
         let raw_target = self
             .isupport
             .statusmsg_channel(raw_target)
@@ -19,9 +16,7 @@ impl SessionState {
         let Some(body) = message.param(1) else { return };
         let sender = self.sender_of(message);
 
-        // Before anything this line would make the client do. Dropping it in
-        // `append` would still open a query on the person, mark them online
-        // and answer their CTCP — an ignore that replies is not one.
+        // Before anything this line would make the client do.
         if !sender.is_self && self.is_ignored(&sender.nick) {
             return;
         }
@@ -37,15 +32,7 @@ impl SessionState {
         }
 
         // Before the delivery and echo handling below, which are about a line
-        // being drawn. A DCC handshake is answered rather than drawn, and the
-        // one part of it that is drawn draws itself, because the row has to be
-        // named by the transfer it announces.
-        //
-        // Our own handshake comes back on a server with `echo-message` and is
-        // dropped here rather than falling through: nothing this client sent
-        // needs answering, and the line below would otherwise put a row saying
-        // the reader had asked themselves for a CTCP into every conversation a
-        // file was ever offered in.
+        // being drawn.
         #[cfg(feature = "dcc")]
         if let Some((request, args)) = text::ctcp(body) {
             if request.eq_ignore_ascii_case("DCC") && command == "PRIVMSG" {
@@ -94,8 +81,7 @@ impl SessionState {
             // its own casing.
             target = self.canonical(&target);
             // Hearing from somebody is the only evidence this client gets that
-            // they came back. Our own echo is not: sending to a nick says
-            // nothing about whether anyone is there to read it.
+            // they came back.
             if !sender.is_self {
                 self.mark_online(&target);
             }
@@ -104,9 +90,7 @@ impl SessionState {
         self.append(chat);
     }
 
-    /// The transport has written every line up to `mark`. Anything waiting on
-    /// one of them is on the socket now, which is as much as a server without
-    /// `echo-message` will ever tell us: there, `Sent` is where it stops.
+    /// The transport has written every line up to `mark`.
     pub fn on_written(&mut self, mark: u64) -> Vec<Action> {
         if mark <= self.written {
             return Vec::new();
@@ -130,11 +114,7 @@ impl SessionState {
         self.drain()
     }
 
-    /// Fails every message whose line never reached the socket. A connection
-    /// that ends takes the queue behind it with it, and the alternative to
-    /// saying so is a message that sits at `Pending` for the rest of the
-    /// session. What was written stays written: an echo that will now never
-    /// arrive does not unsend it.
+    /// Fails every message whose line never reached the socket.
     pub(super) fn abandon_unwritten(&mut self) {
         let written = self.written;
         let stranded: Vec<PendingSend> = self
@@ -143,8 +123,6 @@ impl SessionState {
             .filter(|pending| pending.ticket > written)
             .collect();
         // The same words a refused command uses, because it is the same fact.
-        // It covers both ways a line is stranded: the connection ended under
-        // it, and there was never one to begin with.
         let reason = format!("not connected to {}", self.network_name());
         for mut pending in stranded {
             pending.message.delivery = Delivery::Failed(reason.clone());
@@ -156,22 +134,9 @@ impl SessionState {
 
     /// A numeric answering a line this client labelled, where that line is
     /// something the reader said.
-    ///
-    /// `labeled-response` exists so that a server's answer names the message it
-    /// belongs to, and an error wearing a send's label is that send being
-    /// refused. What never arrives in that case is the echo — the terminal
-    /// state — so without this the optimistic copy sits at `Sent` for the rest
-    /// of the session, drawn exactly like a message that was delivered (#592).
-    ///
-    /// Only where the echo is what settles a send: without `echo-message`,
-    /// `on_written` drops the pending copy at the socket, so by the time a
-    /// refusal arrives there is nothing left to fail and the row keeps the
-    /// state the write gave it.
     pub(super) fn fail_labelled_send(&mut self, code: u16, message: &Message) -> bool {
         // A send that succeeds is answered by its echo, so a numeric under its
-        // label is a refusal. Errors only all the same: the client is claiming
-        // a message was not delivered, and it says that on the evidence of a
-        // server saying something went wrong rather than on a label alone.
+        // label is a refusal.
         if !(400..600).contains(&code) {
             return false;
         }
@@ -187,8 +152,7 @@ impl SessionState {
         };
 
         // The server's own sentence, past the first parameter, which is our
-        // nick. `MessageRow` draws it as `Not sent — {reason}` beside the retry
-        // it already offers a failed run.
+        // nick.
         let reason = message
             .params
             .get(1..)
@@ -205,11 +169,7 @@ impl SessionState {
         true
     }
 
-    /// Matches a server echo to the optimistic copy already on screen. The id
-    /// stays the local one so the frontend can find the message it drew, which
-    /// leaves the echo's tags to carry the server's `msgid`. Something has to:
-    /// it is what a later history replay of this message is recognised by, and
-    /// without it the user's own history comes back doubled.
+    /// Matches a server echo to the optimistic copy already on screen.
     pub(crate) fn deliver(
         &mut self,
         echo: &Message,
@@ -243,21 +203,6 @@ impl SessionState {
     }
 
     /// Somebody withdrew a message.
-    ///
-    /// ```text
-    /// :nick!user@host REDACT <target> <msgid> [:<reason>]
-    /// ```
-    ///
-    /// Passed on as a delta rather than acted on here, which is what a
-    /// reaction does and for the same reason: the id may name a message this
-    /// session never held — one from before it connected, or one already paged
-    /// out of the window — and the window and the archive each apply it to
-    /// what they have.
-    ///
-    /// The reason is read and dropped. It is written by whoever asked for the
-    /// redaction, about a message that is being taken away, and showing it
-    /// would be this client repeating one person's words about another's under
-    /// the row where the other's used to be.
     pub(super) fn handle_redact(&mut self, message: &Message) {
         let sender = self.sender_of(message);
         let Some(raw_target) = message.param(0) else {
@@ -310,15 +255,7 @@ impl SessionState {
             sender.nick.clone()
         };
 
-        // Not your own, which `echo-message` sends straight back: the indicator
-        // exists to say somebody else is about to speak, and a reader told they
-        // are typing learns nothing. A second session of the same account types
-        // under this nick too, and is the same answer for the same reason.
-        //
-        // The reaction below keeps its echo. That one is a fact about a message
-        // — the chip belongs under it whoever added it — and the local copy
-        // `react` emits is the same event arriving twice rather than a claim
-        // about somebody's hands.
+        // Not your own, which `echo-message` sends straight back.
         if let Some(state) = message
             .tag("+typing")
             .or_else(|| message.tag("typing"))
@@ -333,8 +270,7 @@ impl SessionState {
         }
 
         // A reaction means nothing apart from the message it answers, which is
-        // why the specification makes `+reply` mandatory alongside it. A line
-        // without one names nothing and is dropped.
+        // why the specification makes `+reply` mandatory alongside it.
         if let Some((emoji, active)) = crate::message::reaction(message) {
             if let Some(id) = crate::message::reply_to(message) {
                 self.emit(IrcxEvent::ReactionChanged {

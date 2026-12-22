@@ -5,15 +5,10 @@
  */
 export type TraySettings = { 
 /**
- * Whether the close button hides the window instead of ending the
- * session. Meaningless without `available`: the two are read together,
- * and closing to a tray that is not there is a window nothing can bring
- * back.
+ * Whether the close button hides the window instead of ending the session.
  */
 closeToTray: boolean, 
 /**
- * Whether the desktop gave this client a status icon. Answered fresh each
- * time rather than stored — it is a fact about the session, not a
- * preference — and never written back.
+ * Whether the desktop gave this client a status icon.
  */
 available: boolean, };

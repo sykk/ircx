@@ -4,11 +4,7 @@ use super::*;
 
 impl Store {
     /// The upload provider an earlier ircx kept, with its token, for moving
-    /// into the Uploads plugin's settings. `None` once it has moved, or when
-    /// there never was one.
-    ///
-    /// The token is read here and handed straight to the plugin's keyring
-    /// entry; nothing else asks for it.
+    /// into the Uploads plugin's settings.
     pub fn legacy_upload_provider(&self) -> Result<Option<LegacyUploadProvider>, StoreError> {
         let row = {
             let conn = self.reading();
@@ -41,8 +37,8 @@ impl Store {
         }))
     }
 
-    /// Writes a provider the way an earlier ircx did, for the tests of the
-    /// move into the Uploads plugin. Nothing in ircx calls it.
+    /// Writes a provider the way an earlier ircx did, for the tests of the move
+    /// into the Uploads plugin.
     #[doc(hidden)]
     pub fn save_legacy_upload_provider(
         &self,
@@ -98,17 +94,12 @@ impl Store {
     }
 
     /// Forgets the old provider and its token together, once they have moved.
-    /// Leaving the token behind would keep a credential in two places.
     pub fn forget_legacy_upload_provider(&self) -> Result<(), StoreError> {
         self.writing().execute("DELETE FROM upload_provider", [])?;
         self.credentials.delete(credentials::UPLOAD_PROVIDER)
     }
 
     /// Mutes a conversation, or the whole network when `target` is `None`.
-    ///
-    /// A row is the whole state, so unmuting deletes rather than writing a
-    /// false. Nothing else is stored against the key and a table of rows saying
-    /// "not muted" would be a second way to say what absence already says.
     pub fn set_muted(
         &self,
         network: &str,
@@ -132,8 +123,7 @@ impl Store {
     }
 
     /// What is muted on one network, as the targets themselves — an empty
-    /// string among them being the network itself. What a session holds, so it
-    /// can answer per message without going to disk.
+    /// string among them being the network itself.
     pub fn muted_targets(&self, network: &str) -> Result<Vec<String>, StoreError> {
         let conn = self.reading();
         let mut statement = conn.prepare("SELECT target FROM muted WHERE network = ?1")?;
@@ -144,11 +134,6 @@ impl Store {
     }
 
     /// Everything muted, on every network, with the network named.
-    ///
-    /// The name travels with the id because the settings window has no network
-    /// list to look one up in — it runs no event bridge — and a page listing
-    /// hashes is a page nobody can act on. Ordered so the list does not move
-    /// under somebody halfway down it.
     pub fn muted_conversations(&self) -> Result<Vec<(String, String, String)>, StoreError> {
         let conn = self.reading();
         let mut statement = conn.prepare(
@@ -163,11 +148,6 @@ impl Store {
     }
 
     /// Moves a mute to the nick a query was renamed to.
-    ///
-    /// A mute follows a rename the way a draft does. The alternative fails in
-    /// the direction that interrupts you: a bot muted for its build output
-    /// renames itself and starts being loud again, for a reason nobody watching
-    /// the sidebar could work out.
     pub fn move_muted(&self, network: &str, from: &str, to: &str) -> Result<(), StoreError> {
         self.writing().execute(
             "UPDATE OR REPLACE muted SET target = ?3
@@ -178,9 +158,6 @@ impl Store {
     }
 
     /// Starts or stops ignoring somebody on one network.
-    ///
-    /// A row is the whole state, the way a mute is: absence says "not
-    /// ignored" and there is nothing to store beside the key.
     pub fn set_ignored(&self, network: &str, nick: &str, ignored: bool) -> Result<(), StoreError> {
         let conn = self.writing();
         if ignored {
@@ -197,8 +174,7 @@ impl Store {
         Ok(())
     }
 
-    /// Who is ignored on one network. What a session holds, so it can answer
-    /// per message without going to disk.
+    /// Who is ignored on one network.
     pub fn ignored_nicks(&self, network: &str) -> Result<Vec<String>, StoreError> {
         let conn = self.reading();
         let mut statement = conn.prepare("SELECT nick FROM ignored WHERE network = ?1")?;
@@ -208,8 +184,7 @@ impl Store {
         Ok(nicks)
     }
 
-    /// Everybody ignored, on every network, with the network named. The name
-    /// travels with the id for the reason `muted_conversations` explains.
+    /// Everybody ignored, on every network, with the network named.
     pub fn ignored_people(&self) -> Result<Vec<(String, String, String)>, StoreError> {
         let conn = self.reading();
         let mut statement = conn.prepare(
@@ -269,10 +244,6 @@ impl Store {
 
     /// The words that raise a conversation beside the reader's nickname, in the
     /// order they were last written.
-    ///
-    /// Insertion order rather than alphabetical: this is a list somebody typed,
-    /// and a page that reorders it under them on every save is one they cannot
-    /// keep their place in.
     pub fn highlight_words(&self) -> Result<Vec<String>, StoreError> {
         let conn = self.reading();
         let mut statement = conn.prepare("SELECT word FROM highlight_word ORDER BY rowid")?;
@@ -328,10 +299,7 @@ impl Store {
         Ok(())
     }
 
-    /// `None` where nothing has been changed, which is the ordinary case: the
-    /// defaults include a download directory only the application layer can
-    /// name, so an unwritten row is left for it to fill in rather than being
-    /// invented here.
+    /// `None` where nothing has been changed, which is the ordinary case.
     pub fn transfer_settings(&self) -> Result<Option<TransferSettings>, StoreError> {
         let conn = self.reading();
         let settings = conn
@@ -380,10 +348,6 @@ impl Store {
     }
 
     /// Whether closing the window hides it rather than ending the session.
-    ///
-    /// No row means nobody has chosen, and the answer then is to hide: a client
-    /// left running is what a status icon is for. Whether there is an icon to
-    /// hide to is the shell's question, not this one's.
     pub fn close_to_tray(&self) -> Result<bool, StoreError> {
         let chosen: Option<i64> = self
             .reading()
@@ -407,10 +371,6 @@ impl Store {
 
     /// After how many idle minutes to say the reader is away, or `None` for
     /// never.
-    ///
-    /// No row means nobody has chosen, and the answer then is never. An away
-    /// status the reader did not ask for is this client telling a channel
-    /// something about them that they never said.
     pub fn away_after(&self) -> Result<Option<u32>, StoreError> {
         let chosen: Option<i64> = self
             .reading()

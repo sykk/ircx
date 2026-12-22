@@ -32,8 +32,7 @@ const COLOURS: { value: ClassicRole | "plain"; label: string }[] = [
   { value: "bracket", label: "Brackets and separator" },
 ];
 
-/** What a line cannot do without. Leaving out what was said, or who said it,
- * would lose it from the window altogether. */
+/** What a line cannot do without. */
 const KEPT: Partial<Record<FormatKind, readonly ClassicField[]>> = {
   message: ["nick", "text"],
   action: ["nick", "text"],
@@ -48,14 +47,8 @@ function fieldName(field: ClassicField, event: FormatKind): string {
   return event === "prompt" && field === "target" ? "Conversation" : FIELD_NAMES[field];
 }
 
-/**
- * One line as the pieces it is made of: drag them about, or choose one to
- * change, move or take away.
- *
- * The pieces are held here as well as in the format, because a format has
- * nowhere to keep one whose words have just been deleted to be typed again.
- * They are read afresh whenever the format changes from outside.
- */
+/** One line as the pieces it is made of: drag them about, or choose one to
+ * change, move or take away. */
 export function LineEditor({
   event,
   label,
@@ -86,7 +79,7 @@ export function LineEditor({
 
   function commit(next: LineItem[]) {
     const written = formatOf(next);
-    /* An empty prompt is no prompt. Any other line has to say something. */
+    /* An empty prompt is no prompt. */
     const parsed = event === "prompt" && written === "" ? null : parseFormat(written, event);
     if (parsed !== null && "problem" in parsed) {
       setProblem("A line needs at least one thing from the Add list on it.");

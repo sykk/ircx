@@ -36,12 +36,7 @@ export function UserInspector({
     }
   }, [network, member.nick, isIgnored]);
 
-  // What the `WHO` a join sends could not answer. That reply carries a real
-  // name on every server and an account only where the server has `WHOX`, so
-  // either blank is a reason to ask and neither is proof the other arrived.
-  // The session sends at most one question per person, so opening this panel
-  // again is not another. Failures are silent — a panel that could not ask
-  // shows the blank it already had.
+  // What the `WHO` a join sends could not answer.
   useEffect(() => {
     if (member.realname !== null && member.account !== null) return;
     void ipc.lookUpMember(network, member.nick).catch(() => {});
@@ -57,8 +52,7 @@ export function UserInspector({
     return channels.sort((a, b) => a.localeCompare(b));
   }, [membersByTarget, network, member.nick]);
 
-  // The column carries the mono family so its width can be counted in `ch`. The
-  // inspector is prose and fields rather than a list of names.
+  // The column carries the mono family so its width can be counted in `ch`.
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto font-[family-name:var(--font-ui)]">
       <button

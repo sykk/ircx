@@ -43,10 +43,7 @@ function render(
   };
 }
 
-/**
- * First Tab press. Returns null when the word under the caret matches nothing,
- * so the key can fall through rather than eat the user's Tab silently.
- */
+/** First Tab press. */
 export function startCompletion(
   text: string,
   caret: number,
@@ -62,10 +59,7 @@ export function startCompletion(
   return render(text, start, caret, matches, 0);
 }
 
-/**
- * Later Tab presses swap in the next candidate. The range to replace runs to
- * the previous caret, which sits after the separator the last render added.
- */
+/** Later Tab presses swap in the next candidate. */
 export function cycleCompletion(previous: Completion): Completion {
   const index = (previous.index + 1) % previous.candidates.length;
   return render(

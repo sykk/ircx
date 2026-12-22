@@ -7,25 +7,7 @@ import { ChatPane } from "./ChatPane";
 /** How far an arrow key moves a divider, as a share of the split. */
 const KEY_STEP = 0.02;
 
-/**
- * How narrow a side-by-side pane may be dragged, in pixels.
- *
- * `MIN_SHARE` in the store is a share, and a share cannot say "still wide
- * enough to be a pane" on a window whose width it does not know: 15% of a
- * 1200px window is 147px, and 147px of conversation wraps message text to about
- * a character a line.
- *
- * Browser measurements put the readable floor at 280px. A pane with its roster
- * dropped — which happens below 440px, `ContextPanel` — is all conversation,
- * and 280px is where the text goes back to wrapping at word boundaries. The
- * roster case is not this constant's business precisely because
- * the roster gets out of the way first: these two work together, and a floor
- * big enough to hold a roster as well would be 440 and would leave the divider
- * ±40px of travel on a 1200px window, which is most of a control given up.
- *
- * Side by side only. A pane stacked above another is short rather than narrow,
- * which is its own measurement and nobody has taken it.
- */
+/** How narrow a side-by-side pane may be dragged, in pixels. */
 const MIN_PANE_PX = 280;
 
 export function PaneTree() {
@@ -34,8 +16,7 @@ export function PaneTree() {
   return <PaneNode node={layout} path={[]} />;
 }
 
-/** `path` is the route from the root to this node: each step says which child
- * was taken. A split has no id, so this is how one is named. */
+/** `path` is the route from the root to this node: each step says which child was taken. */
 function PaneNode({ node, path }: { node: Layout; path: SplitPath }) {
   if (node.type === "view") return <ChatPane view={node.id} />;
 
@@ -63,11 +44,7 @@ function PaneNode({ node, path }: { node: Layout; path: SplitPath }) {
   );
 }
 
-/**
- * The line between two panes, and the handle that moves it. Wider than the rule
- * it draws: a one-pixel target is not one anybody can hit, so the hit area is
- * padded and the pixel is drawn inside it.
- */
+/** The line between two panes, and the handle that moves it. */
 function Divider({
   row,
   path,
@@ -85,9 +62,7 @@ function Divider({
   const [dragging, setDragging] = useState(false);
   const self = useRef<HTMLDivElement>(null);
 
-  /** Where the pointer is within the split, as a share of it. Measured off the
-   * parent rather than remembered from the drag's start, so a resize of the
-   * window mid-drag cannot leave the divider chasing a stale figure. */
+  /** Where the pointer is within the split, as a share of it. */
   const shareAt = (clientX: number, clientY: number): number | null => {
     const split = self.current?.parentElement?.getBoundingClientRect();
     if (!split) return null;
@@ -96,20 +71,8 @@ function Divider({
     return row ? (clientX - split.left) / span : (clientY - split.top) / span;
   };
 
-  /**
-   * The same share with neither side below what `widthDemand` says it needs,
-   * which the store's share floor cannot express. Weighted by demand rather
-   * than the flat `MIN_PANE_PX` of a single pane: a side holding a further
-   * split of its own needs room for all of it, not just one pane's floor,
-   * which is what let three nested splits squeeze a leaf to nothing even
-   * though every individual divider was honouring this same floor.
-   *
-   * Halved — or rather split by demand — rather than refused when the split
-   * is too small to give both sides what they ask: an even split is the best
-   * the space allows, and a divider that will not move at all reads as
-   * broken. That case starts around a 600px split for two plain panes, which
-   * is a window narrower than the app opens at.
-   */
+  /** The same share with neither side below what `widthDemand` says it needs,
+   * which the store's share floor cannot express. */
   const held = (share: number): number => {
     if (!row) return share;
     const span = self.current?.parentElement?.getBoundingClientRect().width;

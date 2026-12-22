@@ -17,20 +17,15 @@ import readingUi from "@/styles/themes/ircx-reading/ui.css?raw";
  * always read it from. */
 export { REQUIRED_TOKENS };
 
-/** The theme every failure lands on, the default for a new window, and the
- * only one global.css imports statically. A stored id that names a theme no
- * longer shipped — `ircx-dark`, `ircx-light` and the others removed with it —
- * lands here like any other theme that is gone. */
+/** The theme every failure lands on, the default for a new window, and the only
+ * one global.css imports statically. */
 export const FALLBACK_THEME_ID = "ircx-reading";
 
 /** The built-in classic theme, and the one built-in of the classic kind: a
  * black ground and irssi's lines, all of it in its own theme.json. */
 export const CLASSIC_THEME_ID = "ircx-classic";
 
-/** Two built-in themes, one of each look the rework settled on
- * (docs/design/themes.md): Reading room, the prose-first default, and Classic
- * IRC, the irssi- and WeeChat-shaped one. Everything else is a theme somebody
- * installs. */
+/** Two built-in themes, one of each look the rework settled on (docs/design/themes.md). */
 export const BUILT_IN_SOURCES: readonly ThemeSource[] = [
   { id: FALLBACK_THEME_ID, manifest: readingManifest, stylesheet: readingStylesheet, uiStylesheet: readingUi },
   {
@@ -43,8 +38,7 @@ export const BUILT_IN_SOURCES: readonly ThemeSource[] = [
 
 const BUILT_IN_IDS = new Set(BUILT_IN_SOURCES.map((source) => source.id));
 
-/** Validates one theme directory. Nothing here throws: a theme is a file
- * someone else wrote, and the worst it may do is fail to load. */
+/** Validates one theme directory. */
 export function loadTheme(source: ThemeSource): ThemeLoad {
   const problems: string[] = [];
 
@@ -97,9 +91,7 @@ export interface Catalogue {
   broken: BrokenTheme[];
 }
 
-/** The built-in themes plus whatever the themes directory holds. A theme that
- * fails to load is kept as a `broken` entry rather than dropped, so the picker
- * can say what is wrong with it instead of quietly not listing it. */
+/** The built-in themes plus whatever the themes directory holds. */
 export function catalogue(installed: readonly ThemeSource[] = []): Catalogue {
   const themes: Theme[] = [];
   const broken: BrokenTheme[] = [];

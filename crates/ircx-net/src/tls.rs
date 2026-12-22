@@ -57,15 +57,6 @@ pub(crate) fn client_config(verify: bool) -> ClientConfig {
 }
 
 /// A connection that presents a certificate of its own.
-///
-/// This is what SASL EXTERNAL authenticates with: the mechanism says "use the
-/// credentials of the layer underneath", and for IRC that layer is TLS. The
-/// server matches the certificate's fingerprint against an account somebody
-/// registered it to, so what makes it work is the file being the same one the
-/// account service was told about — not the file being valid.
-///
-/// Fails rather than connecting without one. A certificate that was configured
-/// and then silently not presented is a login that fails for no stated reason.
 pub(crate) fn client_config_with_certificate(
     verify: bool,
     path: &Path,
@@ -81,10 +72,6 @@ pub(crate) fn client_config_with_certificate(
 
 /// The certificate chain and the private key that signs for it, from one PEM
 /// file.
-///
-/// One file rather than two: a certfp identity is a thing a user generates in a
-/// single `openssl req` and keeps together, and every client that reads one
-/// reads it whole.
 fn read_identity(
     path: &Path,
 ) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>), NetError> {
@@ -102,8 +89,7 @@ fn read_identity(
         })?;
         match item {
             Item::X509Certificate(cert) => chain.push(cert),
-            // The first key wins. A file holding two is answering a question
-            // nobody asked, and picking the later one would be no better.
+            // The first key wins.
             Item::Pkcs1Key(found) => key = key.or(Some(PrivateKeyDer::Pkcs1(found))),
             Item::Pkcs8Key(found) => key = key.or(Some(PrivateKeyDer::Pkcs8(found))),
             Item::Sec1Key(found) => key = key.or(Some(PrivateKeyDer::Sec1(found))),
@@ -125,14 +111,6 @@ fn read_identity(
 }
 
 /// The SHA-256 of the certificate in `path`, lowercase hex.
-///
-/// What a user has to give their account service — `/msg NickServ CERT ADD
-/// <this>` — before a certificate authenticates anything. Read from the file
-/// rather than from a live connection so it can be shown while the network is
-/// being set up, which is when it is needed.
-///
-/// The first certificate in the file, which is the one presented. Anything
-/// after it is a chain a certfp server never looks at.
 pub fn certificate_fingerprint(path: &Path) -> Result<String, NetError> {
     let (chain, _) = read_identity(path)?;
     let first = chain.first().expect("read_identity refuses an empty chain");
@@ -227,7 +205,7 @@ mod tests {
     use super::*;
 
     /// A smoke test: building either config must not panic, and the vendored
-    /// root store must not be empty. Nothing about the configs is asserted.
+    /// root store must not be empty.
     #[test]
     fn both_verification_modes_build_without_panicking() {
         assert!(!webpki_roots::TLS_SERVER_ROOTS.is_empty());
@@ -235,9 +213,7 @@ mod tests {
         client_config(false);
     }
 
-    /// A self-signed certificate and its key, as PEM. Generated rather than
-    /// checked in: a private key in the repository is a private key somebody
-    /// has to explain, and every scanner that reads the tree will find it.
+    /// A self-signed certificate and its key, as PEM.
     fn identity() -> (String, String) {
         let made = rcgen::generate_simple_self_signed(vec!["ircx.test".to_owned()])
             .expect("rcgen can make a self-signed certificate");
@@ -309,8 +285,7 @@ mod tests {
 
     /// The fingerprint is what a user types at NickServ, so it has to be the
     /// digest of the certificate itself rather than of the file, the PEM text
-    /// or the key beside it. Checked against the DER `rcgen` hands back, hashed
-    /// here independently of the code under test.
+    /// or the key beside it.
     #[test]
     fn the_fingerprint_is_the_sha256_of_the_certificate() {
         let made = rcgen::generate_simple_self_signed(vec!["ircx.test".to_owned()])
@@ -339,8 +314,7 @@ mod tests {
         std::fs::remove_file(&path).ok();
     }
 
-    /// A certificate and a key that were never a pair. Two identities pasted
-    /// into one file is the shape of a copy that went half wrong.
+    /// A certificate and a key that were never a pair.
     #[test]
     fn refuses_a_key_that_does_not_sign_for_the_certificate() {
         let (cert, _) = identity();

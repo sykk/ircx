@@ -16,19 +16,14 @@ export interface SettingChange {
   value: string | null;
 }
 
-/** What a field shows before anything is typed: what the user entered, or
- * the default the plugin reads without it. A secret shows nothing, ever. */
+/** What a field shows before anything is typed: what the user entered, or the
+ * default the plugin reads without it. */
 function shown(setting: PluginSetting): string {
   if (setting.kind === "secret") return "";
   return setting.value ?? setting.default ?? (setting.kind === "toggle" ? "false" : "");
 }
 
-/**
- * The changes a draft makes, in the order the manifest declares the fields.
- * An emptied text or number field is cleared rather than kept empty, so the
- * plugin reads its default again; an untouched secret is left alone, because
- * the field never held it.
- */
+/** The changes a draft makes, in the order the manifest declares the fields. */
 export function changesOf(
   settings: readonly PluginSetting[],
   draft: Readonly<Record<string, string>>,
@@ -52,16 +47,7 @@ export function changesOf(
   return changes;
 }
 
-/**
- * A plugin's settings, drawn from what its manifest declares. The plugin
- * draws nothing: it names the fields and their kinds, and this is the only
- * thing that puts them on screen.
- *
- * A secret is write-only. The field starts empty whether or not one is set,
- * says which, and replaces it when something is typed; Clear takes it out of
- * the keyring. Nothing the window is sent could show it, because the backend
- * never sends it.
- */
+/** A plugin's settings, drawn from what its manifest declares. */
 export function SettingsForm({
   plugin,
   error,
@@ -226,11 +212,7 @@ function Field({
   }
 }
 
-/**
- * The hint under an address field the plugin may send to. Entering the
- * address is what lets it, so the field says so rather than the permission
- * list, which cannot name a host the user has not typed yet.
- */
+/** The hint under an address field the plugin may send to. */
 function reaching(hint: string | undefined): string {
   const grant = "This plugin may send requests to the server at the address you enter.";
   return hint === undefined ? grant : `${hint} ${grant}`;

@@ -23,9 +23,7 @@ impl Context {
         self.running_transfers().remove(id);
     }
 
-    /// Puts a transfer on its own task. Everything it reports comes back as a
-    /// command, so the session hears about a port or a failure the same way it
-    /// hears about a line from the server.
+    /// Puts a transfer on its own task.
     #[cfg(feature = "dcc")]
     pub(super) fn start_transfer(&self, job: TransferJob) {
         let id = job.id.clone();
@@ -49,8 +47,7 @@ impl Context {
     }
 
     /// The plugin command this input names, with the conversation's recent
-    /// messages attached if the plugin was granted them. The archive is not
-    /// read at all otherwise.
+    /// messages attached if the plugin was granted them.
     pub(super) async fn plugin_call(
         &self,
         session: &SessionState,
@@ -70,12 +67,7 @@ impl Context {
             limit: CONTEXT_MESSAGES,
         };
         // A plugin asking for the conversation is asking for what was said,
-        // which includes whatever the writer has not reached yet. The wait
-        // runs on the connection task — the socket is not read while a
-        // command gathers its context — so a store held busy by an export
-        // holds the socket too. That is the price of handing the plugin a
-        // complete conversation, and it is paid only when somebody types a
-        // command that was granted the messages.
+        // which includes whatever the writer has not reached yet.
         self.archive.drained().await;
         match self.store.load_history(&request) {
             Ok(messages) => Some(call.with_messages(messages)),
@@ -87,13 +79,7 @@ impl Context {
     }
 
     /// `input` after the plugins granted `transform-outgoing` here have been
-    /// through it, or why it is not to be sent. `None` when it is not a line,
-    /// or no plugin was granted this conversation, which is decided from the
-    /// library without starting a plugin.
-    ///
-    /// The wait is on the connection task, as a plugin command's is, and
-    /// bounded by each plugin's deadline: the line is not sent until every
-    /// plugin that may change it has answered.
+    /// through it, or why it is not to be sent.
     pub(super) async fn transform_line(
         &self,
         session: &SessionState,
@@ -109,9 +95,7 @@ impl Context {
         Some(plugins::transform_line(runtime, transformers, line).await)
     }
 
-    /// Waits for the plugin and applies what it produced. The wait is bounded
-    /// by the plugin's limits, so the worst a plugin does to the connection is
-    /// hold this command for its deadline.
+    /// Waits for the plugin and applies what it produced.
     pub(super) async fn run_plugin(
         &self,
         session: &mut SessionState,
@@ -190,11 +174,6 @@ impl Context {
                             self.persist(messages).await
                         }
                         // The three below reach a row a message already left.
-                        // They queue behind its insert rather than flushing it
-                        // first, which is the same guarantee by a shorter route
-                        // — `update_message` on a message the archive does not
-                        // hold silently does nothing, which is how a delivery
-                        // state would go missing.
                         IrcxEvent::MessageUpdated { message } => self.update(message).await,
                         IrcxEvent::ReactionChanged {
                             message,
@@ -266,19 +245,14 @@ impl Context {
                 Action::Stalled { .. } => {}
                 Action::Ignore { nick, ignored } => {
                     // The session already stopped listening; this is what makes
-                    // the next launch start out not listening either. A write
-                    // that fails is worth a line in the log and nothing louder:
-                    // the ignore is working, and telling somebody their ignore
-                    // will not survive a restart is a sentence about SQLite.
+                    // the next launch start out not listening either.
                     if let Err(error) = self.store.set_ignored(&self.network, &nick, ignored) {
                         warn!(%error, %nick, "could not write an ignore down");
                     }
                 }
                 Action::ChannelKey { channel, key } => {
                     // A key that cannot be written down is a key this session
-                    // still holds; what is lost is the next run's first
-                    // connection, which is worth a line in the log and nothing
-                    // louder.
+                    // still holds.
                     if let Err(error) =
                         self.store
                             .set_channel_key(&self.network, &channel, key.as_deref())
@@ -317,21 +291,6 @@ impl Context {
     }
 
     /// Hands a batch to every annotator that reaches this conversation.
-    ///
-    /// Spawned rather than awaited: the message is already drawn, and a slow
-    /// annotator must delay its own note and nothing else. A conversation no
-    /// installed plugin annotates costs one map lookup, because `annotators`
-    /// answers from the library without starting a runtime.
-    ///
-    /// One worker per conversation, and what arrives while it is busy waits for
-    /// it rather than queueing a call of its own. Before #406 a live channel
-    /// made one call per message — `append` emits one `MessagesAppended` per
-    /// line — so an annotator slower than the channel fell behind by the
-    /// difference, for every message, without limit: measured at 200ms of lag
-    /// per message and twenty seconds behind after ten seconds of talking. The
-    /// lag now settles at about one call, whatever the channel is doing, and
-    /// the plugin sees the messages it missed in the batch it is handed, which
-    /// is what `AnnotateRequest` carrying a `Vec` was always for.
     pub(super) fn annotate(&self, target: TargetName, messages: Vec<ArrivedMessage>) {
         if messages.is_empty() {
             return;
@@ -346,10 +305,6 @@ impl Context {
 
     /// Puts an arrival in a hook's queue, and says whether the caller has to
     /// start a worker for it.
-    ///
-    /// `false` means one is already running and will take this too, which is
-    /// the whole of the backpressure: a conversation has one worker per hook
-    /// however fast it is talking.
     pub(super) fn queue(
         &self,
         hook: Hook,
@@ -372,9 +327,6 @@ impl Context {
 
     /// The next arrival for a hook, or `None` once there is nothing left —
     /// which is also when the worker stands down.
-    ///
-    /// Anything that has waited longer than `HOOK_PATIENCE` is passed over and
-    /// counted rather than run late.
     pub(super) fn next_arrival(
         waiting: &Arc<Waiting>,
         hook: Hook,
@@ -480,10 +432,8 @@ impl Context {
                     strike_cleared(&strikes, Hook::Annotate, &plugin);
 
                     for note in reply.notes {
-                        // Written before it is sent, for the reason a reaction is:
-                        // the archive is the only place a note outside the open
-                        // window survives, and a conversation reopened tomorrow
-                        // reads it back rather than running the annotator again.
+                        // Written before it is sent, for the reason a reaction
+                        // is.
                         archive
                             .annotation(
                                 network.clone(),
@@ -508,12 +458,8 @@ impl Context {
         });
     }
 
-    /// Hands a batch to every notification rule that reaches this
-    /// conversation, and raises what they name.
-    ///
-    /// Spawned for the reason `annotate` is: the message is drawn, and the
-    /// badge going loud a moment later is the cost of not making a
-    /// conversation wait on a plugin.
+    /// Hands a batch to every notification rule that reaches this conversation,
+    /// and raises what they name.
     pub(super) fn notify(&self, target: TargetName, messages: Vec<ArrivedMessage>) {
         if messages.is_empty() || self.plugins.is_none() {
             return;
@@ -523,10 +469,7 @@ impl Context {
         }
     }
 
-    /// Runs every rule over whatever has piled up, until nothing has. The
-    /// annotator's twin, and bounded the same way and for the same reason: a
-    /// badge that goes loud for a message from four minutes ago is not a
-    /// notification. #408.
+    /// Runs every rule over whatever has piled up, until nothing has.
     pub(super) fn drain_notifications(&self, target: TargetName) {
         let Some(runtime) = self.plugins.clone() else {
             return;
@@ -552,9 +495,7 @@ impl Context {
                     .filter(|rule| out(&strikes, Hook::Notify, &rule.plugin) < HOOK_STRIKES)
                     .collect();
 
-                // Two rules raising the same message is one raise. Kept here rather
-                // than in the session, because a message arrives in one batch and
-                // no later batch can hold it again.
+                // Two rules raising the same message is one raise.
                 let mut already: HashSet<String> = HashSet::new();
                 for rule in rules {
                     let request = NotifyRequest {
@@ -585,10 +526,7 @@ impl Context {
                     strike_cleared(&strikes, Hook::Notify, &plugin);
 
                     for message in reply.raised {
-                        // Written before it is sent, as a note is: the archive is
-                        // where a raise outside the open window survives, so a
-                        // conversation reopened tomorrow still shows what was worth
-                        // reading in it.
+                        // Written before it is sent, as a note is.
                         archive
                             .raised(network.clone(), message.clone(), plugin.clone())
                             .await;
@@ -622,15 +560,13 @@ impl Context {
         });
     }
 
-    /// Hands what arrived to the writer. Batching is its problem now, and the
-    /// connection's part is one channel send.
+    /// Hands what arrived to the writer.
     pub(super) async fn persist(&self, messages: &[ChatMessage]) {
         self.archive.append(messages.to_vec()).await;
     }
 
     /// The words somebody was part way through, moved with the person they were
-    /// for. Everything else about a renamed conversation moves in the frontend;
-    /// this is the one piece that lives on disk.
+    /// for.
     pub(super) async fn move_draft(&self, from: &str, to: &str) {
         self.archive
             .move_draft(self.network.clone(), from.to_owned(), to.to_owned())
@@ -640,11 +576,6 @@ impl Context {
     /// Takes a mute to the nick a query was renamed to, and tells the session,
     /// which is holding the old name and would go on being quiet about a
     /// conversation nobody is in.
-    ///
-    /// A mute follows a rename the way a draft does. Leaving it behind fails in
-    /// the direction that interrupts you: a bot muted for its build output
-    /// renames itself and starts being loud again, for a reason nobody watching
-    /// the sidebar could work out.
     pub(super) async fn move_muted(&self, from: &str, to: &str) {
         if let Err(error) = self.store.move_muted(&self.network, from, to) {
             warn!(%error, "could not take a mute to the renamed query");
@@ -689,8 +620,7 @@ impl Context {
     }
 
     /// The archived copy was written while the message was still in flight, so
-    /// a confirmation has to reach the row it left behind. It reaches it because
-    /// the insert went through the same queue first, in order.
+    /// a confirmation has to reach the row it left behind.
     pub(super) async fn update(&self, message: &ChatMessage) {
         self.archive.update(message.clone()).await;
     }

@@ -80,10 +80,6 @@ function EmojiGrid({
                 "absolute top-0 right-0 rounded-bl-[var(--radius-sm)] px-0.5 text-[9px] leading-none",
                 // A star already on is always drawn; one that is not appears
                 // with the pointer, and with the keyboard for the same reason.
-                // `opacity-0` takes the focus ring with it, so without the
-                // second rule tabbing lands on a control nothing shows — and
-                // Tailwind wraps the first in `@media (hover: hover)`, which a
-                // machine without a pointer never matches.
                 favorite
                   ? "text-[var(--accent)] opacity-100"
                   : "text-[var(--text-faint)] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 hover:text-[var(--accent)]",
@@ -98,10 +94,8 @@ function EmojiGrid({
   );
 }
 
-/**
- * Full Unicode emoji picker with search, recents, favorites, and every
- * category Emoji Mart ships. Compact mode keeps the short reaction strip.
- */
+/** Full Unicode emoji picker with search, recents, favorites, and every
+ * category Emoji Mart ships. */
 export function EmojiPicker({ onPick, compact = false, className, ariaLabel }: Props) {
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("people");

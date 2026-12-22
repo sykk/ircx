@@ -4,20 +4,7 @@ import { useDisplayedNetwork } from "@/components/shell/connection";
 import type { Transfer } from "@/types";
 import { isOver, TransferControls } from "./TransferControls";
 
-/**
- * Files moving, listed in one place.
- *
- * The conversation is where a transfer is answered, and this is where one that
- * has scrolled out of it is found again — a download running for ten minutes
- * outlives the reader's place in the channel it was offered in, and a client
- * that only draws it on that row is one where a stalled transfer becomes
- * invisible rather than finished.
- *
- * It lives in the status bar because that is where this client already reports
- * what is happening rather than what is being said, and it is drawn only when
- * there is something to draw: a control for a thing nobody is doing is chrome
- * the mockup would not have drawn.
- */
+/** Files moving, listed in one place. */
 export function TransfersStatus() {
   const network = useDisplayedNetwork();
   const transfers = useTransfers(network?.id ?? null);
@@ -26,9 +13,7 @@ export function TransfersStatus() {
 
   const moving = transfers.filter((transfer) => !isOver(transfer.state));
 
-  // The two ways out of a popover. Anchored on the whole control rather than on
-  // the panel, so that clicking the button that opened it closes it — a check
-  // against the panel alone closes on the press and reopens on the click.
+  // The two ways out of a popover.
   useEffect(() => {
     if (!open) return;
     const key = (event: KeyboardEvent) => {
@@ -46,10 +31,7 @@ export function TransfersStatus() {
     };
   }, [open]);
 
-  // A control for nothing is chrome. Shut during render rather than in an
-  // effect, so a panel whose last transfer was forgotten is not left open to
-  // reappear with the next one — the same adjustment the status bar makes when
-  // the figure it is counting down from changes.
+  // A control for nothing is chrome.
   if (transfers.length === 0) {
     if (open) setOpen(false);
     return null;

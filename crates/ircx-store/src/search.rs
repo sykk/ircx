@@ -3,17 +3,7 @@
 use super::*;
 
 impl Store {
-    /// `req.query` is text a person typed, not an FTS5 expression: it is
-    /// quoted term by term before it reaches MATCH, so a hyphen, a colon or a
-    /// bare `OR` is searched for rather than obeyed.
-    ///
-    /// Whole words first, substrings only if that found nothing. Two indexes
-    /// answer different questions and neither contains the other — `messages_fts`
-    /// splits on spaces and so cannot see inside `サーバーが落ちた`,
-    /// `messages_substr` indexes three-character runs and so cannot answer `ok`.
-    /// Running the whole-word index first is also what keeps `deploy` from
-    /// dragging in `redeployment`: a substring match is the fallback, not the
-    /// default. #378.
+    /// `req.query` is text a person typed, not an FTS5 expression.
     pub fn search(&self, req: &SearchRequest) -> Result<Vec<SearchHit>, StoreError> {
         let terms: Vec<&str> = req.query.split_whitespace().collect();
         if terms.is_empty() {
@@ -126,9 +116,7 @@ impl Store {
         Ok(changed > 0)
     }
 
-    /// One of the two FTS tables, asked the same question. The table name is
-    /// interpolated because SQLite takes no parameter there; both names are
-    /// this function's own literals, never anything the user typed.
+    /// One of the two FTS tables, asked the same question.
     pub(super) fn matching(
         &self,
         index: &str,
@@ -180,23 +168,14 @@ impl Store {
             .collect())
     }
 
-    /// What is left when no index can help: read the text and look. Reached
-    /// only by a query with a term under three characters that the whole-word
-    /// index already failed to answer, which in practice is a lone emoji or a
-    /// single CJK character.
-    ///
-    /// It is a scan, and the `LIKE` is what makes it one. The network and
-    /// target filters narrow it where the user has picked a conversation, and
-    /// `LIMIT` stops it early where there are hits; a query with none reads the
-    /// archive. Measured in `docs/measurements.md`.
+    /// What is left when no index can help: read the text and look.
     pub(super) fn scanning(
         &self,
         terms: &[&str],
         req: &SearchRequest,
     ) -> Result<Vec<SearchHit>, StoreError> {
         // Every term has to appear, which is what the FTS paths mean by ANDing
-        // their phrases. `instr` is case-sensitive and `LIKE` is not, for ASCII;
-        // neither folds case in Japanese, which has none.
+        // their phrases.
         let conditions = (0..terms.len())
             .map(|index| format!("m.text LIKE '%' || ?{} || '%' ESCAPE '\\'", index + 6))
             .collect::<Vec<_>>()
@@ -246,15 +225,10 @@ impl Store {
     }
 }
 
-/// The shortest query the trigram index can answer. Below it there is no
-/// three-character run to look up and MATCH returns nothing at all, which is
-/// not the same as no message containing it.
+/// The shortest query the trigram index can answer.
 const TRIGRAM_MIN: usize = 3;
 
 /// Turns what the user typed into an FTS5 expression that means it literally.
-/// Each term becomes a quoted phrase — FTS5 reads no operator inside quotes —
-/// and a typed quote is doubled, which is how FTS5 escapes one. Phrases side by
-/// side are ANDed, so every word has to appear.
 fn fts_phrases(terms: &[&str]) -> String {
     terms
         .iter()
@@ -264,8 +238,7 @@ fn fts_phrases(terms: &[&str]) -> String {
 }
 
 /// A term as a LIKE operand rather than a pattern: `%`, `_` and the escape
-/// character itself are what the user typed, not wildcards. Without this a
-/// search for `_` matches every message with at least one character in it.
+/// character itself are what the user typed, not wildcards.
 fn like_literal(term: &str) -> String {
     let mut escaped = String::with_capacity(term.len());
     for character in term.chars() {
@@ -277,16 +250,10 @@ fn like_literal(term: &str) -> String {
     escaped
 }
 
-/// How much of a message travels either side of the hit, in characters. The
-/// FTS paths get this from `snippet()`, which counts tokens; there are no
-/// tokens on this path, so it counts what a reader sees.
+/// How much of a message travels either side of the hit, in characters.
 const SNIPPET_REACH: usize = 24;
 
-/// A snippet for the scanning path, shaped like the one `snippet()` returns:
-/// the hit inside `<mark>`, a window of text either side, and `…` wherever the
-/// message was clipped.
-/// Case is folded for ASCII and left alone otherwise, which is what SQLite's
-/// `LIKE` did to select the row — so the mark lands on what matched.
+/// A snippet for the scanning path, shaped like the one `snippet()` returns.
 fn around_match(text: &str, term: &str) -> String {
     let characters: Vec<char> = text.chars().collect();
     let needle: Vec<char> = term.chars().collect();
@@ -316,8 +283,7 @@ fn around_match(text: &str, term: &str) -> String {
 }
 
 /// SQLite reports a malformed FTS5 query as a plain error whose message names
-/// `fts5`. The query text came from the user, so report it back as theirs
-/// rather than as a database failure.
+/// `fts5`.
 fn search_error(err: rusqlite::Error) -> StoreError {
     let message = err.to_string();
     if message.contains("fts5:") {

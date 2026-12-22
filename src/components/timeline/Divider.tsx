@@ -5,15 +5,7 @@ import { describeDay, describeSpan, type Seam } from "./rows";
 const RULE_STYLE =
   "var(--timeline-rule-style)" as CSSProperties["borderTopStyle"];
 
-/**
- * A break across the pane. It carries its own room rather than borrowing the
- * block gap: a rule set as tightly as the messages either side reads as one
- * more row of conversation, which is the one thing it is not.
- *
- * The line is drawn in the theme's `--timeline-rule-style`. A `pill` label sits
- * in a rounded field of its own tint, for the one rule the reader is meant to
- * act on.
- */
+/** A break across the pane. */
 function Rule({
   tint,
   pill = false,
@@ -87,9 +79,8 @@ function shortSpan(ms: number): string {
   return `${Math.round(hours / 24)} days`;
 }
 
-/** The same four counts READABILITY.md asks the seam for, in the fewest
- * words that still say them: `9 new · 4 people · 21 min · 1 mention`. A seam
- * is read in passing, and the sentence it replaces wrapped on a narrow pane. */
+/** The same four counts READABILITY.md asks the seam for, in the fewest words
+ * that still say them: `9 new · 4 people · 21 min · 1 mention`. */
 function shortClauses(seam: Seam): string {
   const parts = [
     `${seam.messages} new`,
@@ -100,14 +91,7 @@ function shortClauses(seam: Seam): string {
   return parts.join(" · ");
 }
 
-/**
- * Where the server's own record of a conversation starts and stops.
- *
- * In the date rule's grey rather than the unread seam's colour: this is a fact
- * about where the words came from, not something the reader has to act on. What
- * it buys is that a service replaying somebody's comings and goings as ordinary
- * messages reads as a transcript rather than as a person in the room. #221.
- */
+/** Where the server's own record of a conversation starts and stops. */
 export function HistoryDivider({ opens }: { opens: boolean }) {
   return (
     <Rule tint="var(--text-faint)">
@@ -116,25 +100,14 @@ export function HistoryDivider({ opens }: { opens: boolean }) {
   );
 }
 
-/**
- * Where a window opened by a search jump stops and the present resumes. #618.
- *
- * In the date rule's grey for the reason the history rule is: it is a fact
- * about what the pane is holding, and the thing to act on is the pill below it
- * rather than the rule. What it says is not how much is missing — the client
- * does not know, having never asked — only that the two messages it sits
- * between are not each other's neighbours.
- */
+/** Where a window opened by a search jump stops and the present resumes. */
 export function GapDivider() {
   return (
     <Rule tint="var(--text-faint)">Messages in between are not shown</Rule>
   );
 }
 
-/** The size of what is about to be read is the part a skim cannot recover.
- *
- * A classic theme chooses how the marker is drawn — a plain rule, dashes round
- * the words, or the words alone — and never what it says. */
+/** The size of what is about to be read is the part a skim cannot recover. */
 export function UnreadDivider({
   seam,
   marker = "pill",

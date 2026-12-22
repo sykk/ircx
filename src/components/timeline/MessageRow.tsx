@@ -16,35 +16,25 @@ import { targetKey } from "@/store/keys";
 
 interface MessageRowProps {
   message: ChatMessage;
-  /** True when the message above this one in the block already quoted the same
-   * parent. A reply too long for the wire is split into several messages, each
-   * tagged with `+reply` because each has to stand on its own for everybody
-   * else; drawing the quote again under it only splits one paragraph in two.
-   * #138. */
+  /** True when the message above this one in the block already quoted the same parent. */
   quotedAbove: boolean;
   ownNick: string | null;
-  /** What makes a line loud: the reader's nick and the words beside it. Passed
-   * rather than read here, so the appearance preview can draw a sample channel
-   * against a rule of its own. */
+  /** What makes a line loud: the reader's nick and the words beside it. */
   highlight: HighlightRule;
   parentOf: (msgid: string) => ChatMessage | undefined;
   onJump: (msgid: string) => void;
-  /** False on a server without `message-tags`. Both reacting and replying put
-   * a client tag on the wire, so without it there is nothing to offer. */
+  /** False on a server without `message-tags`. */
   canTag: boolean;
   onReact: (msgid: string, emoji: string, active: boolean) => void;
   onReply: (msgid: string) => void;
   present: ReadonlySet<string>;
   flashing: boolean;
-  /** Null unless this message failed. The run it failed with, and whether this
-   * is the row carrying the notice for it. */
+  /** Null unless this message failed. */
   failure: FailureRun | null;
   /** Use the every-line sender prefix for this row even when the reader has
    * not asked for it globally. */
   prefixSender?: boolean;
-  /** A classic theme's line, given the body to put where its format says
-   * `{text}`. Replaces the sender prefix and the nick an action or notice
-   * writes for itself: the format states both. */
+  /** A classic theme's line, given the body to put where its format says `{text}`. */
   classicLine?: (body: ReactNode, below: ReactNode, after: ReactNode) => ReactNode;
 }
 
@@ -70,10 +60,7 @@ export function MessageRow({
   const raised = (message.raisedBy ?? []).length > 0;
   const messageSize = useAppStore((s) => s.presentation.messageSize);
   const nickColors = useAppStore((s) => s.presentation.nickColors);
-  // A reaction and a reply both travel as a `+reply` naming a msgid. Until the
-  // server has given this message one there is nothing to name it by, so it can
-  // be answered by neither — which is the window between sending a line and its
-  // echo arriving.
+  // A reaction and a reply both travel as a `+reply` naming a msgid.
   const msgid = canTag ? serverMsgid(message) : null;
   const bookmarked = useAppStore((s) => (s.bookmarks[targetKey(message.network, message.target)] ?? []).includes(message.id));
   const [bookmarkError, setBookmarkError] = useState<string | null>(null);
@@ -100,8 +87,7 @@ export function MessageRow({
             ? "var(--mention-bg)"
             : undefined,
         // The rule marking a mention is the block's spine, which the block
-        // tints. A second one inset here sat a column away from it and said the
-        // same thing twice.
+        // tints.
         opacity: message.delivery.state === "pending" ? "var(--pending-opacity)" : undefined,
       }}
     >
@@ -223,20 +209,8 @@ export function MessageRow({
   );
 }
 
-/**
- * Who said it and when, in front of the line, for a reader who asked for the
- * name on each of them rather than once above the run.
- *
- * It sits in the flow of the prose and not in a column of its own. A column is
- * what the head of a run replaced: sized to the widest name in the block, it
- * moved the left edge of the prose every time a longer name spoke. Inline, a
- * second line of the same message wraps under the first word rather than under
- * the name, which is the cost of printing the name on every line and is what
- * the reader asked for.
- *
- * An action and a notice are skipped: both write their own nick into the body,
- * so a prefix would name the sender twice on one line.
- */
+/** Who said it and when, in front of the line, for a reader who asked for the
+ * name on each of them rather than once above the run. */
 function SenderPrefix({
   message,
   forced,
@@ -288,9 +262,7 @@ function urlsOf(message: ChatMessage): string[] {
   return message.attachments.map((attachment) => attachment.url);
 }
 
-/** `highlight` is the rule only where this message matched it; a line the
- * reader sent that happens to contain their own name is not addressed to
- * them, and isHighlight already says so. */
+/** `highlight` is the rule only where this message matched it. */
 function Body({
   message,
   highlight,
@@ -305,9 +277,7 @@ function Body({
   bare?: boolean;
 }) {
   // Before every other shape, because a withdrawn message has no shape left:
-  // there is no text to draw as an action, a notice or prose. What stays is
-  // that a line was here, which is what the specification asks a client to
-  // keep and what stops a reply below it answering nothing.
+  // there is no text to draw as an action, a notice or prose.
   if (message.redactedBy != null) {
     const own = message.redactedBy === message.sender.nick;
     return (
@@ -357,24 +327,12 @@ function Body({
   }
 
   // `bodyText` drops a bracket the sender typed to name a group, which the
-  // block has already printed above the run. The archive keeps the raw text,
-  // so search still matches what was written.
+  // block has already printed above the run.
   return <Markdown text={bodyText(message)} urls={urlsOf(message)} highlight={highlight} />;
 }
 
-/**
- * Why this message made the conversation go loud, when it was not the reader's
- * own name that did it.
- *
- * Without it the badge is a mystery: a channel marked as loudly as a mention,
- * and nothing in it that mentions them. Named, because which rule thought so is
- * how a reader decides whether it should have — the same reason a note carries
- * the plugin that wrote it.
- *
- * Led by the verb rather than by the name, so it cannot be read as a note. A
- * note is the plugin's own words about a message; this is the client's words
- * about the plugin, and the two sit one above the other.
- */
+/** Why this message made the conversation go loud, when it was not the reader's
+ * own name that did it. */
 function RaisedLine({ by }: { by: string[] }) {
   return (
     <div className="mb-0.5 font-[family-name:var(--font-ui)] text-[11px]">
@@ -388,13 +346,7 @@ function RaisedLine({ by }: { by: string[] }) {
   );
 }
 
-/**
- * A plugin's note about somebody else's message. Named with the plugin rather
- * than the sender, and set apart from the text, because the one thing it must
- * never do is read as part of what the person wrote — the standing constraint
- * that a plugin cannot change what somebody said would mean little if its note
- * looked like the message.
- */
+/** A plugin's note about somebody else's message. */
 function AnnotationLine({ note }: { note: Annotation }) {
   return (
     <div
@@ -411,9 +363,7 @@ function FailureNotice({ message, run }: { message: ChatMessage; run: ChatMessag
   const [retrying, setRetrying] = useState(false);
   const detail = message.delivery.state === "failed" ? message.delivery.detail : "";
 
-  // In the order they were said, and one at a time: they go back through the
-  // same rate limiter that was draining them when the connection went, so
-  // sending them together would only queue them together.
+  // In the order they were said, and one at a time.
   const retry = async () => {
     setRetrying(true);
     try {

@@ -11,61 +11,31 @@ import { failureRuns, writesOwnNick } from "./rows";
 
 const TIMELINE_BLOCK_WIDTH =
   "var(--timeline-rail-pad) + var(--timeline-spine-width) + var(--timeline-spine-gap) + var(--timeline-reading-measure, var(--timeline-measure)) + var(--timeline-actions-col) + var(--timeline-actions-gap) + 16px";
-export const TIMELINE_BLOCK_MAX = `calc(${TIMELINE_BLOCK_WIDTH})`;
+const TIMELINE_BLOCK_MAX = `calc(${TIMELINE_BLOCK_WIDTH})`;
 
-/** How wide the rail carries a name, in characters of the mono face. Fixed
- * rather than sized to what is on screen, for the reason the every-line
- * prefix is a prefix and not a column: a width that changed with the longest
- * name visible would move the spine with it. A name longer than this is
- * elided rather than given the room, which is `truncate`'s doing in the
- * component below — some fixed width always accepts that bargain for some
- * nick, and twenty was chosen over the sixteen `groups.ts` uses for
- * `ADDRESSED` once a service's own naming scheme (`growthetarget1987`,
- * `reactprobe70991234`) ran past it in practice. */
+/** How wide the rail carries a name, in characters of the mono face. */
 export const NICK_RAIL_CHARS = 20;
 
-/**
- * The rail column's total width: `NICK_RAIL_CHARS` for the name itself, plus
- * two more when it wears brackets.
- *
- * The brackets sit outside the span that shrinks, so a name cut off still
- * closes with `>` rather than losing it to the ellipsis — but that only holds
- * the bracket itself onto the row; it does nothing about the room the name
- * gets. Left at a flat `NICK_RAIL_CHARS`, the brackets ate two characters out
- * of the column the name was promised, and a sixteen-character nick that fit
- * bare truncated the moment brackets were turned on. The column grows to keep
- * the promise instead.
- */
+/** The rail column's total width: `NICK_RAIL_CHARS` for the name itself, plus
+ * two more when it wears brackets. */
 export function nickRailWidth(brackets: boolean): number {
   return NICK_RAIL_CHARS + (brackets ? 2 : 0);
 }
 
-/**
- * The ladder every block hangs from, in the columns a reader's choices open:
- * the clock at the rail, the nickname at the rail, the spine, and the
- * content. Either of the first two can be absent, both can, or both can
- * stand together — the clock naming where it sits relative to the nickname
- * once the nickname has nowhere else to go.
- */
+/** The ladder every block hangs from, in the columns a reader's choices open:
+ * the clock at the rail, the nickname at the rail, the spine, and the content. */
 export function timelineBlockLayout(
   spine: boolean,
   side: ClockSide,
   clock: ClockFormat,
   nickAtRail: boolean,
 ) {
-  // "before-spine" always sends the clock to the rail. Otherwise the clock
-  // was keeping `side` relative to the nickname in the content column — and
-  // once the nickname leaves for the rail, that is where the clock has to
-  // follow it to stay beside it at all.
+  // "before-spine" always sends the clock to the rail.
   const clockAtRail = clock !== "off" && (side === "before-spine" || nickAtRail);
   const clockBeforeNick = side !== "right";
   const clockColumns = CLOCK_FORMATS.find((format) => format.id === clock)?.columns ?? 0;
 
-  // "max-content", not a `ch` width here: this element is not set in the mono
-  // face, so `ch` on it would measure the UI face's zero rather than the
-  // clock's or the nickname's. Each rail item declares its own fixed width in
-  // its own face instead — `Clock`'s `minWidth` and the truncated span below —
-  // and a max-content track holds a column to exactly that.
+  // "max-content", not a `ch` width here.
   const tracks: string[] = [];
   let clockColumn: number | null = null;
   let nickColumn: number | null = null;
@@ -108,40 +78,26 @@ export function timelineBlockLayout(
  * the two meet, nothing once the theme's group gap is wider than that. */
 const SPINE_OVERLAP = "min(0px, calc(var(--timeline-group-gap) - 2px))";
 
-/** The part of the block gap a continuing block keeps outside its spine. Capped
- * at the block gap, so a compact density never sets a group's blocks further
- * apart than two blocks of different groups. */
+/** The part of the block gap a continuing block keeps outside its spine. */
 const GROUP_GAP = "min(var(--timeline-group-gap), var(--timeline-block-gap))";
 
 interface BlockProps {
   spine: boolean;
-  /** What the spine is drawn in. The default marks a run of speech and no more. */
+  /** What the spine is drawn in. */
   spineTint?: string | undefined;
   /** This block continues a group the block above opened, so its spine has to
-   * climb through the gap between them. Without it a group's rule breaks once
-   * per author and a solid group reads as a dashed one. */
+   * climb through the gap between them. */
   spineContinues?: boolean;
   dimmed?: boolean;
   onSpineClick?: (() => void) | undefined;
   spinePressed?: boolean;
   railClock?: ReactNode;
-  /** The head of a run's name, for a reader who put it at the rail. Undefined
-   * where this block has none to show — a continuing run, an action, a
-   * reader who wants it every line instead — and the column still opens
-   * empty rather than closing, so the rail stays one width down the pane. */
+  /** The head of a run's name, for a reader who put it at the rail. */
   railNick?: ReactNode;
   children: ReactNode;
 }
 
-/**
- * The ladder every row hangs from: a spine, then the content column. Speech and
- * presence share it, so one left edge runs the length of the pane whatever any
- * given block turns out to contain.
- *
- * The clock used to open the ladder in a column of its own. It cost 120px
- * before the first word and printed only when the minute changed, so most rows
- * paid for it and left it empty. It is in the block header now.
- */
+/** The ladder every row hangs from: a spine, then the content column. */
 export function Block({
   spine,
   spineTint = "var(--border-strong)",
@@ -160,9 +116,7 @@ export function Block({
   const nickAtRail = useAppStore((s) => s.presentation.nickAtRail);
   const layout = timelineBlockLayout(drawn, clockSide, clock, nickAtRail);
   // Closing the gap between two blocks of one group is the spine's doing: it is
-  // what spans the gap and says they are one thing. With no spine to span it
-  // the blocks would run together with nothing accounting for it, so the gap
-  // comes back and the group is left to its name and its nick colours.
+  // what spans the gap and says they are one thing.
   const continues = drawn && spineContinues;
 
   return (
@@ -176,13 +130,7 @@ export function Block({
         gridTemplateColumns: layout.columns,
         paddingLeft: "var(--timeline-rail-pad)",
         paddingRight: "16px",
-        // When a group continues, the gap between blocks splits: the theme's
-        // `--timeline-group-gap` stays outside the spine and the rest moves onto
-        // the content column, where the spine spans it. At 0 the two blocks
-        // meet with nothing between them. Cancelling the padding with a
-        // negative margin instead left a hairline of background at every
-        // boundary — arithmetic that was one pixel out, on every author, all
-        // the way down.
+        // When a group continues, the gap between blocks splits.
         paddingTop: continues ? GROUP_GAP : "var(--timeline-block-gap)",
       }}
     >
@@ -227,19 +175,7 @@ export function Block({
             borderLeftWidth: "var(--timeline-spine-width)",
             borderLeftStyle: "solid",
             borderLeftColor: spineTint,
-            // Overlap the block above. Block heights are fractional, so a
-            // boundary rounds either way and leaves a hairline of background at
-            // some of them and not others — measured on a screenshot, invisible
-            // in jsdom, and worse than a clean break because it reads as an
-            // accident rather than as a division.
-            //
-            // Two, because one is a CSS pixel and the seam is a device one. The
-            // window scale goes to the webview's own zoom (ZOOM_LEVELS bottoms
-            // out at 0.8), where -1px buys 0.8 device px and stops closing it:
-            // a group's rule came back dashed at one block per author.
-            //
-            // Only where the blocks meet. A theme that leaves a group gap wants
-            // the break, and -2px would eat into it.
+            // Overlap the block above.
             marginTop: continues ? SPINE_OVERLAP : undefined,
           }}
         />
@@ -284,20 +220,13 @@ interface Props {
   flashId: string | null;
   group: Group | null;
   opensGroup: boolean;
-  /** Who is in the conversation, folded. A sender who is not cannot be
-   * addressing anybody in it. */
+  /** Who is in the conversation, folded. */
   present: ReadonlySet<string>;
   focusedGroup?: string | null;
   onFocusGroup?: (group: string | null) => void;
 }
 
-/**
- * The name of a declared group, above the first block in it.
- *
- * Only the declared grade is named, because it is the only one a person named.
- * An addressed group carries no label — both people are in the blocks below in
- * their own colours, so a caption naming them says nothing new.
- */
+/** The name of a declared group, above the first block in it. */
 function GroupName({ name, tint }: { name: string; tint: string }) {
   return (
     <div data-ui="group-name" className="flex items-baseline gap-2 text-[11px]">
@@ -318,22 +247,8 @@ function repeatsQuote(messages: ChatMessage[], at: number): boolean {
   return above !== undefined && message.replyTo !== null && message.replyTo === above.replyTo;
 }
 
-/**
- * One run of one person's lines: their name and the time stated once above it,
- * and every line beneath starting at the same left edge as the name.
- *
- * The nickname used to be printed beside every line, in a column sized to the
- * widest name the block held. Because a block was a minute, that column changed
- * width from one minute to the next and took the prose with it: five different
- * left edges on one screen of #libera-dev. The name is still written out in
- * full, being the identifier colour only reinforces — once, at the head.
- *
- * A reader who wants it on every line can have it, and this head is what goes
- * when they do: `SenderPrefix` in MessageRow states who and when in front of
- * each line instead. What does not come back is the column — the prefix is in
- * the flow of the prose, so the left edge is where the first word is and no
- * name can move it.
- */
+/** One run of one person's lines: their name and the time stated once above it,
+ * and every line beneath starting at the same left edge as the name. */
 export function MessageBlock({
   messages,
   ownNick,
@@ -362,29 +277,16 @@ export function MessageBlock({
   const compactSingleton = compactSingletons && messages.length === 1 && !writesOwnNick(head.kind);
   const addressed = messages.some((message) => isHighlight(message, highlight, present));
   const failures = failureRuns(messages);
-  // A rule raises a message to the same loudness a mention has — the badge
-  // does not distinguish them — so the spine says so the same way. Which line
-  // and which rule is on the row, where the message is.
+  // A rule raises a message to the same loudness a mention has — the badge does
+  // not distinguish them — so the spine says so the same way.
   const raised = messages.some((message) => (message.raisedBy ?? []).length > 0);
 
   // The group keeps the spine; a mention takes it only where there is no group
   // to lose.
-  //
-  // This was the other way round, on the argument that a mention has nowhere
-  // else to go. It has two: the block prints "X addressed you by name" above
-  // the run, and the row itself is tinted. The spine was a third mark on the
-  // same message and the only one carrying something the others cannot — which
-  // conversation it belongs to.
-  //
-  // Watching an exchange settled it. A reply to you names you, because that is
-  // what replying on IRC is, so the accent took the second block of every
-  // exchange the reader was in and the hue survived only on conversations
-  // between other people.
   const groupTint = group === null ? undefined : nickColor(group.opener);
   // Outside a group the spine is neutral, unless the theme or the reader has
   // asked for every speaker's colour; then the run takes its speaker's, as its
-  // name does. A group still overrides it, so a conversation reads as one hue
-  // down the rail, and a mention still takes the accent.
+  // name does.
   const speakerTint =
     spineColors === "speakers" && nickColors ? nickColor(head.sender.nick) : undefined;
   const spineTint = groupTint ?? (addressed || raised ? "var(--accent)" : speakerTint);
@@ -402,24 +304,7 @@ export function MessageBlock({
     </span>
   ) : null;
   // Right-aligned against the spine and cut off rather than given the room, so
-  // a name longer than the column never moves it — the same bargain the
-  // clock's own column keeps with the widest hour of the day. `text-align:
-  // right` on the whole run is what does the right-aligning: a short `<syk>`
-  // has nothing else pinning it to either end, so without it the run falls
-  // back to sitting at the *left* of the column, opening a gap between `<`
-  // and the name instead of before it.
-  //
-  // The name's own box is a *maximum* of `NICK_RAIL_CHARS`, not a width: a
-  // width would hold every name to exactly sixteen characters of box whether
-  // or not it had that many to show, reopening the same gap for anything
-  // shorter. A flex-shrink split was tried before this and rejected for the
-  // opposite failure — the browser gives a shrunk flex sibling whatever is
-  // left of the row to the sub-pixel, and a name landing exactly at the limit
-  // had nothing to spare when the mono face's own metrics rounded a hair
-  // short, truncating sixteen real characters to fourteen and an ellipsis.
-  // `max-width` compares the name's own measured width against its own
-  // declared bound rather than subtracting two siblings from a shared total,
-  // which is what makes it hold exactly at the limit instead of just under.
+  // a name longer than the column never moves it.
   const railNick =
     showsHead && nickAtRail ? (
       <span
@@ -440,7 +325,7 @@ export function MessageBlock({
     ) : undefined;
   // Nothing to line the prose up behind when the clock prints nothing, and
   // nothing left in the content column to line up behind once the name has
-  // moved to the rail — the clock followed it there too.
+  // moved to the rail.
   const leadingClock = !nickAtRail && clockSide === "left" && clock !== "off";
 
   const rows = messages.map((message, at) => (
@@ -500,11 +385,7 @@ export function MessageBlock({
         rows
       ) : leadingClock ? (
         /* The clock opens a column and the run is set beside it, so the prose
-           starts under the name exactly as it does with the clock behind it.
-           A grid rather than an indent: the column is as wide as the clock in
-           the mono face the reader chose, which is a width this element cannot
-           name in pixels. `Clock` holds it to the widest the format prints, so
-           the edge does not move when the hour rolls over to two digits. */
+         * starts under the name exactly as it does with the clock behind it. */
         <div
           data-ui="clock-column"
           className="grid items-baseline"

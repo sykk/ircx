@@ -3,11 +3,7 @@ import { Icon } from "@/components/common/Icon";
 import { useAppStore } from "@/store";
 import { SECTIONS, hasSection, type SectionId } from "./sections";
 
-/**
- * The section list. A `tablist` rather than a `nav` of links: nothing here
- * navigates, each row swaps the panel beside it, and that is the pattern a
- * screen reader is told about by name.
- */
+/** The section list. */
 export function SettingsSidebar({
   section,
   onChoose,

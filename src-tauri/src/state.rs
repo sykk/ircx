@@ -26,18 +26,10 @@ pub use plugins::plugin_secrets;
 mod settings;
 
 /// How long a command waits for its network task before reporting the network
-/// as unresponsive. Long enough to cover a busy archive write, short enough
-/// that the UI does not appear to hang.
+/// as unresponsive.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long a command whose answer is the server's may go unanswered before the
 /// window stops waiting on it.
-///
-/// A backstop rather than a service level: a request the server refuses is
-/// answered by `FAIL`, and one it will never answer because the connection went
-/// is answered when the session drops its readers. What is left for this to
-/// catch is a connected server that has gone quiet, so it is set long enough
-/// that a link merely slow — 45 seconds a page, in the run that found #491 —
-/// answers well inside it.
 const ROUND_TRIP_TIMEOUT: Duration = Duration::from_secs(60);
 /// Ceiling on how long closing the app waits for QUIT to reach the servers.
 const SHUTDOWN_GRACE: Duration = Duration::from_millis(1_500);
@@ -52,24 +44,16 @@ fn looks_like_channel(target: &str) -> bool {
 
 pub struct App {
     store: Arc<Store>,
-    /// How many messages the retention window took on this launch. Held rather
-    /// than announced: pruning happens before any network exists, so there is
-    /// no console to say it in, and the archive sheet is where somebody who set
-    /// a window goes looking for its effect.
+    /// How many messages the retention window took on this launch.
     pruned: Mutex<u64>,
     events: mpsc::Sender<IrcxEvent>,
-    /// `None` when the plugin library could not be opened. The client runs
-    /// without it: an unreadable folder is not a reason to lose the client.
+    /// `None` when the plugin library could not be opened.
     plugins: Option<Arc<PluginRuntime>>,
     /// The lock is held only long enough to clone a command sender out or to
-    /// swap a handle. Every `.await` in this file happens after the guard has
-    /// been dropped: Tauri runs commands concurrently, so a guard living
-    /// across a send would let one blocked network stall every other command.
+    /// swap a handle.
     networks: Mutex<HashMap<NetworkId, NetworkHandle>>,
     /// Whether the close button hides the window rather than ending the
-    /// session. Held here as well as in the archive because the window's close
-    /// handler runs on the main thread and has no way to await a read: it has
-    /// to answer before the window goes.
+    /// session.
     close_to_tray: AtomicBool,
 }
 
@@ -80,8 +64,7 @@ impl App {
         plugins: Option<Arc<PluginRuntime>>,
     ) -> Self {
         // An unreadable preference is not a reason to refuse to start, and the
-        // default it falls back to is the recoverable one either way: a window
-        // that hid can be shown again from the icon it hid to.
+        // default it falls back to is the recoverable one either way.
         let close_to_tray = AtomicBool::new(store.close_to_tray().unwrap_or(true));
         Self {
             store,
@@ -140,11 +123,6 @@ impl App {
     }
 
     /// Applies whatever retention windows are set, before anything is drawn.
-    ///
-    /// A window is an instruction and acting on it every launch is what the
-    /// setting means. It is said rather than done quietly: the first time an
-    /// archive shrinks, somebody should be able to find out why, and a count
-    /// nobody reads costs nothing.
     fn prune_the_archive(&self) {
         match self.store.prune() {
             Ok(removed) => {
@@ -215,10 +193,7 @@ impl App {
             }
         })
         .await;
-        // The grace bounds the goodbye, not the record. A session that could
-        // not finish in time still queued its writes, and the writer threads
-        // die with the process — leaving now is how what was said would go
-        // quietly missing.
+        // The grace bounds the goodbye, not the record.
         for writer in writes {
             writer.drained().await;
         }
@@ -299,8 +274,7 @@ mod tests {
         App::new(store(), events(), None)
     }
 
-    /// The same, with a plugin library under `root`. The directory does not
-    /// exist yet, which is the state a first launch is in.
+    /// The same, with a plugin library under `root`.
     fn plugin_app(root: &Path) -> App {
         let runtime = PluginRuntime::open(
             root.join("plugins"),
@@ -322,9 +296,7 @@ mod tests {
     }
 
     /// A plugin as an author would ship it: a manifest asking for what it needs
-    /// and one component, in the folder the user would pick. It asks for
-    /// `add-commands` and `render-content` and for nothing else, so a grant of
-    /// anything else is one the manifest never made.
+    /// and one component, in the folder the user would pick.
     fn author(root: &Path, id: &str) -> PathBuf {
         let manifest = Manifest {
             id: id.into(),
@@ -357,10 +329,7 @@ mod tests {
         directory
     }
 
-    /// #491. The page arrived 45 seconds after it was asked for, and the five
-    /// seconds `ask` allows had already reported the network as having stopped
-    /// responding — a sentence about a session that will not take a command,
-    /// over a server that was answering.
+    /// #491.
     #[tokio::test(start_paused = true)]
     async fn a_page_the_server_is_slow_with_is_not_a_network_that_has_stopped() {
         let app = app();
@@ -453,8 +422,7 @@ mod tests {
 
     /// #130: a network that keeps failing alternates between `Failed` and
     /// `Reconnecting`, so somebody asking it to stop may press at a moment when
-    /// the handle has already gone. Answering "not connected" to that reads as a
-    /// refusal rather than as the thing they asked for.
+    /// the handle has already gone.
     #[tokio::test]
     async fn disconnecting_something_already_stopped_is_not_an_error() {
         let app = app();
@@ -479,9 +447,7 @@ mod tests {
         assert!(app.snapshot().await.unwrap().networks.is_empty());
     }
 
-    /// The removal, whatever came before it. `save_network` publishes a
-    /// `NetworkUpdated` of its own, so the closing is not the first thing on
-    /// the channel and reading one event reads that one instead.
+    /// The removal, whatever came before it.
     async fn removal(inbox: &mut mpsc::Receiver<IrcxEvent>) -> IrcxEvent {
         let waiting = async {
             loop {
@@ -560,8 +526,7 @@ mod tests {
         assert_eq!(app.list_plugins().unwrap().len(), 1);
     }
 
-    /// The manifest is the ceiling. A dialogue that offered more than the
-    /// plugin asked for would be granting on the user's behalf.
+    /// The manifest is the ceiling.
     #[tokio::test]
     async fn granting_what_a_plugin_never_asked_for_is_refused_by_name() {
         let root = tempfile::tempdir().expect("a temporary directory");
@@ -699,12 +664,7 @@ mod tests {
     }
 
     /// Changing the library tells every running network, so three calls that
-    /// used to touch nothing but files now await a send per network. A session
-    /// whose inbox is full stalls them, which the type system has nothing to
-    /// say about — holding the guard across the sends is the failure it does
-    /// catch, because the future stops being `Send` and Tauri will not take it.
-    ///
-    /// Bounded, so a regression hangs this rather than the user's client.
+    /// used to touch nothing but files now await a send per network.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn changing_the_library_answers_with_a_network_running() {
         let root = tempfile::tempdir().expect("a temporary directory");
@@ -745,7 +705,7 @@ mod tests {
     }
 
     /// Every handler that touches the network map or the archive, run at once
-    /// against a live session. A guard held across a send would hang here.
+    /// against a live session.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn concurrent_commands_do_not_deadlock() {
         let app = Arc::new(app());

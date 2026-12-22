@@ -1,13 +1,4 @@
-/* Optional ui.css — animations and layout tweaks for the Cyberpunk example.
- *
- * Scope rules with [data-theme="<folder-name>"] and target regions with
- * [data-ui="…"]. Hooks shipped in ircx:
- *
- *   shell, titlebar, sidebar, main, statusbar, pane, timeline, composer,
- *   message-row, typing, members, palette
- *
- * Copy this folder to <app data>/themes/cyberpunk/ and pick it in Appearance.
- */
+/* Optional ui.css — animations and layout tweaks for the Cyberpunk example. */
 
 @keyframes ircx-fade-in {
   from {

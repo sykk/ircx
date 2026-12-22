@@ -1,11 +1,4 @@
-/* Solarized: a classic theme after WeeChat on Solarized dark.
- *
- * Everything Classic IRC is not, beyond colour: nicknames right-aligned in a
- * column of their own behind a bar, arrows for comings and goings, a dashed
- * unread marker, a `#chan›` prompt, square corners, and light bars top and
- * bottom over the dark buffer. Solarized's accents are lightened along their
- * own hues until they read on base03; the nick palette is solved against
- * these surfaces at 4.75:1. */
+/* Solarized: a classic theme after WeeChat on Solarized dark. */
 
 :root {
   --surface-base: #002b36;

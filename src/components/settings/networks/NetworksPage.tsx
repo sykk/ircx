@@ -8,44 +8,20 @@ import type { IrcLinkSetup } from "@/store/types";
 import type { NetworkConfig } from "@/types";
 import { NetworkList } from "./NetworkList";
 
-/**
- * The networks this client is configured for, and the form that configures
- * one.
- *
- * The form is the onboarding flow, unchanged and in one piece: pick, fill in,
- * save, and then watch the connection it started. That last step is the whole
- * reason this section did not exist while settings was a second window — a
- * window with no event bridge cannot see a connection happen. This page is in
- * the client, so `Connecting` reads the same store the sidebar does.
- *
- * Which screen it is on is `AppState.setup` rather than state of its own,
- * because the sidebar's `+`, a network row's menu, the channel header's `⋮`
- * and the palette all open settings *on a network*, and none of them is this
- * component.
- */
+/** The networks this client is configured for, and the form that configures one. */
 export function NetworksPage({ onDone }: { onDone: () => void }) {
   const setup = useAppStore((s) => s.setup);
   const closeSetup = useAppStore((s) => s.closeSetup);
   const here = useRef<HTMLDivElement>(null);
 
-  /* Focus follows the form out. The form opens with a field focused, and when
-   * that field unmounts the browser leaves focus on `body` — outside the
-   * dialog's React tree, where its own key handler never runs. Escape would
-   * then do nothing until something inside was clicked, which is the way out of
-   * settings gone. */
+  /* Focus follows the form out. */
   useEffect(() => {
     if (setup !== null || document.activeElement !== document.body) return;
     here.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
   }, [setup]);
 
   return (
-    /* `contents`, so this box is a place to hang a ref and a handler and not a
-       layer of layout. Escape from the form goes back to the list, and this is
-       the only screen in settings that claims the key: the dialog around it
-       declines Escape from inside a field — `isTextEntry`, so a value being
-       typed is what the keystroke abandons — and this form opens with one
-       focused, which left Escape doing nothing at all on the screen a dialog of
-       its own used to close. Back is what it abandons the form to. */
+    /* `contents`, so this box is a place to hang a ref and a handler and not a layer of layout. */
     <div
       ref={here}
       className="contents"

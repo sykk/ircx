@@ -1,16 +1,4 @@
 //! The DCC handshake, which is CTCP text in both directions.
-//!
-//! Nothing here opens a socket — `ircx_net::dcc` moves the bytes and the
-//! session decides whether they should move at all. What is here is the wire
-//! format, which predates any specification and has several dialects.
-//!
-//! Two of them shape the parser. A file name comes first and may contain
-//! spaces: mIRC wraps such a name in quotes, and clients that do not send it
-//! bare. So the numeric fields are counted from the right, where how many there
-//! are is known, rather than from the left where the name has already eaten an
-//! unknown number of them. And the trailing token is optional — it is what
-//! makes an offer passive — so both readings are tried and one is kept only if
-//! every field it claims parses.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
@@ -46,10 +34,6 @@ pub enum Request {
 }
 
 /// Reads the argument of a `DCC` CTCP: everything after the word `DCC` itself.
-///
-/// `None` for a verb this client does not implement, which includes `CHAT`, and
-/// for a request whose fields do not parse. Both are drawn as the plain CTCP
-/// line they arrived as rather than acted on.
 pub fn parse(args: &str) -> Option<Request> {
     let (verb, body) = args.trim().split_once(' ')?;
     if verb.eq_ignore_ascii_case("SEND") {
@@ -142,8 +126,7 @@ fn split(body: &str, tail: usize) -> Option<(String, Vec<&str>)> {
 }
 
 /// The address field, which is a packed integer far more often than it is an
-/// address. IPv4 is the 32-bit form every client sends; the 128-bit form and
-/// the literal are what the handful of clients that do IPv6 at all send.
+/// address.
 fn address(field: &str) -> Option<IpAddr> {
     if let Ok(packed) = field.parse::<u32>() {
         return Some(IpAddr::V4(Ipv4Addr::from(packed)));
@@ -154,8 +137,7 @@ fn address(field: &str) -> Option<IpAddr> {
     field.parse().ok()
 }
 
-/// How an address goes back out. IPv4 is packed because a client old enough to
-/// need DCC is old enough to reject the dotted form.
+/// How an address goes back out.
 fn on_the_wire(address: IpAddr) -> String {
     match address {
         IpAddr::V4(address) => u32::from(address).to_string(),
@@ -197,9 +179,7 @@ pub fn resume_body(file: &str, port: u16, position: u64, token: Option<&str>) ->
     }
 }
 
-/// The name as it goes on the wire: quoted where it has a space, and without
-/// the two characters that would end the field early whatever the reader does
-/// with quotes.
+/// The name as it goes on the wire.
 fn quoted(file: &str) -> String {
     let file: String = file
         .chars()
@@ -213,12 +193,6 @@ fn quoted(file: &str) -> String {
 
 /// What this client is willing to create on disk from a name somebody else
 /// chose.
-///
-/// The name arrives from the network and is joined onto a directory the user
-/// chose, so a separator or a `..` in it would let the sender pick the
-/// directory as well as the file. Only the last component survives, which is
-/// also the one the user would recognise: a file called `holiday.png` should
-/// arrive under that name whatever path the sender had it under.
 pub fn safe_file_name(file: &str) -> String {
     let base = file.rsplit(['/', '\\']).next().unwrap_or(file);
     let safe: String = base
@@ -292,8 +266,7 @@ mod tests {
     }
 
     /// A name whose last word is a number is why the long reading has to parse
-    /// every field it claims rather than just the first: `2024` is a valid
-    /// packed address, and only the port behind it says the reading is wrong.
+    /// every field it claims rather than just the first.
     #[test]
     fn a_numeric_word_in_a_name_is_not_the_address() {
         assert_eq!(

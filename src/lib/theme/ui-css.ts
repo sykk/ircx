@@ -1,5 +1,4 @@
-/** What ui.css must not do: reach the network or run script. Same bar as token
- * values in parse.ts — a theme is colours and motion, not a fetch. */
+/** What ui.css must not do: reach the network or run script. */
 const BLOCKED = [
   { pattern: /@import\b/i, said: "@import" },
   { pattern: /-moz-binding\s*:/i, said: "-moz-binding" },
@@ -26,7 +25,7 @@ export function uiStylesheetProblem(css: string): string | null {
 }
 
 /** Ensures the injected stylesheet node exists and returns it. */
-export function uiStyleElement(): HTMLStyleElement {
+function uiStyleElement(): HTMLStyleElement {
   let node = document.getElementById(UI_STYLE_ID) as HTMLStyleElement | null;
   if (!node) {
     node = document.createElement("style");

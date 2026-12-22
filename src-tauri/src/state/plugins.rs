@@ -37,8 +37,7 @@ impl App {
             .collect())
     }
 
-    /// The buttons the composer draws, from every plugin granted
-    /// `add-actions`. Drawing them starts no plugin.
+    /// The buttons the composer draws, from every plugin granted `add-actions`.
     pub fn plugin_actions(&self) -> Result<Vec<ComposerAction>, String> {
         Ok(self
             .plugin_runtime()?
@@ -48,8 +47,7 @@ impl App {
             .collect())
     }
 
-    /// Copies a plugin folder into the library. It arrives granted nothing;
-    /// what the user allows is a separate decision and a separate call.
+    /// Copies a plugin folder into the library.
     pub async fn install_plugin(&self, source: &Path) -> Result<InstalledPlugin, String> {
         let installed = self
             .plugin_runtime()?
@@ -75,8 +73,7 @@ impl App {
     }
 
     /// Keeps what the user entered in one of a plugin's settings, or clears it
-    /// when `value` is `None`. A secret goes to the keyring and comes back as
-    /// set, never as itself.
+    /// when `value` is `None`.
     pub async fn set_plugin_setting(
         &self,
         plugin: &str,
@@ -100,13 +97,6 @@ impl App {
 
     /// Tells every running network that this plugin's library entry changed, so
     /// a hook it dropped is asked again.
-    ///
-    /// The strikes belong to a connection and nothing else clears them, so
-    /// without this a plugin repaired and installed again stays switched off
-    /// until the client restarts — which is the repair nobody tries first.
-    ///
-    /// Every network rather than the ones the plugin reaches: which channels it
-    /// is granted is part of what may just have changed.
     pub(super) async fn plugin_changed(&self, plugin: &str) {
         // Collected before the awaits, because `guard` is a std lock and the
         // sends are not instant.

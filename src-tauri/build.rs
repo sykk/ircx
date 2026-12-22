@@ -1,13 +1,5 @@
 //! Builds the plugins ircx carries inside itself, then Tauri's own build.
-//!
-//! Uploads (`plugins/uploads`) is an ordinary WebAssembly plugin that ircx
-//! installs on first start. It is built here, from source, every time its
-//! source changes, so the component in the app is always the one the
-//! repository holds: no binary is committed. This needs the target:
-//!
-//! ```text
-//! rustup target add wasm32-wasip2
-//! ```
+//! Needs `rustup target add wasm32-wasip2`.
 
 use std::env;
 use std::path::{Path, PathBuf};

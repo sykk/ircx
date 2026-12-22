@@ -1,16 +1,7 @@
-/**
- * The classic kind's output rules: one line per event, written from a format
- * string a theme carries in `theme.json`'s `classic` section.
- * docs/design/themes.md, "The classic kind".
- *
- * A format is text and field names and nothing else. The grammar is closed so
- * that a theme decides what words a line is made of, and only a token decides
- * what colour any of them is: a format cannot carry a colour, a class, markup
- * or a URL, and anything that looks like an attempt to is refused by name.
- */
+/** The classic kind's output rules: one line per event, written from a format
+ * string a theme carries in `theme.json`'s `classic` section. */
 
-/** Every event a classic timeline writes a line for. `digest` is the one line
- * a long run of comings and goings folds into. */
+/** Every event a classic timeline writes a line for. */
 export const CLASSIC_EVENTS = [
   "message",
   "action",
@@ -27,9 +18,8 @@ export const CLASSIC_EVENTS = [
 ] as const;
 export type ClassicEvent = (typeof CLASSIC_EVENTS)[number];
 
-/** The fields a format may name. Each is drawn in a role of its own: a format
- * says `{userhost}` and the host colour follows, rather than saying a colour. */
-export const CLASSIC_FIELDS = [
+/** The fields a format may name. */
+const CLASSIC_FIELDS = [
   "time",
   "date",
   "nick",
@@ -45,16 +35,14 @@ export const CLASSIC_FIELDS = [
 export type ClassicField = (typeof CLASSIC_FIELDS)[number];
 
 /** The roles a literal may be drawn in, as `{prefix:-!-}`. */
-export const CLASSIC_ROLES = ["prefix", "event", "dim", "bracket"] as const;
+const CLASSIC_ROLES = ["prefix", "event", "dim", "bracket"] as const;
 export type ClassicRole = (typeof CLASSIC_ROLES)[number];
 
 /** A line format, or the composer's prompt, which is read by the same grammar
  * and may name only the conversation it is typed into. */
 export type FormatKind = ClassicEvent | "prompt";
 
-/** Which fields mean anything on which line. A field outside its event's set
- * would always print nothing, which is a mistake in the theme worth naming
- * rather than a blank worth drawing. */
+/** Which fields mean anything on which line. */
 export const FIELDS_FOR: Record<FormatKind, readonly ClassicField[]> = {
   message: ["time", "nick", "mode", "text"],
   action: ["time", "nick", "mode", "text"],
@@ -82,7 +70,7 @@ export type ClassicNick = "inline" | { column: number; separator: string };
 /** Where a wrapped line continues: under the text, under the nick, or back at
  * the left edge. */
 export type ClassicWrap = "hang-text" | "hang-time" | "none";
-/** How the read marker is drawn. What it says does not change. */
+/** How the read marker is drawn. */
 export type ClassicMarker = "rule" | "dashes" | "label";
 
 export interface ClassicTheme {
@@ -90,17 +78,15 @@ export interface ClassicTheme {
   wrap: ClassicWrap;
   marker: ClassicMarker;
   formats: Record<ClassicEvent, Segment[]>;
-  /** Drawn in the composer before the input, `{target}` being the
-   * conversation. Null draws nothing, which is the default. */
+  /** Drawn in the composer before the input, `{target}` being the conversation. */
   prompt: Segment[] | null;
-  /** Each status-bar item in `[ ]`. The items, their order and what they say
-   * do not change. */
+  /** Each status-bar item in `[ ]`. */
   brackets: boolean;
 }
 
 /** irssi's default theme, near enough, and the format every event falls back
  * to when a theme leaves it out. */
-export const DEFAULT_FORMATS: Record<ClassicEvent, string> = {
+const DEFAULT_FORMATS: Record<ClassicEvent, string> = {
   message: "{time} <{mode}{nick}> {text}",
   action: "{time} {event:*} {nick} {text}",
   notice: "{time} -{nick}- {text}",
@@ -115,22 +101,15 @@ export const DEFAULT_FORMATS: Record<ClassicEvent, string> = {
   digest: "{time} {prefix:-!-} {text}",
 };
 
-/** What server and client output is written with. Not a theme's to change:
- * a format covers only what the timeline already draws, and a MOTD line or
- * `/help` output is text the client is quoting, not an event it describes. */
-export const SERVER_FORMAT = "{time} {prefix:-!-} {text}";
+/** What server and client output is written with. */
+const SERVER_FORMAT = "{time} {prefix:-!-} {text}";
 
-/** Longest a nick column may be, in characters. Beyond this a column is no
- * longer a column but most of the line. */
+/** Longest a nick column may be, in characters. */
 export const NICK_COLUMN_MAX = 24;
 export const NICK_COLUMN_MIN = 4;
 export const SEPARATOR_MAX = 3;
 
-/**
- * Splits one format into segments, or says what is wrong with it.
- *
- * `{{` and `}}` are a literal brace, so a theme can still write one.
- */
+/** Splits one format into segments, or says what is wrong with it. */
 export function parseFormat(
   format: string,
   event: FormatKind,
@@ -241,7 +220,7 @@ function defaultFormats(): Record<ClassicEvent, Segment[]> {
   return formats;
 }
 
-export const DEFAULT_CLASSIC: ClassicTheme = {
+const DEFAULT_CLASSIC: ClassicTheme = {
   nick: "inline",
   wrap: "hang-text",
   marker: "rule",
@@ -259,10 +238,7 @@ export const SERVER_SEGMENTS: Segment[] = (() => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * `theme.json`'s `classic` section. Anything left out takes the default, so a
- * theme writes only the lines it wants to change.
- */
+/** `theme.json`'s `classic` section. */
 export function parseClassic(raw: unknown): {
   classic: ClassicTheme;
   problems: string[];
@@ -413,7 +389,7 @@ export function modeColor(mode: string): string {
 }
 
 /** One IRC line, taken apart only as far as a classic line needs: the source's
- * user and host, and the parameters. Tags are skipped. */
+ * user and host, and the parameters. */
 export function splitRawLine(
   raw: string,
 ): { nick: string; userhost: string; params: string[] } | null {
@@ -447,11 +423,7 @@ export function splitRawLine(
 
 const BRACKETS = new Set(["[", "]", "(", ")", "<", ">"]);
 
-/**
- * Drops what an empty field leaves behind: the brackets round it and the space
- * in front of them, so `has quit [{reason}]` with no reason reads `has quit`
- * and not `has quit []`. Only brackets go — `<{mode}{nick}>` keeps its `<`.
- */
+/** Drops what an empty field leaves behind. */
 export function trimEmpty(
   parts: { segment: Segment; text: string }[],
 ): { segment: Segment; text: string }[] {

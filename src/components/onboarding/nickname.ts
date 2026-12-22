@@ -1,11 +1,6 @@
-/**
- * RFC 2812 §2.3.1: a nickname begins with a letter or one of the "special"
+/** RFC 2812 §2.3.1: a nickname begins with a letter or one of the "special"
  * characters `[]\`_^{|}`, and continues with those, digits, or `-`. A leading
- * digit or `-` is the rule people trip over, so it gets its own message.
- *
- * The length limit is the server's, not the RFC's: the grammar says nine and no
- * network has enforced that in twenty years.
- */
+ * digit or `-` is the rule people trip over, so it gets its own message. */
 const SPECIAL = "[]\\`_^{|}";
 
 /** What most ircds allow when we have nothing better to go on. */

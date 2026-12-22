@@ -20,8 +20,7 @@ import { filterMatches, flatten, rankMatches, type FilterState, type RankedResul
 
 const RESULT_LIMIT = 60;
 
-/** Last keystroke's survivors, per candidate list. Keyed on the array itself,
- * so a rebuilt list never inherits indices that pointed into the old one. */
+/** Last keystroke's survivors, per candidate list. */
 const narrowing = new WeakMap<Candidate[], FilterState>();
 
 export function CommandPalette() {
@@ -112,15 +111,12 @@ function Palette() {
   const at = Math.min(selected, Math.max(0, results.length - 1));
 
   // Live preview: moving onto a theme puts it on the window, and moving off it
-  // — or closing the palette — puts the chosen one back. A swatch would have to
-  // lie about what a theme looks like; the window cannot.
+  // — or closing the palette — puts the chosen one back.
   const highlighted = results[at]?.candidate.action;
   const preview = highlighted?.type === "theme" ? highlighted.id : themeId;
   useEffect(() => {
     applyTheme(themes.find((theme) => theme.id === preview) ?? null);
-    // Read the chosen theme when the preview ends, not when it began. Choosing
-    // one closes the palette, so this cleanup is the last thing to touch the
-    // root — restoring the captured id would undo the choice that closed it.
+    // Read the chosen theme when the preview ends, not when it began.
     return () => {
       const chosen = useAppStore.getState().themeId;
       applyTheme(themes.find((theme) => theme.id === chosen) ?? null);
@@ -222,9 +218,7 @@ function Palette() {
         return;
       case "theme":
         // The repaint `selectTheme` does is one the preview effect has already
-        // done, so it is not what this is for: choosing a theme anywhere in the
-        // app has to leave the same three things set, and two call sites doing
-        // it by hand is how they come apart.
+        // done, so it is not what this is for.
         selectTheme(action.id);
         break;
       case "density":

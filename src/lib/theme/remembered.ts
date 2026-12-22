@@ -4,21 +4,7 @@ import type { ThemeSource } from "@/types";
  * about lives next to the other window state. */
 const STORAGE_KEY = "ircx.theme.installed";
 
-/**
- * The last theme that came from disk, kept as the two files it arrived as.
- *
- * A built-in theme is compiled in, so the window can paint it before anything
- * async has happened. A theme in `<app data>/themes` cannot be read that way —
- * it takes a command to the backend — so the opening paint had nothing to show
- * for it and fell through to the dark theme `global.css` imports statically.
- * Every launch on an installed light theme therefore flashed the whole window
- * dark.
- *
- * The source rather than the tokens it parses to, so `catalogue` validates this
- * on the way back in exactly as it validates the backend's copy. localStorage
- * is a text file anyone can edit; a cache of already-parsed tokens would be a
- * way around the gates `overrides.ts` describes at length.
- */
+/** The last theme that came from disk, kept as the two files it arrived as. */
 export function rememberInstalled(source: ThemeSource | null): void {
   try {
     if (source === null) localStorage.removeItem(STORAGE_KEY);
@@ -28,10 +14,7 @@ export function rememberInstalled(source: ThemeSource | null): void {
   }
 }
 
-/**
- * What to open on, or `null`. Shape-checked only: what it is worth is decided
- * by `catalogue`, which refuses a theme whose files do not parse.
- */
+/** What to open on, or `null`. */
 export function rememberedInstalled(): ThemeSource | null {
   let held: string | null;
   try {

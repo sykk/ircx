@@ -1,9 +1,5 @@
 //! The plugins ircx carries inside itself: Uploads, built from
 //! `plugins/uploads` by `build.rs`.
-//!
-//! Offered to the library at every start. It is installed the first time, and
-//! updated with ircx while it is still the one ircx installed; one the user
-//! removed is never put back. See `Library::offer_bundled`.
 
 use ircx_core::uploads::{move_upload_provider, Moved};
 use ircx_core::{Offered, PluginRuntime};

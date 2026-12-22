@@ -25,13 +25,6 @@ impl Store {
     }
 
     /// Empty text clears the draft rather than storing a blank one.
-    /// Takes a half-written message with the person it was being written to.
-    ///
-    /// A rename moves everything else about a conversation (#235) and left this
-    /// behind, so the pane that followed somebody to their new name opened with
-    /// an empty composer and the words sat under a name nobody holds. Nothing
-    /// happens when there is no draft, and anything already under the new name
-    /// wins — it is the more recent of the two.
     pub fn move_draft(&self, network: &str, from: &str, to: &str) -> Result<(), StoreError> {
         self.writing().execute(
             "UPDATE OR IGNORE drafts SET target = ?3

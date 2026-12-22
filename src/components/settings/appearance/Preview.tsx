@@ -20,22 +20,7 @@ import {
   previewMessages,
 } from "./previewChannel";
 
-/**
- * A channel, drawn with every setting on this page as it now stands.
- *
- * The rows come from `buildRows` and `renderRow` — the client's own, the same
- * two functions the real timeline calls — because every one of these settings
- * is read out of the store by the components underneath: the spine by
- * `MessageBlock`, the clock by `Clock`, the name and its brackets by
- * `SenderPrefix`. Nothing here passes them down and nothing here has a copy of
- * them, so the preview cannot drift from the thing it is previewing. The
- * density, the palette and the two faces arrive by the other route, as tokens
- * on the root element, which is why this window paints itself with them too.
- *
- * What is drawn by hand is the chrome around the conversation: the header, the
- * roster and the composer. Those are store-bound to a real pane in the client,
- * and a preview does not have one.
- */
+/** A channel, drawn with every setting on this page as it now stands. */
 /** The part under the pointer, and where to draw the outline round it. */
 interface Pointed {
   id: PartId;
@@ -66,8 +51,7 @@ export function Preview({
   const [pointed, setPointed] = useState<Pointed | null>(null);
 
   /* An inert scroller is passed over by the wheel as it is by a click, so the
-   * end of the script could not be reached. Not React's `onWheel`, which is
-   * passive and could not stop the page scrolling along with it. */
+   * end of the script could not be reached. */
   useEffect(() => {
     const box = root.current;
     if (box === null) return;
@@ -94,9 +78,7 @@ export function Preview({
   const prompt = useClassic()?.prompt ?? null;
   const measure = useAppStore((s) => s.presentation.measure);
   const nickColors = useAppStore((s) => s.presentation.nickColors);
-  // Once per mount. The script is dated relative to today, and a preview whose
-  // date rule changed under the reader at midnight would be a strange thing to
-  // have built on purpose.
+  // Once per mount.
   const rows = useMemo(() => {
     const messages = previewMessages();
     const present = new Set(PREVIEW_MEMBERS.map((nick) => nick.toLowerCase()));
@@ -107,9 +89,7 @@ export function Preview({
   const context = useMemo(
     () => ({
       ownNick: PREVIEW_OWN_NICK,
-      // The nick and no words. The sample is a picture of how a conversation is
-      // set, and a reader's own keywords would light up lines of it at random
-      // depending on what they happened to have added.
+      // The nick and no words.
       highlight: PREVIEW_HIGHLIGHT,
       parentOf: () => undefined,
       onJump: () => {},
@@ -162,8 +142,7 @@ export function Preview({
         onPick !== null && "cursor-pointer",
         "@container relative overflow-hidden rounded-[var(--radius-lg)] border border-[var(--border-default)] bg-[var(--surface-base)]",
       )}
-      /* No room kept for hover controls the sample does not have. In a column
-         this narrow it is a third of the text. */
+      /* No room kept for hover controls the sample does not have. */
       style={
         {
           "--timeline-reading-measure": readingMeasure(measure),

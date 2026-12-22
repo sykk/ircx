@@ -24,15 +24,11 @@ import {
 import { selectDensity, selectPresentation, selectSidebarCompact, selectTypography } from "@/lib/theme/session";
 import { useAppStore } from "@/store";
 
-/* The settings of the Appearance page, one component each. A setting is
- * offered in more than one place (the main controls, Fine-tune and the panel
- * for the part it changes), and one component is what keeps its name, its
- * choices and what it writes the same in all of them. */
+/* The settings of the Appearance page, one component each. */
 
 type LayoutId = "spine" | "column" | "lines";
 
-/** The three ways a modern theme can set a name against what it said. Each is
- * three settings at once, because no one of them is a layout by itself. */
+/** The three ways a modern theme can set a name against what it said. */
 const LAYOUTS: readonly {
   id: LayoutId;
   name: string;
@@ -292,12 +288,7 @@ export function TextSize() {
 
 type SpeakerColourId = "conversations" | "speakers" | "coloured" | "plain";
 
-/**
- * Whether people are told apart by colour, and whether the spine joins in.
- *
- * Two settings under one question. Without a spine, which is every classic
- * theme, only the first of them draws anything, and the choice is two wide.
- */
+/** Whether people are told apart by colour, and whether the spine joins in. */
 export function SpeakerColour({ modern }: { modern: boolean }) {
   const presentation = useAppStore((s) => s.presentation);
   const spine = modern && presentation.spine;
@@ -340,8 +331,7 @@ export function SpeakerColour({ modern }: { modern: boolean }) {
 
 type TimestampId = "left" | "right" | "on" | "off";
 
-/** Where the time goes, or that it goes nowhere. A classic theme's format has
- * already placed it, so there the choice is only whether it is written. */
+/** Where the time goes, or that it goes nowhere. */
 export function Timestamps({ theme, modern }: { theme: Theme | null; modern: boolean }) {
   const presentation = useAppStore((s) => s.presentation);
   const options: { id: TimestampId; name: string }[] = modern
@@ -378,9 +368,7 @@ export function Timestamps({ theme, modern }: { theme: Theme | null; modern: boo
   );
 }
 
-/** The window scale, stepped through `ZOOM_LEVELS`. A scale the list does not
- * hold — one left by an older build — reads as the nearest step below, so the
- * buttons still lead somewhere rather than both going dead. */
+/** The window scale, stepped through `ZOOM_LEVELS`. */
 export function ScaleStepper() {
   const zoom = useAppStore((s) => s.typography.zoom);
   const at = Math.max(
@@ -447,9 +435,7 @@ export function Control({ label, children }: { label: string; children: ReactNod
   );
 }
 
-/** A few named choices of equal standing. A radiogroup because the options are
- * exclusive and the chosen one is a state the window is in; `null` is a state
- * none of them describes. */
+/** A few named choices of equal standing. */
 export function Segments<T extends string>({
   label,
   value,

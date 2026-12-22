@@ -31,28 +31,8 @@ export const LOAD_OLDER_PX = 400;
 const STUCK_PX = 48;
 const FLASH_MS = 1_200;
 
-/**
- * Whether a row the virtualiser has just measured at a new height is one the
- * pane should be paid back for. Its own rule, term for term, minus the clause
- * that declines while the reader is scrolling up (#611).
- *
- * A row measured for the first time is compensated wherever it *starts* above
- * the fold, the whole of the block it was estimated at having been up there. A
- * row measured again is compensated only where it *ends* above the fold,
- * because one that spans the fold grew below the reader's eyes rather than
- * above them — the reader is inside that row, and #608's `grown` branch is what
- * answers for it.
- *
- * The clause taken out is deliberate upstream: it heads off re-measurements
- * chasing a scroll that is still moving. A conversation does not produce that
- * cascade. A row's height here is what its text and the pane's width make it,
- * so a row re-measured taller is a row whose content changed, and one that
- * merely scrolls back into the window measures what it measured before and asks
- * for nothing. What the clause costs is the case it cannot tell from a cascade:
- * a reaction landing on a line the reader has read past, a preview finishing, a
- * delivery failure gaining its reason. Each of them moves everything below it,
- * and the reader is below it.
- */
+/** Whether a row the virtualiser has just measured at a new height is one the
+ * pane should be paid back for. */
 function paysForGrowthAbove(
   item: VirtualItem,
   _delta: number,
@@ -119,19 +99,14 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
   const requestedLatest = useAppStore((s) => s.latestJump[view] ?? false);
   const [loadError, setLoadError] = useState<string | null>(null);
   // The message the server was asked the page behind, when that ask passed its
-  // deadline with no answer. The request is still out and the page may still
-  // arrive — and when it does, the conversation's oldest message is no longer
-  // this one, which is what takes the line back off the head (#491).
+  // deadline with no answer.
   const [waitingBehind, setWaitingBehind] = useState<string | null>(null);
-  // Whether the page in flight is one this pane asked for. `loadingOlder` is
-  // the conversation's, and a split can hold one channel twice, so the store
-  // alone says "loading" over a reader who asked for nothing (#516). The rest
-  // of the head is already the pane's own: this is what makes that line so.
+  // Whether the page in flight is one this pane asked for.
   const [askedForPage, setAskedForPage] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
   // Read once: from the restore onwards the scroller owns the position, and
   // reading it as a subscription would fight every scroll event with a stale
-  // value. Cleared when the pane is back where it was and the reader has it.
+  // value.
   const restoreTo = useRef(useAppStore.getState().viewAnchor[view] ?? null);
   const { messages: storedMessages, unreadFrom, detachedAt } = timeline;
   const messages = useFrameMessages(storedMessages);
@@ -179,8 +154,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
   }, [messages, unreadFrom, highlight, roster]);
   // A `+reply` names its parent the way the server does, and for a message we
   // sent that is the `msgid` tag its echo carried, not the local id the UI drew
-  // it with. Both names have to reach the same message or a reply to your own
-  // line quotes nothing.
+  // it with.
   const byId = useMemo(() => {
     const map = new Map<string, ChatMessage>();
     for (const m of messages) {
@@ -205,15 +179,14 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
       : historyHead(timeline, loadError, waiting, loadingHere);
   const headRef = useRef<HTMLDivElement>(null);
   // The head is the first thing in the scroller, so the list starts that far
-  // down it. The virtualiser needs the offset to place rows and to scroll to
-  // one; the rows themselves subtract it again, being laid out inside the list.
+  // down it.
   const [headPx, setHeadPx] = useState(0);
   useLayoutEffect(() => {
     setHeadPx(headRef.current?.offsetHeight ?? 0);
   }, [head]);
 
   // React Compiler cannot memoize around the virtualiser's mutable instance, so
-  // it skips this component. That is the trade for variable-height rows.
+  // it skips this component.
   // eslint-disable-next-line react-hooks/incompatible-library
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -224,36 +197,14 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     overscan: 10,
   });
   // On the instance and not in the options above, which is where it looks like
-  // it belongs: `shouldAdjustScrollPositionOnItemSizeChange` is declared on the
-  // virtualiser and read off it, and nothing copies it out of the options it is
-  // passed in. Assigned in the render rather than in an effect because rows are
-  // measured in this commit's ref callbacks, which run first.
+  // it belongs.
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = paysForGrowthAbove;
 
-  /**
-   * Where a message's own line starts and ends inside its row, and undefined
-   * where the row is not on the screen to be measured.
-   *
-   * The DOM rather than the virtualiser, which measures rows and cannot answer
-   * this. It is the distance between two boxes inside one row, so the transform
-   * the row is drawn at — a render behind on the commit a page lands in, which
-   * is what #477 is about — cancels out of it.
-   *
-   * Both edges, because a message that rewraps is taller than it was and the
-   * anchor holds whichever of the two the reader can see (#613).
-   *
-   * Undefined rather than zero, and the difference is the whole of what makes
-   * this safe. The rows rendered on the commit a page lands in are the ones the
-   * *old* scroll offset asks for, which after two hundred messages arrive above
-   * the reader is a window that does not hold them; answering 0 there would move
-   * every reader by the name over their own run. The anchor keeps what it last
-   * measured for exactly this.
-   */
+  /** Where a message's own line starts and ends inside its row, and undefined
+   * where the row is not on the screen to be measured. */
   const lineBoxInRow = useCallback((id: string) => {
     const drawn = scrollRef.current?.querySelectorAll<HTMLElement>("[data-msgid]");
-    // Compared rather than selected on: an id is the server's or this client's
-    // and neither is written to be a selector, and `CSS.escape` is not in every
-    // environment this renders in.
+    // Compared rather than selected on.
     const line = [...(drawn ?? [])].find((candidate) => candidate.dataset.msgid === id);
     const row = line?.closest<HTMLElement>("[data-index]");
     if (!line || !row) return undefined;
@@ -262,28 +213,20 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     return { top: box.top - top, bottom: box.bottom - top };
   }, []);
 
-  /** The row drawn at a place in the list, or null where it is off the screen.
-   * An index is this component's own number and safe to select on, which an id
-   * is not. */
+  /** The row drawn at a place in the list, or null where it is off the screen. */
   const drawnRow = useCallback(
     (index: number) => scrollRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`) ?? null,
     [],
   );
 
   // The anchor works in messages, the virtualiser in rows, and this is the
-  // whole of the translation. A row that holds none — a date, a seam — cannot
-  // name the reader's place, so the search runs forward to one that can.
+  // whole of the translation.
   const offsets = useMemo<Offsets>(
     () => ({
       offsetOfMessage: (id) => {
         const index = rowIndexOfMessage(rows, id);
         if (index === -1) return undefined;
         // For the side effect, and it is the whole reason the anchor works.
-        // `getOffsetForIndex` reads a cache of the measurements rather than the
-        // measurements, and rows measured in this commit's ref callbacks are
-        // not in it yet; `getTotalSize` is the public call that recomputes
-        // them. Without this the offset is the one the estimate gave, which is
-        // the bug the anchor is here to fix (#477).
         virtualizer.getTotalSize();
         return virtualizer.getOffsetForIndex(index, "start")?.[0];
       },
@@ -311,14 +254,12 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
           const start = virtualizer.getOffsetForIndex(index, "start")?.[0];
           // The rows rendered on the commit a page lands in are the ones the
           // old scroll offset asked for, so the row under the new offset is
-          // often not among them. The row's own name is what this answered
-          // before #608, and the anchor's later commits ask again.
+          // often not among them.
           if (drawn === null || start === undefined) return first.id;
           const top = drawn.getBoundingClientRect().top;
           let found = first.id;
           // The last line the offset has reached, which is the one it is drawn
-          // inside. Rects for the lines of one row rather than of the pane:
-          // the reader is inside this row and no other can hold their eyes.
+          // inside.
           for (const line of drawn.querySelectorAll<HTMLElement>("[data-msgid]")) {
             if (start + (line.getBoundingClientRect().top - top) > offset) break;
             found = line.dataset.msgid ?? found;
@@ -331,9 +272,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     [rows, virtualizer, lineBoxInRow, drawnRow],
   );
 
-  // `headPx` and not the head itself: it is the margin the offsets above were
-  // measured against, and the anchor needs both to tell one from the other on
-  // the commit they disagree.
+  // `headPx` and not the head itself.
   const { record: recordAnchor, release: releaseAnchor } = usePrependAnchor(
     scrollRef,
     headRef,
@@ -344,22 +283,10 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
   );
 
   // What the rows are known to measure — the number the sizer below is drawn
-  // at. It changes on the commit a measurement lands in, which is the commit
-  // the tail moves in with no message arriving.
+  // at.
   const measuredPx = virtualizer.getTotalSize();
 
-  // On the messages rather than the row count: a message that merges into the
-  // row already open moves the tail without adding a row, and a console's whole
-  // content is the kind of row that merges.
-  //
-  // And on the measurements, because a row is measured as its element mounts —
-  // after this has already scrolled to the end against the estimate the row was
-  // drawn at. One taller than the estimate leaves the pane short by the
-  // difference, which an ordinary conversation hides: the next line along
-  // scrolls the pane again and takes the shortfall with it. #594 is the
-  // arrangement where no next line comes — a refusal lands in the same commit as
-  // the line it refuses, so the pair moves the tail once, and the `+m` channel
-  // that refused says nothing after.
+  // On the messages rather than the row count.
   useLayoutEffect(() => {
     if (followingRef.current && rows.length > 0) {
       probe("follow", { view, rows: rows.length });
@@ -367,17 +294,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     }
   }, [visibleMessages, rows.length, measuredPx, virtualizer, view]);
 
-  // Through the virtualiser rather than by assigning `scrollTop`: an offset is
-  // only a place at the width it was measured at, and a rebuilt pane is a
-  // different width (#307).
-  //
-  // Re-asserted every render until the reader takes over, rather than done once.
-  // A pane is rebuilt before it is laid out and before its archive has been read
-  // back, so the first attempt often has no row to scroll to or no room to
-  // scroll in; and even after it lands, the virtualiser goes on adjusting the
-  // scroller as it measures rows for real, which walks the pane back to the top.
-  // Landing is therefore not the end of it. Once the row is where it should be
-  // this does nothing, so the loop settles as soon as the measurements do.
+  // Through the virtualiser rather than by assigning `scrollTop`.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (restoreTo.current === null || !el || el.clientHeight === 0) return;
@@ -389,22 +306,14 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     virtualizer.scrollToIndex(index, { align: "start" });
   });
 
-  /** The reader has taken the pane over, so stop putting it back. Anything that
-   * moves a scroller by hand — a wheel, a drag of the bar, a key — rather than
-   * `scroll` itself, which the restore also raises.
-   *
-   * The anchor stands down on the same signal and for the same reason (#532):
-   * while a landed page is still measuring, a `scrollTop` that moved is the
-   * virtualiser correcting itself rather than anybody reading. */
+  /** The reader has taken the pane over, so stop putting it back. */
   const takeOver = useCallback(() => {
     restoreTo.current = null;
     releaseAnchor();
   }, [releaseAnchor]);
 
   /** Says which of the three things happened, because the caller below cannot
-   * tell them apart from the outside and one of them is not an answer: a call
-   * that skipped because a read was already running looks exactly like a read
-   * that came back with nothing. */
+   * tell them apart from the outside and one of them is not an answer. */
   const loadOlder = useCallback(async (): Promise<"skipped" | "read" | "failed"> => {
     const key = targetKey(network, target);
     const store = useAppStore.getState();
@@ -413,8 +322,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     const current = store.timelines[key] ?? EMPTY_TIMELINE;
     if (!current.hasMore) return "skipped";
     // A read for this very page is already out, from this pane or the one
-    // beside it. Either way the answer is owed to this reader too, so the pane
-    // is waiting on it and says so.
+    // beside it.
     if (current.loadingOlder) {
       setAskedForPage(true);
       return "skipped";
@@ -439,18 +347,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
       });
       setLoadError(null);
       // A full page leaves more on disk, so the archive is still the answer to
-      // the next scroll and the server is not asked at all. A short one is the
-      // archive running out, which is not the same as the history running out:
-      // what is behind it is on the server, and #472 is that this used to be
-      // where the pane gave up and said so.
-      // The oldest of the window and the page together, read after the await
-      // rather than from the snapshot taken before it. `older[0]` is the
-      // conversation's oldest only while the page is behind the window, and a
-      // pane opening on an empty timeline has no message to ask the archive
-      // from — so it asks with `before` null, which is answered with the newest
-      // page the archive holds. The server's own history lands while that read
-      // is in flight, and asking from today's row asks again for the page that
-      // just arrived (#496).
+      // the next scroll and the server is not asked at all.
       const live = useAppStore.getState().timelines[key] ?? current;
       const oldest = olderOf(older[0], live.messages[0]);
       let more = older.length === PAGE_SIZE;
@@ -458,11 +355,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
       if (!more) {
         // Armed before the ask goes out rather than after its answer comes
         // back, because the window a second identical request can open in is
-        // the round trip itself — the same msgid asked again by every scroll
-        // event of one wheel burst, which is what #487 was. The answer and the
-        // page it describes cross on different channels, so the page can land
-        // first, and a guard armed afterwards would be armed against a batch
-        // that had already gone by.
+        // the round trip itself.
         useAppStore.getState().setAskedBehind(key, oldest?.id ?? null);
         outcome = await pageBack(network, target, oldest);
         // A server that has not answered yet has not said the history ends
@@ -471,36 +364,21 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
         more = outcome !== "end";
         if (outcome === "more") {
           // The guard comes off in the store, and only for the batch naming
-          // this ask (#540) — so finding it off is that batch having landed,
-          // which is what cannot be read off the messages themselves: the page
-          // this call is holding has not been filed yet, and the answer's own
-          // rows look new until it is.
+          // this ask (#540).
           const held = useAppStore.getState().timelines[key];
           const answered = (held?.askedBehind ?? null) !== (oldest?.id ?? null);
           const stillOldest = (held?.messages[0]?.id ?? oldest?.id) === oldest?.id;
           // The page came back, and there was nothing in it this reader did not
-          // already hold. That is the server saying it has nothing behind this
-          // message, whatever the page's size said about fullness, so the pane
-          // stops paging and says where the history ends rather than refusing
-          // every later scroll in silence.
+          // already hold.
           if (answered && stillOldest) more = false;
         } else {
-          // Only a page still coming is worth refusing a scroll for. Nothing
-          // went out for `deferred`: the conversation's own first page is
-          // already on its way and is what answered, and that page says nothing
-          // about what is behind the window — so a reader who scrolls again is
-          // asking a question nobody has put yet. `waiting` is the round trip
-          // already spent, and #500 is that the reader may ask again for a page
-          // the server never sent.
+          // Only a page still coming is worth refusing a scroll for.
           useAppStore.getState().setAskedBehind(key, null);
         }
       }
       setWaitingBehind(outcome === "waiting" ? (oldest?.id ?? null) : null);
       // Where the history ends when the answer carries nothing new is the
-      // store's to say, off the batch that names this ask (#540) — and it is
-      // said whichever way round the batch and this answer arrive, because
-      // `prependHistory` writes `hasMore` with an `&&` and paging stopped stays
-      // stopped.
+      // store's to say, off the batch that names this ask (#540).
       useAppStore.getState().prependHistory(key, older, more);
       return "read";
     } catch (e) {
@@ -511,16 +389,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
   }, [network, target]);
 
   // A pane holding less than a screenful cannot be scrolled, so the handler
-  // below never fires and the rest of the archive is out of reach. Priming it
-  // with a single page is not enough: a run of joins and quits folds into one
-  // digest row, so a channel whose history is mostly presence comes back short
-  // however much is behind it, and 200 more messages can add no height at all
-  // (#331). So this reads until there is something to scroll.
-  //
-  // Bounded at both ends. `hasMore` goes false at the start of the archive, and
-  // `TIMELINE_CAP` is as much as the window is meant to hold — the same answer
-  // `messagesAppended` gives at the other end. A page that adds nothing stops
-  // it too, which is what a failed read looks like from here.
+  // below never fires and the rest of the archive is out of reach.
   const stalled = useRef(false);
   useEffect(() => {
     const el = scrollRef.current;
@@ -532,8 +401,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     const held = messages.length;
     void loadOlder().then((outcome) => {
       // A skip is another read already in flight, which is not this pane
-      // running out of things to ask for. Latching on it stopped the loop after
-      // one page, which is the whole of what #331 was.
+      // running out of things to ask for.
       if (outcome === "skipped") return;
       const key = targetKey(network, target);
       const now = useAppStore.getState().timelines[key]?.messages.length ?? held;
@@ -566,36 +434,21 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
   const onScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     const el = scrollRef.current;
     if (!el) return;
-    // The anchor putting the pane back, telling the virtualiser so. It has
-    // recorded the reader's place itself, and everything below would read this
-    // as the reader having moved: the follow state, the row the pane is
-    // remembered at, and whether to ask for another page.
+    // The anchor putting the pane back, telling the virtualiser so.
     if (raisedByAnchor(event.nativeEvent)) return;
     // Every write to `scrollTop` raises one of these, whoever made it — the
     // reader's wheel, the anchor, and the virtualiser correcting for a row it
-    // has just measured. A pane that moves with nothing in this trace moved
-    // because its content did.
+    // has just measured.
     probe("scroll", { view, top: el.scrollTop, sh: el.scrollHeight, ch: el.clientHeight });
     recordAnchor();
     // A pane waiting to be put back is at the top because nothing has moved it
-    // yet, not because anybody read their way there. Recording that would
-    // overwrite the row it is being put back to, which is how the position used
-    // to be lost rather than merely missed (#307).
+    // yet, not because anybody read their way there.
     if (restoreTo.current !== null) return;
     const following = el.scrollHeight - el.scrollTop - el.clientHeight < STUCK_PX;
     followingRef.current = following;
     setFollowing(following);
     if (following && seam !== null) setCaughtUp(true);
-    // The row at the top of the screen, not the offset it happens to sit at: a
-    // rebuilt pane comes back a different width, where the same offset is a
-    // different message. A pane at the live edge has no row to name — it wants
-    // whatever is newest, which is what `null` says.
-    //
-    // Off the measurement cache rather than off `getVirtualItems`, which
-    // reports the window last rendered: the virtualiser and this handler both
-    // answer the same scroll event, and the one that runs first sees the range
-    // from before it. Offsets are measured from the top of the scroller, the
-    // head included, so `scrollTop` is the right question to ask.
+    // The row at the top of the screen, not the offset it happens to sit at.
     const top = following ? undefined : virtualizer.getVirtualItemForOffset(el.scrollTop);
     useAppStore
       .getState()
@@ -638,8 +491,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     if (rows.length === 0) return;
     // The last row held is not the latest message when a search jump left the
     // window short of the present (#618), so on a detached window this reads
-    // the tail back before scrolling to it — the control that exists to end
-    // the detachment otherwise confirmed it instead.
+    // the tail back before scrolling to it.
     if (detachedAt !== null) {
       try {
         const tail = await ipc.loadHistory({
@@ -658,9 +510,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
         return;
       }
       // Where to scroll to is a row of a list this render does not have yet, so
-      // the ask is filed the way the composer files it after sending a line:
-      // the effect below runs it again once the tail has rows, and the window
-      // is no longer detached by then.
+      // the ask is filed the way the composer files it after sending a line.
       useAppStore.getState().setLatestJump(view, true);
       return;
     }
@@ -687,8 +537,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
   });
 
   const placedAtUnread = useRef(false);
-  // A retargeted pane mounts before it has a height. Keep asking until the
-  // reachable seam offset holds, then leave the scroller to the reader.
+  // A retargeted pane mounts before it has a height.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (
@@ -716,10 +565,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
     useAppStore.getState().setMessageJump(view, null);
   }, [requestedJump, byId, jump, view]);
   // The line the reader just sent is the last row, so this is the pill they did
-  // not have to find. Held rather than cleared while the pane has nothing to
-  // scroll to, the way the jump above waits for its message to be present: a
-  // conversation being read back from the archive can be asked before it has a
-  // row.
+  // not have to find.
   useEffect(() => {
     if (!requestedLatest || rows.length === 0) return;
     void jumpLatest();
@@ -733,11 +579,7 @@ function TimelineFor({ view, network, target, catchUp }: TimelineForProps) {
 
   const parentOf = useCallback((msgid: string) => byId.get(msgid), [byId]);
 
-  // Nothing is drawn optimistically. A chip changes when the backend emits the
-  // reaction back, which it does for our own copy as well as everyone else's,
-  // so a send that never reaches the server leaves the chips where they were.
-  // That is the report the rejection is swallowed in favour of: a reaction is
-  // not worth interrupting the reader for.
+  // Nothing is drawn optimistically.
   const react = useCallback(
     (msgid: string, emoji: string, active: boolean) => {
       void ipc.react(network, target, msgid, emoji, active).catch(() => undefined);
@@ -1001,11 +843,8 @@ function CatchUpControls({
   );
 }
 
-/**
- * Whichever of two messages the conversation reached first, either of them
- * possibly being absent. A stamp that will not parse loses, which sends the
- * server the one that will.
- */
+/** Whichever of two messages the conversation reached first, either of them
+ * possibly being absent. */
 function olderOf(
   a: ChatMessage | undefined,
   b: ChatMessage | undefined,
@@ -1015,16 +854,8 @@ function olderOf(
   return Date.parse(a.timestamp) <= Date.parse(b.timestamp) ? a : b;
 }
 
-/**
- * Asks the server for the page behind `oldest`, and answers whether another may
- * be behind that one — or that the server has not said yet.
- *
- * No message to ask from means an empty conversation, where the page a join asks
- * for is what fills it and there is nothing to reach back past. A msgid is sent
- * only where the server minted it — the same rule as a reaction's — because a
- * local id names nothing it can resolve, and the timestamp beside it is what
- * every server can answer.
- */
+/** Asks the server for the page behind `oldest`, and answers whether another
+ * may be behind that one — or that the server has not said yet. */
 async function pageBack(
   network: string,
   target: string,
@@ -1033,8 +864,6 @@ async function pageBack(
   if (!oldest) return "end";
   // The ask is named by the message it is behind, which is what the guard is
   // armed with and so what the batch answering it has to come back carrying.
-  // A local id names nothing a server can resolve but names this ask perfectly
-  // well: it never leaves the client.
   return ipc.pageBack(
     network,
     target,
@@ -1044,13 +873,7 @@ async function pageBack(
   );
 }
 
-/**
- * What the head of the scrolled content says about the history above it. It is
- * a line of the timeline rather than a layer over one: "Beginning of history"
- * is permanent for every conversation whose archive and whose server have both
- * run out, and being scrolled to the top is exactly when a layer would cover
- * something.
- */
+/** What the head of the scrolled content says about the history above it. */
 function historyHead(
   timeline: TimelineState,
   loadError: string | null,
@@ -1060,18 +883,14 @@ function historyHead(
   if (loadError !== null) return loadError;
   if (loading) return "Loading older messages";
   // Said in the faint colour the rest of these are, because a page the server
-  // is taking its time over is not a failure to report: it arrives and draws,
-  // and this line goes when it does. Reporting it as one is what told the
-  // reader to reconnect a network that was answering (#491).
+  // is taking its time over is not a failure to report.
   if (waiting) return "The server has not sent this page yet";
   return timeline.hasMore ? null : "Beginning of history";
 }
 
 export interface RowContext {
   ownNick: string | null;
-  /** The reader's nick and the words beside it. Carried with the rest of the
-   * row's context so the appearance preview, which builds one of these by
-   * hand, decides loudness the way the client does. */
+  /** The reader's nick and the words beside it. */
   highlight: HighlightRule;
   parentOf: (msgid: string) => ChatMessage | undefined;
   onJump: (msgid: string) => void;
@@ -1086,7 +905,7 @@ export interface RowContext {
 
 const IMPORTANT_CATCH_UP_KINDS = new Set<ChatMessage["kind"]>(["kick", "topic"]);
 
-export function catchUpMessages(
+function catchUpMessages(
   messages: readonly ChatMessage[],
   unreadFrom: string | null,
   highlight: HighlightRule,
@@ -1109,7 +928,7 @@ export function catchUpMessages(
     .map((index) => messages[index]!);
 }
 
-export function isCatchUpMessage(
+function isCatchUpMessage(
   message: ChatMessage,
   highlight: HighlightRule,
   present?: ReadonlySet<string>,
@@ -1123,17 +942,13 @@ export function isCatchUpMessage(
   );
 }
 
-/** One row of a conversation, whichever of the five kinds it is. Exported so
- * the appearance preview draws its sample channel down this same path: a
- * preview that reimplemented the rows would be a drawing of the settings
- * rather than the settings. */
+/** One row of a conversation, whichever of the five kinds it is. */
 export function renderRow(row: TimelineRow, context: RowContext) {
   return <Row row={row} context={context} />;
 }
 
-/** A component rather than a branch in `renderRow`, so the kind of the theme
- * in force is read from the store: a classic theme writes the same rows one
- * line per event. */
+/** A component rather than a branch in `renderRow`, so the kind of the theme in
+ * force is read from the store. */
 function Row({ row, context }: { row: TimelineRow; context: RowContext }) {
   const classic = useClassic();
   if (row.kind === "unread")

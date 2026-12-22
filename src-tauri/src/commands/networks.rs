@@ -49,13 +49,7 @@ pub async fn register_account(
     })
 }
 
-/// What can be judged before the session sees it. Whether the network takes a
-/// registration at all, and whether it wants an email, is the session's to
-/// answer — it is what holds the negotiated capability.
-///
-/// Verified TLS is required of every network rather than of Libera alone. A
-/// registration puts a password and an address on the wire, and a connection
-/// nothing authenticates is one where somebody else may be reading them.
+/// What can be judged before the session sees it.
 pub(super) fn validate_registration(
     config: &NetworkConfig,
     account: &str,
@@ -106,10 +100,6 @@ pub async fn disconnect_network(
 
 /// The SHA-256 of a certificate file, for the user to register with their
 /// account service before SASL EXTERNAL can authenticate them.
-///
-/// Read here rather than in the frontend because the frontend has no way to
-/// read a file, and should not: the path is one the user chose in a dialog and
-/// the fingerprint is the only part of the file this window ever sees.
 #[tauri::command]
 pub async fn certificate_fingerprint(path: String) -> Result<String, String> {
     // `NetError`'s own sentences are written for a reader — they name the file
@@ -119,17 +109,6 @@ pub async fn certificate_fingerprint(path: String) -> Result<String, String> {
 }
 
 /// Appends the window's instrument lines to the file `IRCX_PROBE` names.
-///
-/// The one command in this file whose error is not written for a user: nothing
-/// user-facing reaches it. `src/lib/probe.ts` is compiled out of a build that
-/// did not ask for it, so in the app anybody runs this is never called, and a
-/// build that does ask and is run without the variable gets the refusal below
-/// once and stops.
-///
-/// A file rather than stdout because WebKitGTK writes no console message
-/// anywhere this process can see: `enable-write-console-messages-to-stdout` is
-/// off and wry never turns it on, so a release window has no other way to say
-/// anything. #508.
 #[tauri::command]
 pub async fn probe(lines: Vec<String>) -> Result<(), String> {
     let path = std::env::var("IRCX_PROBE").map_err(|_| "IRCX_PROBE names no file".to_string())?;

@@ -4,7 +4,7 @@ import clsx from "clsx";
 const INPUT_CLASS =
   "selectable h-8 w-full rounded-[var(--radius-sm)] border bg-[var(--surface-base)] px-2.5 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-faint)]";
 
-export function Label({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
+function Label({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
   return (
     <label htmlFor={htmlFor} className="text-[12px] text-[var(--text-secondary)]">
       {children}
@@ -159,9 +159,7 @@ export function CheckField({
   hint?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
-  /** Drawn and inert, rather than left out: a setting that vanishes is one the
-   * reader goes looking for, and the hint beside it is where the reason it
-   * cannot be turned on is written. */
+  /** Drawn and inert, rather than left out. */
   disabled?: boolean;
 }) {
   const id = useId();
@@ -218,9 +216,7 @@ export function PrimaryButton({
 }: {
   children: ReactNode;
   /** For a button whose text repeats on one page, so each is still named by
-   * what it acts on — `SecondaryButton` carries one for the same reason. Two
-   * buttons both called Add leave a screen reader with no way to tell which
-   * list it is adding to. Must contain the visible text. */
+   * what it acts on — `SecondaryButton` carries one for the same reason. */
   label?: string;
   disabled?: boolean;
   type?: "submit" | "button";
@@ -246,8 +242,7 @@ export function SecondaryButton({
   onClick,
 }: {
   children: ReactNode;
-  /** For a button whose text repeats down a list, so each one is still named
-   * by what it acts on. Must contain the visible text. */
+  /** For a button whose text repeats down a list, so each one is still named by what it acts on. */
   label?: string;
   disabled?: boolean;
   onClick: () => void;

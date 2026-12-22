@@ -2,8 +2,7 @@
 import type { PluginActionIcon } from "./PluginActionIcon";
 
 /**
- * A button a plugin adds beside the composer. The composer draws it; the
- * plugin only names it.
+ * A button a plugin adds beside the composer.
  */
 export type ComposerAction = { plugin: string, 
 /**
@@ -17,6 +16,6 @@ pluginName: string, id: string, label: string,
 picksFiles: boolean, 
 /**
  * The glyph it is drawn with instead of its label, which is then the
- * tooltip. `None` draws the label.
+ * tooltip.
  */
 icon: PluginActionIcon | null, };

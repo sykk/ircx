@@ -1,16 +1,4 @@
 //! The status icon, and the one thing it has to say.
-//!
-//! A tray icon that never changes is a second way to reach a window the reader
-//! can already reach. This one is here because closing the window no longer
-//! ends the session: it is where ircx goes, and it has to be able to say that
-//! somebody is waiting.
-//!
-//! What it says is the sidebar's own rule and not a second one. A network row
-//! collapses to `attention`, which `SidebarNetworks` sums as the highlights on
-//! its channels plus the unread on its queries — a channel only raises you by
-//! name, a query is addressed to you by existing. The icon is marked exactly
-//! when that total is not zero anywhere, so the tray and the sidebar cannot
-//! disagree about whether anything is waiting.
 
 use std::collections::HashMap;
 
@@ -29,39 +17,17 @@ const SHOW: &str = "show";
 const QUIT: &str = "quit";
 
 /// The two states, as two files of one size.
-///
-/// `PLAIN` is a copy of `icons/64x64.png` rather than `default_window_icon()`,
-/// which is the 32×32: the icon swapped resolution as well as image every time
-/// the mark went on or off, and a panel scaling one of the pair differently
-/// from the other is a wobble on every highlight. Walked on KDE 2026-08-26 —
-/// the live file was 32×32 in one state and 64×64 in the other.
-///
-/// `MARKED` is that same image with a dot in the corner, in
-/// `--badge-highlight-bg` from the default theme ringed in `--surface-base`. A
-/// tray icon is outside the token system — it is a file the desktop draws, not
-/// a component reading a variable — so the values are written down here rather
-/// than resolved, and the sidebar's badge is where they came from.
 const PLAIN: &[u8] = include_bytes!("../icons/tray-plain.png");
 const MARKED: &[u8] = include_bytes!("../icons/tray-marked.png");
 
 /// What is waiting, per conversation.
-///
-/// Kept as the counts rather than as one flag because the events that move it
-/// each carry one conversation's total: a channel going quiet has to be able
-/// to take its own contribution away without knowing about the others.
-///
-/// One map for channels and queries together. Their names cannot collide —
-/// a channel's begins with a sigil no nickname may start with — and separating
-/// them would only mean asking twice.
 #[derive(Default)]
 pub struct Attention {
     outstanding: HashMap<(NetworkId, TargetName), u32>,
 }
 
 impl Attention {
-    /// Folds one event in. Returns whether the answer to `wanted` changed, so
-    /// the caller can leave the icon alone on the overwhelming majority of
-    /// events that move a count without crossing zero.
+    /// Folds one event in.
     pub fn apply(&mut self, event: &IrcxEvent) -> bool {
         let before = self.wanted();
         match event {
@@ -109,12 +75,6 @@ impl Attention {
 
 /// Builds the status icon, or returns `None` when the desktop has nowhere to
 /// put one.
-///
-/// The `None` is load-bearing rather than defensive. A desktop with no
-/// StatusNotifier host — GNOME without an extension is the common one — gives
-/// no icon and no error the reader would see, and hiding the window to a tray
-/// that is not there is a window nothing can bring back. Everything that hides
-/// asks here first.
 pub fn build(app: &AppHandle) -> Option<TrayIcon> {
     let show = MenuItem::with_id(app, SHOW, "Show ircx", true, None::<&str>).ok()?;
     let quit = MenuItem::with_id(app, QUIT, "Quit ircx", true, None::<&str>).ok()?;
@@ -124,14 +84,7 @@ pub fn build(app: &AppHandle) -> Option<TrayIcon> {
         .icon(Image::from_bytes(PLAIN).ok()?)
         .tooltip("ircx")
         .menu(&menu)
-        // Windows and macOS only, both of them. On Linux the menu is the whole
-        // interaction: `tray-icon` documents `with_menu_on_left_click` as
-        // unsupported there and delivers no `TrayIconEvent` at all, because the
-        // AppIndicator protocol the desktop speaks carries a menu and not
-        // clicks. Walked on KDE 2026-08-26 — the registered item exposes
-        // `SecondaryActivate` and `Scroll` and has no `Activate` method for a
-        // left click to arrive on. So "Show ircx" in the menu is the way back
-        // on Linux, and these two make left-click the shortcut elsewhere.
+        // Windows and macOS only, both of them.
         .show_menu_on_left_click(false)
         .on_menu_event(on_menu)
         .on_tray_icon_event(on_click)
@@ -146,14 +99,12 @@ pub fn build(app: &AppHandle) -> Option<TrayIcon> {
     }
 }
 
-/// Whether an icon was built. What everything that would hide the window asks
-/// before hiding it.
+/// Whether an icon was built.
 pub fn available(app: &AppHandle) -> bool {
     app.tray_by_id(TRAY_ID).is_some()
 }
 
-/// Swaps the icon for the state the reader is in. Silent when there is no tray:
-/// the caller is the event pump, which runs whether one was built or not.
+/// Swaps the icon for the state the reader is in.
 pub fn mark(app: &AppHandle, wanted: bool) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
@@ -180,8 +131,7 @@ pub fn show(app: &AppHandle) {
 fn on_menu(app: &AppHandle, event: MenuEvent) {
     match event.id.as_ref() {
         SHOW => show(app),
-        // The only way out once the close button stops being one. `RunEvent`
-        // does the archive's shutdown on the way.
+        // The only way out once the close button stops being one.
         QUIT => app.exit(0),
         _ => {}
     }

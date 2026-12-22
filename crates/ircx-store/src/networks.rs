@@ -55,9 +55,7 @@ impl Store {
         Ok(())
     }
 
-    /// What `/setname` changed, so the next launch registers with it. The rest
-    /// of the row is left alone: this is the only field the server can change
-    /// under a config nobody edited.
+    /// What `/setname` changed, so the next launch registers with it.
     pub fn set_network_realname(&self, network: &str, realname: &str) -> Result<(), StoreError> {
         self.writing().execute(
             "UPDATE networks SET realname = ?2 WHERE id = ?1",
@@ -66,9 +64,7 @@ impl Store {
         Ok(())
     }
 
-    /// The SASL password goes to the keyring and never to SQLite. A config
-    /// saved without one leaves any stored password alone; dropping SASL
-    /// entirely deletes it.
+    /// The SASL password goes to the keyring and never to SQLite.
     pub fn save_network(&self, config: &NetworkConfig) -> Result<NetworkId, StoreError> {
         let id = match &config.id {
             Some(id) => id.clone(),
@@ -147,21 +143,6 @@ impl Store {
     }
 
     /// Drops the config, its password and the conversations it had open.
-    /// Messages from the network stay; `delete_target` is how an archive is
-    /// thrown away.
-    /// Forgets a network and everything about it that is not conversation.
-    ///
-    /// The messages stay, which is what the removal screen promises: "the
-    /// conversations already archived stay on this computer". Everything else
-    /// keyed to the network goes with it, because a network id is a fresh uuid
-    /// and nothing will ever name this one again — a row left here is not kept,
-    /// it is stranded.
-    ///
-    /// `drafts` in particular. A draft is text the user typed and did not send,
-    /// it is neither a setting nor an archived conversation, and it used to
-    /// outlive the network it belonged to with no screen left that could reach
-    /// it. `delete_target` and `delete_everything` both take drafts; this is
-    /// the third door and it did not.
     pub fn remove_network(&self, id: &NetworkId) -> Result<(), StoreError> {
         self.credentials.delete(id)?;
         // Before the rows that name them: a keyring entry whose row is gone is
@@ -177,8 +158,7 @@ impl Store {
         tx.execute("DELETE FROM drafts WHERE network = ?1", params![id])?;
         tx.execute("DELETE FROM channel_keys WHERE network = ?1", params![id])?;
         // Retention is a setting, and "forgets its settings" is what the screen
-        // says. A window set for a network that is gone decides nothing and
-        // reads as one somebody would have to find to change.
+        // says.
         tx.execute("DELETE FROM retention WHERE network = ?1", params![id])?;
         // Mute is a setting too, and a conversation muted on a network that is
         // gone is one nobody can find to unmute.
@@ -192,7 +172,6 @@ impl Store {
     }
 
     /// Records a conversation as open, so the next launch comes back to it.
-    /// Idempotent: joining a channel again is not a second row.
     pub fn remember_target(&self, network: &str, target: &OpenTarget) -> Result<(), StoreError> {
         self.writing().execute(
             "INSERT INTO open_targets (network, target, kind) VALUES (?1, ?2, ?3)
@@ -202,8 +181,7 @@ impl Store {
         Ok(())
     }
 
-    /// Drops a conversation from the set the next launch reopens. The messages
-    /// stay; `delete_target` is how an archive is thrown away.
+    /// Drops a conversation from the set the next launch reopens.
     pub fn forget_target(&self, network: &str, target: &str) -> Result<(), StoreError> {
         self.writing().execute(
             "DELETE FROM open_targets WHERE network = ?1 AND target = ?2",
@@ -230,11 +208,6 @@ impl Store {
     }
 
     /// Remembers the key a channel is joined with, or forgets it.
-    ///
-    /// The key goes to the keyring and the row says only that there is one, so
-    /// that `remove_network` has something to enumerate: a keyring cannot be
-    /// asked what it holds, and an entry nothing names is one nothing can ever
-    /// delete.
     pub fn set_channel_key(
         &self,
         network: &NetworkId,
@@ -245,9 +218,7 @@ impl Store {
         let entry = credentials::channel_key(network, &channel);
         match key.filter(|key| !key.is_empty()) {
             Some(key) => {
-                // Write the index first. If the keyring write fails, a harmless
-                // row remains; the other order can strand a secret that no row
-                // can name for later deletion.
+                // Write the index first.
                 self.writing().execute(
                     "INSERT OR IGNORE INTO channel_keys (network, channel) VALUES (?1, ?2)",
                     params![network, channel],
@@ -266,11 +237,6 @@ impl Store {
     }
 
     /// Every channel on this network that has a key, with it.
-    ///
-    /// A row whose keyring entry has gone — the keyring cleared, the account
-    /// changed — is skipped rather than reported. What it would mean is a
-    /// channel this client cannot rejoin unaided, which is what it would have
-    /// been without any of this.
     pub fn channel_keys(&self, network: &NetworkId) -> Result<Vec<(String, String)>, StoreError> {
         let conn = self.reading();
         let mut statement =

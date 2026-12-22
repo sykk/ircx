@@ -19,19 +19,13 @@ export function isOver(state: TransferState): boolean {
   return state === "done" || state === "declined" || state === "cancelled" || state === "failed";
 }
 
-/** The directory a finished file is in, which is what the file manager opens.
- * Both separators, because the path came from whichever machine this is. */
+/** The directory a finished file is in, which is what the file manager opens. */
 function folderOf(path: string): string {
   const at = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
   return at > 0 ? path.slice(0, at) : path;
 }
 
-/**
- * How far a transfer has got, in the words that fit the case.
- *
- * A sender that named no size makes a proportion impossible, and the count is
- * drawn on its own rather than against a total that was never given.
- */
+/** How far a transfer has got, in the words that fit the case. */
 export function progressOf(transfer: Transfer): string {
   const at = Number(transfer.at);
   const size = Number(transfer.size);
@@ -39,14 +33,7 @@ export function progressOf(transfer: Transfer): string {
   return `${formatBytes(at)} of ${formatBytes(size)}`;
 }
 
-/**
- * What can be done about one transfer, and how far it has got.
- *
- * Drawn both on the row that announced it and in the panel that lists every
- * one, so the two cannot say different things about the same file — which is
- * the whole reason there is one component rather than a set of buttons in each
- * place.
- */
+/** What can be done about one transfer, and how far it has got. */
 export function TransferControls({ transfer }: { transfer: Transfer }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);

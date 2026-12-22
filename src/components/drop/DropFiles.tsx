@@ -10,21 +10,8 @@ import { useDialogFocus } from "@/hooks/useDialogFocus";
 
 type Dropped = { paths: string[]; destination: ActiveTarget };
 
-/**
- * Files dropped on the window go to a plugin's action that takes files, as if
- * the user had pressed it and picked them: Uploads, which ircx ships, or any
- * other plugin granted the same.
- *
- * The webview's own drag events are not used: Tauri intercepts the drop at the
- * window and hands over real paths, and a path is what the action needs. An
- * HTML5 drop inside a webview gives a file with no path at all.
- *
- * Every drop is confirmed, and there is no "do not ask again". A file leaving
- * the user's machine is the one thing in this client that cannot be taken
- * back, the cost of asking is a keystroke, and a box that suppresses the
- * question is the box everybody clicks. Pressing the button is its own
- * confirmation: the user chose the action, then the files.
- */
+/** Files dropped on the window go to a plugin's action that takes files, as if
+ * the user had pressed it and picked them. */
 export function DropFiles() {
   const active = useActiveTarget();
   const takers = useAppStore((s) => s.pluginActions).filter((action) => action.picksFiles);
@@ -170,13 +157,8 @@ function nameOf(path: string): string {
   return path.split(/[/\\]/).pop() ?? path;
 }
 
-/**
- * The dialog's wrapper, mounted only while it is shown, because
- * `useDialogFocus` runs when the component holding it mounts.
- *
- * `onEscape` is optional, for a moment with nothing safe to do with the key.
- * The focus is kept either way.
- */
+/** The dialog's wrapper, mounted only while it is shown, because
+ * `useDialogFocus` runs when the component holding it mounts. */
 function Modal({
   label,
   width,

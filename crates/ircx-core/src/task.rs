@@ -47,8 +47,7 @@ enum Control {
     Continue,
     Stop,
     Upgrade(u16),
-    /// The connection is open and dead. Carries the reason so the loop ends the
-    /// same way a transport `Disconnected` does, and the backoff dials again.
+    /// The connection is open and dead.
     Stalled(String),
 }
 
@@ -67,8 +66,7 @@ fn enforce_stored_sts(config: &mut SessionConfig, policy: StsPolicy) {
 
 const KEEPALIVE: Duration = Duration::from_secs(120);
 
-/// What the Tauri layer asks of a running network. Anything expecting an
-/// answer carries the channel to send it back on.
+/// What the Tauri layer asks of a running network.
 pub enum SessionCommand {
     Submit {
         target: TargetName,
@@ -99,8 +97,7 @@ pub enum SessionCommand {
         active: bool,
     },
     /// Ask the server about somebody, for a panel rather than for the server
-    /// tab. Sent when an inspector opens on a member whose real name is not
-    /// known; the answer goes to the roster and draws nothing.
+    /// tab.
     LookUp {
         nick: String,
     },
@@ -115,9 +112,7 @@ pub enum SessionCommand {
     Raw {
         line: String,
     },
-    /// The window saying whether the reader is still at it. Every network is
-    /// told, because it is a fact about the reader rather than about one
-    /// connection.
+    /// The window saying whether the reader is still at it.
     IdleChanged {
         idle: bool,
     },
@@ -131,53 +126,32 @@ pub enum SessionCommand {
         channel: TargetName,
         reply: oneshot::Sender<Vec<Member>>,
     },
-    /// A reader has run out of archive and wants what is behind it. `from` and
-    /// `msgid` name the oldest message they hold; the msgid is `None` for one
-    /// this client minted, which names nothing a server can resolve.
-    ///
-    /// The reply says whether another page may be behind the one that arrives,
-    /// and waits for the server rather than for the send — so it is answered
-    /// from `Action::PagedBack`, a round trip later. It is `End` where nothing
-    /// could be asked at all, and `Deferred` without a round trip where the
-    /// conversation's own first page is already coming and is what was being
-    /// asked for. Those last two are what a reader has to tell apart to know
-    /// whether a batch carrying nothing new is the server's answer or somebody
-    /// else's (#522).
+    /// A reader has run out of archive and wants what is behind it.
     PageBack {
         target: TargetName,
         from: String,
         msgid: Option<String>,
-        /// What the reader calls this ask. Carried through untouched and put
-        /// back on the batch that answers it, so that the answer to an ask
-        /// somebody has given up on is not read as the answer to the one they
-        /// put next (#540).
+        /// What the reader calls this ask.
         ask: String,
         reply: oneshot::Sender<PageBackOutcome>,
     },
     Snapshot {
         reply: oneshot::Sender<(Network, Vec<Channel>, Vec<Query>)>,
     },
-    /// A rule raised a message in this conversation. The count is the
-    /// session's, so the rule asks for it rather than keeping its own.
+    /// A rule raised a message in this conversation.
     Raised {
         target: TargetName,
     },
-    /// A hook failed often enough that the host stopped calling it. Routed
-    /// through the session because the console is where a network's bad news
-    /// goes, and the session is what writes there.
+    /// A hook failed often enough that the host stopped calling it.
     PluginStopped {
         text: String,
         detail: Option<String>,
     },
-    /// This plugin's library entry was installed, granted or removed. Whatever
-    /// it did before was done by code or permissions the user has since
-    /// replaced, so the strikes against it no longer describe anything.
+    /// This plugin's library entry was installed, granted or removed.
     PluginChanged {
         plugin: String,
     },
-    /// The user pressed one of a plugin's buttons in `target`. `files` are
-    /// what they picked or dropped for it, which the plugin is handed by
-    /// handle, never by path.
+    /// The user pressed one of a plugin's buttons in `target`.
     PressAction {
         target: TargetName,
         plugin: String,
@@ -195,33 +169,27 @@ pub enum SessionCommand {
         id: u64,
     },
     /// The reader changed the words that raise a conversation beside their
-    /// nick. Carried rather than re-read, because every session would otherwise
-    /// go to the same table for the same answer on the async runtime.
+    /// nick.
     HighlightWordsChanged {
         words: Vec<String>,
     },
-    /// The reader changed whose lines never raise them. Carried for the reason
-    /// the words above are.
+    /// The reader changed whose lines never raise them.
     HushedNicksChanged {
         nicks: Vec<String>,
     },
-    /// The reader muted or unmuted something on this network. The whole list,
-    /// because a session holds the answer rather than asking per message, and
-    /// replacing it is one message where a diff would be two kinds.
+    /// The reader muted or unmuted something on this network.
     MutedChanged {
         muted: Vec<TargetName>,
     },
     /// The reader started or stopped ignoring somebody from the settings
-    /// window. The whole set, for the reason `MutedChanged` gives.
+    /// window.
     IgnoredChanged {
         ignored: Vec<String>,
     },
     WatchedChanged {
         watched: Vec<String>,
     },
-    /// Offer a file to somebody. `address` is what the offer names and `ports`
-    /// is the range this client may open — both are settings, and neither is
-    /// anything the session could work out on its own.
+    /// Offer a file to somebody.
     #[cfg(feature = "dcc")]
     OfferFile {
         nick: String,
@@ -234,9 +202,7 @@ pub enum SessionCommand {
         passive: bool,
         reply: oneshot::Sender<Result<Transfer, String>>,
     },
-    /// Take an offer. `path` is where the file lands and `resume_from` is how
-    /// much of it is already there, both settled by the layer that can look at
-    /// a disk.
+    /// Take an offer.
     #[cfg(feature = "dcc")]
     AcceptTransfer {
         id: String,
@@ -258,7 +224,7 @@ pub enum SessionCommand {
     Transfers {
         reply: oneshot::Sender<Vec<Transfer>>,
     },
-    /// A job opened a port. What is sent about it is the session's to decide.
+    /// A job opened a port.
     #[cfg(feature = "dcc")]
     TransferListening {
         id: String,
@@ -298,8 +264,6 @@ impl NetworkHandle {
     }
 
     /// A handle on this network's archive writer that outlives the session.
-    /// Taken before `shutdown` consumes the handle, so the caller can still
-    /// wait for the writes of a session that would not finish in time.
     pub fn writes(&self) -> ArchiveWrites {
         ArchiveWrites {
             archive: self.archive.clone(),
@@ -323,18 +287,13 @@ pub struct ArchiveWrites {
 }
 
 impl ArchiveWrites {
-    /// Resolves once every write asked for before this call is written. The
-    /// writer is a thread of its own answering from its queue, so this works
-    /// whatever the session task is doing — a socket that will not take its
-    /// QUIT cannot hold the record hostage.
+    /// Resolves once every write asked for before this call is written.
     pub async fn drained(&self) {
         self.archive.drained().await;
     }
 }
 
-/// Runs one network. The task owns its `Transport`, its `SessionState` and
-/// its reconnect timing; nothing is shared with the other networks but the
-/// event channel and the archive.
+/// Runs one network.
 pub fn spawn_network(
     config: SessionConfig,
     store: Arc<Store>,
@@ -343,9 +302,7 @@ pub fn spawn_network(
     spawn_network_with_plugins(config, store, events, None)
 }
 
-/// The same, with plugins. A network given a runtime routes a slash command no
-/// built-in claims to the plugin that owns it; a network given `None` never
-/// looks, which is the whole of what a user with no plugins pays here.
+/// The same, with plugins.
 pub fn spawn_network_with_plugins(
     config: SessionConfig,
     store: Arc<Store>,
@@ -471,10 +428,7 @@ async fn run(
         &context,
     )
     .await;
-    // A transfer belongs to the network it was arranged on: the connection
-    // that ended is the one that would have to carry anything more said about
-    // it, and a task left running would go on writing to a file with nothing
-    // able to report on it or stop it.
+    // A transfer belongs to the network it was arranged on.
     #[cfg(feature = "dcc")]
     for (_, running) in context.running_transfers().drain() {
         running.task.abort();
@@ -482,9 +436,8 @@ async fn run(
     // For the same reason: a plugin's upload belongs to the conversation it
     // was pressed in, which has just closed.
     context.abandon_requests();
-    // Every way out — a restore that could not be delivered, a connect that
-    // was refused, the inbox closing — ends with the session's writes on
-    // disk, not only the orderly stop.
+    // Every way out — a restore that could not be delivered, a connect that was
+    // refused, the inbox closing.
     context.archive.drained().await;
 }
 
@@ -500,22 +453,18 @@ async fn drive(
 ) {
     let mut backoff = Backoff::new(BackoffPolicy::default());
     // A list that cannot be read leaves the nick as the whole rule, which is
-    // what it was before anybody added a word. Quieter than it should be beats
-    // refusing to connect over a settings table.
+    // what it was before anybody added a word.
     match context.store.highlight_words() {
         Ok(words) => session.set_highlight_words(words),
         Err(error) => warn!(%error, "could not read the words that raise a conversation"),
     }
     // A list that cannot be read hushes nobody, which is louder than the reader
-    // asked for rather than quieter — the same direction the words above fail
-    // in, and the one that never hides a line somebody wanted.
+    // asked for rather than quieter.
     match context.store.hushed_nicks() {
         Ok(nicks) => session.set_hushed_nicks(nicks),
         Err(error) => warn!(%error, "could not read whose lines never raise a conversation"),
     }
-    // Before the first message rather than after it. A mute that cannot be read
-    // leaves the conversation loud, which is the state it was in before anybody
-    // muted it.
+    // Before the first message rather than after it.
     match context.store.muted_targets(&context.network) {
         // Nothing is drawn yet, so the actions this returns describe channels
         // no window has heard of.
@@ -525,8 +474,7 @@ async fn drive(
         Err(error) => warn!(%error, "could not read what is muted on this network"),
     }
     // An ignore that cannot be read leaves the person audible, which is the
-    // state they were in before anybody ignored them. Louder than it should be
-    // beats refusing to connect over a settings table.
+    // state they were in before anybody ignored them.
     match context.store.ignored_nicks(&context.network) {
         Ok(ignored) => {
             session.set_ignored(ignored);
@@ -545,11 +493,7 @@ async fn drive(
         }
     };
     // Where each one's record left off, which is what makes the difference
-    // between coming back to a conversation and meeting one. An archive that
-    // cannot be read asks for a first page, which is what a conversation with
-    // no archive asks for anyway.
-    // Read once rather than per conversation: the keyring is a round trip to
-    // another process, and a channel with no key is the ordinary case.
+    // between coming back to a conversation and meeting one.
     let keys = context
         .store
         .channel_keys(&context.network)
@@ -680,11 +624,6 @@ async fn drive(
             continue;
         }
         // A session that stopped because it was asked to still has to say so.
-        // The status the sidebar and the status bar read is this event, and
-        // #587 was `/quit` returning on the far side of it: the socket was
-        // gone, the composer refused every line, and the window went on saying
-        // Connected. `Control::Stop` is already the answer to whether to come
-        // back, so the only difference the stop makes here is the sentence.
         let actions = session.on_disconnected(if stop {
             "you asked to disconnect"
         } else {
@@ -858,17 +797,12 @@ async fn apply(
                 PageBack::Asked(label) => {
                     context.waiting_readers().insert(label, reply);
                 }
-                // Nothing went out, so nothing will answer. Saying so now is
-                // what stops the pane waiting for a page it will never be sent.
+                // Nothing went out, so nothing will answer.
                 PageBack::Refused => {
                     let _ = reply.send(PageBackOutcome::End);
                 }
                 // Nothing went out because the conversation's first page is
-                // already on its way and is what the reader is asking for. It
-                // arrives as history like any other, so the pane is answered by
-                // it rather than by this — and said in its own word rather than
-                // as `More`, because what lands is not an answer to any
-                // question about what is behind the reader's window. #522.
+                // already on its way and is what the reader is asking for.
                 PageBack::Deferred => {
                     let _ = reply.send(PageBackOutcome::Deferred);
                 }
@@ -932,47 +866,34 @@ struct Context {
     /// `None` when no runtime was given, which is the whole of what a launch
     /// with no plugins costs on this path.
     plugins: Option<Arc<PluginRuntime>>,
-    /// Consecutive failed batches per plugin per hook. One that fails on every
-    /// message would otherwise report as often as the channel talks.
+    /// Consecutive failed batches per plugin per hook.
     strikes: Arc<Strikes>,
     /// The session's own inbox, for the one thing that has to reach back into
-    /// it: a rule raising a message after the badge was already counted. Weak,
-    /// because the inbox closing is what stops the session, and a clone held
-    /// here would keep a disconnected network alive for good.
+    /// it: a rule raising a message after the badge was already counted.
     own_inbox: mpsc::WeakSender<SessionCommand>,
-    /// Where every change to the archive goes. Held rather than done, because
-    /// the connection task is the one thing that must never wait on the
-    /// archive. #410, and `crate::archive` says the rest.
+    /// Where every change to the archive goes.
     archive: Archive,
     /// Messages an annotator has not caught up with, and which conversations
-    /// already have a worker on them. See `annotate`. #406.
+    /// already have a worker on them.
     waiting: Arc<Waiting>,
     /// Readers waiting on a page of history from the server, by the label their
-    /// request went out with. Held here rather than in the session because a
-    /// oneshot is the Tauri layer's half of the call and `SessionState` is a
-    /// state machine with no channels in it.
+    /// request went out with.
     page_backs: Mutex<HashMap<String, oneshot::Sender<PageBackOutcome>>>,
-    /// The file transfers with a task behind them. Held here because a job is a
-    /// socket and a `JoinHandle`, and `SessionState` holds neither.
+    /// The file transfers with a task behind them.
     #[cfg(feature = "dcc")]
     transfers: Mutex<HashMap<String, RunningTransfer>>,
-    /// Plugin requests with a task behind them, by id. See `requests`.
+    /// Plugin requests with a task behind them, by id.
     requests: Mutex<HashMap<u64, requests::RunningRequest>>,
 }
 
 #[cfg(feature = "dcc")]
 struct RunningTransfer {
     task: JoinHandle<()>,
-    /// Where a send starts. Written when a resume is agreed, which for a file
-    /// this client offered happens after the job is already waiting for the
-    /// connection and before that connection arrives.
+    /// Where a send starts.
     from: watch::Sender<u64>,
 }
 
-/// How late a hook may run and still be worth running. A note about a message
-/// that scrolled away two minutes ago is not an annotation, it is clutter, and
-/// a badge that goes loud for it is worse — waiting to do either is what let
-/// the queue grow without limit. #406, #408.
+/// How late a hook may run and still be worth running.
 const HOOK_PATIENCE: Duration = Duration::from_secs(10);
 
 /// A backstop on the memory rather than on the lateness: ten seconds of a
@@ -981,16 +902,6 @@ const HOOK_PATIENCE: Duration = Duration::from_secs(10);
 const HOOK_WAITING: usize = 128;
 
 /// What is queued for a hook, per conversation.
-///
-/// Arrivals are kept apart rather than merged into one pile, because the shim
-/// calls the plugin's handler once per message in the batch it is given: two
-/// hundred messages in one call is two hundred times the work under one
-/// deadline, which kills a plugin that was merely slow. Merging was tried and
-/// is why this is a queue.
-///
-/// Keyed by hook as well as conversation, because the annotator and the
-/// notification rule are different plugins doing different work at different
-/// rates — one falling behind is no reason to hold the other up.
 #[derive(Default)]
 struct Waiting {
     inner: Mutex<WaitingInner>,
@@ -1001,8 +912,7 @@ type Queue = (Hook, TargetName);
 #[derive(Default)]
 struct WaitingInner {
     arrivals: HashMap<Queue, VecDeque<(Instant, Vec<ArrivedMessage>)>>,
-    /// Queues with a worker already draining them. Held under the same lock as
-    /// `arrivals` so standing down and arriving cannot cross.
+    /// Queues with a worker already draining them.
     draining: HashSet<Queue>,
     /// Messages a hook was never run for, so the log says how many rather than
     /// saying it per message.
@@ -1015,8 +925,7 @@ mod tests {
     use super::*;
 
     /// A broken annotator would report as often as the channel talks, so the
-    /// first failure is the report and the rest are silence — and after
-    /// `HOOK_STRIKES` in a row the host stops calling it at all.
+    /// first failure is the report and the rest are silence.
     #[test]
     fn an_annotator_is_dropped_only_after_failing_repeatedly() {
         let strikes = Mutex::new(HashMap::new());
@@ -1037,8 +946,7 @@ mod tests {
     }
 
     /// The hook is filtered out once it is dropped, so a later strike is a
-    /// batch already in flight rather than a second failure. Telling the user
-    /// twice about one plugin would be the noise the strikes exist to stop.
+    /// batch already in flight rather than a second failure.
     #[test]
     fn a_hook_stops_once_however_many_batches_were_in_flight() {
         let strikes = Mutex::new(HashMap::new());
@@ -1069,8 +977,7 @@ mod tests {
         );
     }
 
-    /// Consecutive, not cumulative. A plugin that trips over one message every
-    /// so often and works the rest of the time is not broken.
+    /// Consecutive, not cumulative.
     #[test]
     fn a_batch_that_worked_clears_what_came_before_it() {
         let strikes = Mutex::new(HashMap::new());
@@ -1113,8 +1020,7 @@ mod tests {
         );
     }
 
-    /// A batch can still be in flight when its network is torn down. Reaching
-    /// for a session that has gone is the ordinary case there, not an error.
+    /// A batch can still be in flight when its network is torn down.
     #[tokio::test]
     async fn a_drop_with_no_session_left_is_quiet_rather_than_fatal() {
         let (inbox, session) = mpsc::channel::<SessionCommand>(1);
@@ -1126,8 +1032,7 @@ mod tests {
     }
 
     /// A plugin repaired and installed again is not the code that failed, so
-    /// the strikes against it must not outlive it. Both hooks, because which
-    /// one broke is not something the user was ever shown.
+    /// the strikes against it must not outlive it.
     #[tokio::test]
     async fn a_plugin_that_changed_is_asked_again() {
         let mut strikes = HashMap::new();
@@ -1151,9 +1056,7 @@ mod tests {
         assert_eq!(out(&context.strikes, Hook::Notify, "units"), 0);
     }
 
-    /// Only the plugin that changed. Installing one is not a statement about
-    /// any other, and reviving a second broken plugin would put it back to
-    /// failing on every message the channel carries.
+    /// Only the plugin that changed.
     #[tokio::test]
     async fn changing_one_plugin_does_not_revive_another() {
         let mut strikes = HashMap::new();
@@ -1234,8 +1137,7 @@ mod tests {
         assert!(config.tls_verify);
     }
 
-    /// #328. A burst hands `persist` one message at a time and each write is a
-    /// transaction, so what arrives is held and written when the lines stop.
+    /// #328.
     mod holding_a_burst {
         use super::*;
         use ircx_ipc::{Delivery, EncryptionState, MessageKind, MessageSource, Sender};
@@ -1287,9 +1189,7 @@ mod tests {
         }
 
         /// What was handed over is down once the writer has been given the
-        /// chance, and in the order it was handed over. Before #410 this
-        /// asserted the opposite — that a burst was held on this task until
-        /// something asked for it — which is the holding the writer replaced.
+        /// chance, and in the order it was handed over.
         #[tokio::test]
         async fn what_arrived_is_written_in_the_order_it_arrived() {
             let context = context(Strikes::default());
@@ -1304,7 +1204,7 @@ mod tests {
         }
 
         /// A burst that never pauses used to be a list on this task, which a
-        /// crash during one lost whole. Nothing asks for a pause now.
+        /// crash during one lost whole.
         #[tokio::test]
         async fn writes_a_long_burst_without_waiting_for_it_to_stop() {
             let context = context(Strikes::default());
@@ -1352,8 +1252,7 @@ mod tests {
     }
 
     /// One plugin can hold both hooks, and one of them failing says nothing
-    /// about the other: a rule that throws must not cost the plugin its
-    /// annotator, or a user would lose a working note to a broken decision.
+    /// about the other.
     #[test]
     fn one_hooks_failures_are_not_the_others() {
         let strikes = Mutex::new(HashMap::new());

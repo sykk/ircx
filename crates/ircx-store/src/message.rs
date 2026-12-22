@@ -10,9 +10,7 @@ pub(crate) const COLUMNS: &str = "m.message_id, m.network, m.target, m.kind, m.s
      m.timestamp_is_local, m.text, m.tags, m.reply_to, m.batch, m.delivery, m.attachments, \
      m.encryption, m.raw, m.server_msgid, m.via, m.redacted_by";
 
-/// How many columns `COLUMNS` selects. A query that appends its own column
-/// reads it at this index; hardcoding the number instead means the next column
-/// added above silently hands that query the wrong one.
+/// How many columns `COLUMNS` selects.
 pub(crate) const COLUMN_COUNT: usize = 22;
 
 const INSERT: &str = "INSERT OR IGNORE INTO messages (
@@ -25,31 +23,6 @@ const INSERT: &str = "INSERT OR IGNORE INTO messages (
      )";
 
 /// A replayed message claiming the copy this client drew when it was typed.
-///
-/// Matched on the text rather than on time, because the two stamps are on
-/// different clocks: `written_at` is ours, the replay's timestamp is the
-/// server's, and a server an hour out would otherwise turn this off without
-/// saying so. The hour is a staleness bound rather than the match itself —
-/// unbounded, a replay could claim a copy from weeks ago and the message
-/// arriving now would never be archived at all, which is worse than the
-/// doubling this exists to stop.
-///
-/// That a copy reached the socket is part of the comparison rather than a
-/// clause of its own: `written_at` is stamped on the `sent` transition and
-/// nowhere else, so a line still queued or already failed has none, and `ABS`
-/// of a NULL is NULL, which no row matches on.
-///
-/// The timestamp is deliberately not taken. An echo arrives while the message
-/// is the newest thing on screen, so `confirm` moving it costs nothing; a
-/// replay can arrive a relaunch later, and a line that jumped four seconds down
-/// the timeline on startup would be a stranger thing than the doubling. The
-/// tags are taken, because the `msgid` among them is what a reply or a reaction
-/// names, and a message that cannot be answered is not fixed.
-///
-/// A msgid the archive already holds adopts nothing: the same words said
-/// twice leave a second unclaimed copy, and a replay of the *claimed* one
-/// would otherwise hand its msgid to the twin — which the unique index
-/// refuses, taking the caller's whole transaction with it.
 const ADOPT: &str = "UPDATE messages
         SET server_msgid = ?1, tags = ?6, raw = ?7
      WHERE id = (
@@ -64,9 +37,7 @@ const ADOPT: &str = "UPDATE messages
         SELECT 1 FROM messages WHERE network = ?2 AND server_msgid = ?1
      )";
 
-/// Whether this message is a replay of one already archived. Repeated identical
-/// lines pair up oldest first, so saying the same thing twice matches the two
-/// copies in the order they were said.
+/// Whether this message is a replay of one already archived.
 fn adopted(tx: &Transaction, message: &ChatMessage) -> Result<bool, StoreError> {
     if !message.sender.is_self {
         return Ok(false);
@@ -122,9 +93,7 @@ pub(crate) fn insert(tx: &Transaction, message: &ChatMessage) -> Result<(), Stor
     Ok(())
 }
 
-/// Everything an echo told us about a message that is already a row. It is an
-/// update because `INSERT` above is `INSERT OR IGNORE` and the optimistic copy
-/// was written the moment the user pressed enter.
+/// Everything an echo told us about a message that is already a row.
 const CONFIRM: &str = "UPDATE messages
         SET server_msgid = ?3, timestamp = ?4, timestamp_is_local = ?5, delivery = ?6,
             tags = ?7, raw = ?8,
@@ -139,9 +108,7 @@ const CONFIRM: &str = "UPDATE messages
      )";
 
 /// Matching no row means the message was never archived, which is nothing the
-/// caller can act on. A msgid already on some other row means a replay claimed
-/// the wrong twin first; refusing the update is the honest answer the unique
-/// index would otherwise give as an error.
+/// caller can act on.
 pub(crate) fn confirm(conn: &Connection, message: &ChatMessage) -> Result<(), StoreError> {
     conn.execute(
         CONFIRM,
@@ -156,8 +123,7 @@ pub(crate) fn confirm(conn: &Connection, message: &ChatMessage) -> Result<(), St
             message.raw,
             // The clock is taken here rather than passed in because the write
             // is the only thing this stamp has to be near, and the update that
-            // reports one arrives within milliseconds of it. `COALESCE` keeps
-            // the first: a later state does not restamp a line already gone.
+            // reports one arrives within milliseconds of it.
             message.delivery == Delivery::Sent,
         ],
     )?;
@@ -229,17 +195,11 @@ pub(crate) fn set_reaction(
     Ok(())
 }
 
-/// How many msgids go into one `IN` list. SQLite takes far more bound
-/// parameters than this; the chunk is what stops a caller's own limit — which
-/// `search` takes from the user — deciding how large a statement gets.
+/// How many msgids go into one `IN` list.
 const KEYS_AT_A_TIME: usize = 500;
 
 /// Where in the page each `(network, msgid)` is, which is what the answer to
 /// one statement has to be fanned back out over.
-///
-/// A key can name more than one row. A search reads whichever conversations
-/// match, so the same message can arrive twice in one set of results, and both
-/// copies want what hangs off it.
 fn positions<'a>(
     messages: &'a [ChatMessage],
     key: fn(&'a ChatMessage) -> &'a str,
@@ -253,18 +213,8 @@ fn positions<'a>(
     at
 }
 
-/// Asks one of the tables hanging off a message for the whole page at once,
-/// and hands every row back with the network it was read under.
-///
-/// The three of them were a statement per message until #526: six hundred
-/// executions for a 200-row page, most of them answering nothing, and three
-/// quarters of what reading the page cost. `docs/measurements.md` has the
-/// figures. All three tables are keyed by `(network, msgid)`, so a page is one
-/// `IN` list per network it names.
-///
-/// The list is bound parameters rather than text, and `{msgids}` in the
-/// statement is where they go. It is chunked because a page's size is the
-/// caller's, and a statement's is not something a caller should be choosing.
+/// Asks one of the tables hanging off a message for the whole page at once, and
+/// hands every row back with the network it was read under.
 fn rows_for_page(
     conn: &Connection,
     sql: &str,
@@ -301,9 +251,7 @@ fn rows_for_page(
 const REACTIONS: &str = "SELECT msgid, nick, emoji FROM reactions
      WHERE network = ?1 AND msgid IN ({msgids}) ORDER BY id";
 
-/// Fills in the reactions for messages already read. Grouped by value in the
-/// order the first of each arrived, and the nicks within a value likewise, so
-/// the chips a reader sees do not reshuffle between one page load and the next.
+/// Fills in the reactions for messages already read.
 pub(crate) fn attach_reactions(
     conn: &Connection,
     messages: &mut [ChatMessage],
@@ -350,9 +298,7 @@ pub(crate) fn set_annotation(
 const ANNOTATIONS: &str = "SELECT msgid, plugin, text FROM annotations
      WHERE network = ?1 AND msgid IN ({msgids}) ORDER BY plugin";
 
-/// Fills in the notes for messages already read. Ordered by plugin rather than
-/// by arrival, because two annotators race and a reader should not find the
-/// same two notes swapping places between one page load and the next.
+/// Fills in the notes for messages already read.
 pub(crate) fn attach_annotations(
     conn: &Connection,
     messages: &mut [ChatMessage],
@@ -414,18 +360,12 @@ pub(crate) fn attach_raised(
     Ok(())
 }
 
-/// What a `+reply` can name this message by. Only a server msgid reaches
-/// another client, so a message that has one is found by it; one that does not
-/// falls back to its local id, which nothing remote will ever ask for.
+/// What a `+reply` can name this message by.
 fn reaction_key(message: &ChatMessage) -> &str {
     server_msgid(message).unwrap_or(&message.id)
 }
 
-/// Only a server msgid identifies a message across a replay. A locally minted
-/// id is left out so the row falls to content-based dedupe instead.
-///
-/// A message we sent keeps its local id, so for that one the server's name for
-/// it is the `msgid` tag its echo carried.
+/// Only a server msgid identifies a message across a replay.
 fn server_msgid(message: &ChatMessage) -> Option<&str> {
     if !message.id_is_local {
         return Some(message.id.as_str());

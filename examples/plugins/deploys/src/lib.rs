@@ -1,7 +1,5 @@
-//! A notification rule: handed each message as it arrives, answering whether
-//! it is worth interrupting you for. It cannot send, it cannot fetch, and
-//! there is nothing it can answer to make a message quiet — see
-//! docs/plugins.md for why.
+//! A notification rule: handed each message as it arrives, answering whether it
+//! is worth interrupting you for.
 
 // The generated bindings pass a whole record as separate arguments.
 #![allow(clippy::too_many_arguments)]
@@ -27,9 +25,7 @@ impl Guest for Deploys {
             .collect())
     }
 
-    // Deploys declares no commands and no annotator, so ircx never calls
-    // these. Every plugin has all three hooks; plugin.json says which ones it
-    // uses.
+    // Deploys declares no commands and no annotator, so ircx never calls these.
     fn run_command(_request: CommandRequest) -> Result<Option<String>, String> {
         Err("Deploys adds no commands.".into())
     }

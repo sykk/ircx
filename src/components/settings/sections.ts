@@ -10,29 +10,13 @@ export type SectionId =
   | "diagnostics"
   | "networks";
 
-export interface Section {
+interface Section {
   id: SectionId;
   name: string;
   icon: IconName;
 }
 
-/**
- * The sections, in the order the sidebar lists them.
- *
- * The order is how far each one reaches: what the window looks like, then what
- * is allowed to interrupt you, then where files go straight between two
- * clients, then what is written down about you, then what other people's code is allowed to do, then what those
- * connections report, and last the machines this client talks to — the only
- * one of the seven that reaches off this computer.
- *
- * Networks was the deliberate gap while settings was a window of its own:
- * configuring a network is the onboarding flow, its last step watches the
- * connection, and that window ran no event bridge to watch it with. A dialog
- * inside the client does, so the gap closed with the window.
- *
- * Appearance stays first, and so stays what `openSettings` lands on when
- * nobody named a section.
- */
+/** The sections, in the order the sidebar lists them. */
 export const SECTIONS: readonly Section[] = [
   { id: "appearance", name: "Appearance", icon: "droplet" },
   { id: "notifications", name: "Notifications", icon: "bell" },
@@ -43,9 +27,7 @@ export const SECTIONS: readonly Section[] = [
   { id: "networks", name: "Networks", icon: "globe" },
 ];
 
-/** Whether this build has a section at all. Transfers configures an optional
- * part, and a build without it has nothing for its page to set. Uploads are a
- * plugin now, and their settings are on the Plugins page. */
+/** Whether this build has a section at all. */
 export function hasSection(id: SectionId, features: BuildFeatures): boolean {
   if (id === "transfers") return features.dcc;
   return true;

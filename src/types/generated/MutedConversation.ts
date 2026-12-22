@@ -2,10 +2,6 @@
 
 /**
  * Something the reader muted, for the settings window's list of them.
- *
- * The network's name travels with its id because that window has no network
- * list to look one up in — it runs no event bridge — and a page listing
- * hashes is a page nobody can act on.
  */
 export type MutedConversation = { network: string, networkName: string, 
 /**

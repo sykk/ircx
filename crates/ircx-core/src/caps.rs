@@ -1,6 +1,4 @@
-/// Everything ircx knows how to act on. Anything the server offers outside
-/// this list is left alone, and anything here the server does not offer simply
-/// stays off.
+/// Everything ircx knows how to act on.
 pub const SUPPORTED: &[&str] = &[
     "account-notify",
     "account-tag",
@@ -80,7 +78,7 @@ impl Caps {
     }
 
     /// The `CAP REQ` lines to send for everything offered, supported and not
-    /// already on. Empty when there is nothing to ask for.
+    /// already on.
     pub fn request_lines(&mut self) -> Vec<String> {
         let wanted: Vec<&str> = self
             .available

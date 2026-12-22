@@ -17,15 +17,7 @@ function matches(listing: ChannelListing, needle: string): boolean {
   );
 }
 
-/**
- * What a network answered `/list` with, as something to search rather than
- * something to scroll.
- *
- * Libera answers with about twenty-two thousand channels. Before #125 each one
- * became a console message, which lagged the client and pushed everything else
- * out of the buffer — and even instantly, twenty-two thousand lines in a log is
- * not how a person finds a channel.
- */
+/** What a network answered `/list` with, as something to search rather than something to scroll. */
 export function ChannelList() {
   const network = useAppStore((s) => s.channelsOpen);
   return network === null ? null : <Sheet network={network} />;

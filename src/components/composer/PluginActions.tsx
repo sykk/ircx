@@ -16,15 +16,7 @@ const GLYPHS: Record<PluginActionIcon, IconName> = {
   clock: "clock",
 };
 
-/**
- * The buttons plugins add beside the composer. Each is the plugin's label, or
- * one of the client's own glyphs if the plugin named one, and nothing else: the
- * host draws it, and the tooltip names the plugin, because two plugins may both
- * offer "Upload" and the reader should know whose code a press runs.
- *
- * An action that picks files opens the picker first and hands the plugin only
- * what was chosen. Cancelling the picker presses nothing.
- */
+/** The buttons plugins add beside the composer. */
 export function PluginActionButtons({
   network,
   target,
@@ -86,11 +78,8 @@ export function PluginActionButtons({
   );
 }
 
-/**
- * The requests plugins started from this conversation, each with how far it
- * has got and a Cancel. Gone once a request ends: what the plugin made of the
- * answer arrives in the conversation as an ordinary message.
- */
+/** The requests plugins started from this conversation, each with how far it
+ * has got and a Cancel. */
 export function PluginRequests({ network, target }: { network: string; target: string }) {
   const all = useAppStore((s) => s.pluginRequests);
   const running = useMemo(

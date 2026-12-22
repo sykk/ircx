@@ -1,50 +1,7 @@
-/**
- * mIRC formatting codes, drawn against the theme's own tokens.
- *
- * This file used to strip them, and the argument for stripping was that mIRC's
- * colours have nowhere to land: `readability/READABILITY.md` reserves the warm
- * hues for security state, `src/styles/tokens.test.ts` holds the nick palette
- * inside 186-335deg, and a literal `#FF0000` on the screen is colour from
- * outside the token system — the one thing `src/lib/theme/overrides.ts` exists
- * to prevent.
- *
- * What that argument ruled out was the *literal* palette, not the codes. A
- * colour code is an index, and nothing says the index has to resolve to the RGB
- * value mIRC shipped with. Here it resolves to an expression built from the
- * tokens the active theme already defines, so a coloured line is drawn in the
- * theme's own red rather than in a red the theme has never heard of. Nothing
- * below emits a literal colour, which is what keeps the contract intact.
- *
- * Two axes come out of the code, and both are read off its number rather than
- * off a table of RGB values:
- *
- * Hue. Codes 16-87 are six rows of twelve hues stepping thirty degrees from
- * red, which is why `(code - 16) % 12` is the hue and no colour table is needed
- * to find it. The twelve land on eight colour tokens, with the four gaps
- * between neighbours filled by mixing the two tokens either side — an orange
- * that is half this theme's red and half its amber is orange in every theme,
- * and is still nothing but tokens.
- *
- * Shade. `Math.floor((code - 16) / 12)` is the row, darkest to lightest, and a
- * row mixes its hue toward `--surface-base` or `--text-primary`. The dimmest
- * row comes out nearly unreadable, which is what the dimmest row is in every
- * other client too.
- *
- * The sixteen classic codes are the same two axes, assigned by hand in
- * `CLASSIC` because they predate the wheel and are not evenly spaced on it.
- *
- * Greyscale is the exception: 0, 1, 14, 15 and 88-98 carry no hue, so they run
- * along the ramp from `--surface-base` to `--text-primary` instead. That makes
- * the ramp one of prominence rather than of lightness, and mIRC's black comes
- * out faint rather than black. On a dark theme the alternative is text the
- * colour of the surface behind it, which is not a rendering of what the sender
- * meant so much as a refusal to render it.
- */
+/** mIRC formatting codes, drawn against the theme's own tokens. */
 import type { Block, Span } from "./markdown";
 
-/** What the codes seen so far leave in force. Flat rather than nested: mIRC
- * formatting is a state machine over the line, not a tree, and `\x02` closes
- * whatever `\x02` opened regardless of what was opened in between. */
+/** What the codes seen so far leave in force. */
 export interface IrcStyle {
   bold: boolean;
   italic: boolean;
@@ -52,7 +9,7 @@ export interface IrcStyle {
   strike: boolean;
   mono: boolean;
   reverse: boolean;
-  /** A colour code, 0-98. Null is the colour the theme would have used. */
+  /** A colour code, 0-98. */
   fg: number | null;
   bg: number | null;
 }
@@ -81,7 +38,7 @@ export function isPlain(style: IrcStyle): boolean {
   );
 }
 
-export interface IrcRun {
+interface IrcRun {
   text: string;
   style: IrcStyle;
 }
@@ -89,14 +46,8 @@ export interface IrcRun {
 // eslint-disable-next-line no-control-regex
 const FORMATTING = /\x03(\d{1,2}(,\d{1,2})?)?|\x04([\da-f]{6}(,[\da-f]{6})?)?|[\x02\x0f\x11\x16\x1d\x1e\x1f]/gi;
 
-/**
- * The line with every code taken out, for the places that quote a message
- * rather than render it: excerpts, search snippets, the digest rows.
- *
- * `\x03` and `\x04` take their numeric arguments with them. Those digits are
- * ordinary characters, and leaving them behind turns a coloured line into a
- * line with stray numbers in it.
- */
+/** The line with every code taken out, for the places that quote a message
+ * rather than render it: excerpts, search snippets, the digest rows. */
 export function stripIrcFormatting(text: string): string {
   return text.replace(FORMATTING, "");
 }
@@ -129,13 +80,7 @@ const TOGGLES: Record<string, Toggle> = {
   [REVERSE]: "reverse",
 };
 
-/**
- * The line split into runs, each carrying what was in force where it started.
- *
- * `from` and the returned `end` thread the state across calls, because a colour
- * opened before a `**bold**` is still open after it and the two are separate
- * text nodes by the time this sees them.
- */
+/** The line split into runs, each carrying what was in force where it started. */
 export function ircRuns(text: string, from: IrcStyle = PLAIN): { runs: IrcRun[]; end: IrcStyle } {
   const runs: IrcRun[] = [];
   let style = from;
@@ -182,14 +127,7 @@ export function ircRuns(text: string, from: IrcStyle = PLAIN): { runs: IrcRun[];
   return { runs, end: style };
 }
 
-/**
- * The arguments to a `\x03`, which are optional in three different ways: no
- * digits at all resets both colours, digits alone set the foreground and leave
- * the background, and a comma counts only when a foreground claimed it. A line
- * opening `\x03,5` is a reset followed by the literal text `,5`, because the
- * comma in `4,8` belongs to the code and the comma in `,5` belongs to the
- * sentence.
- */
+/** The arguments to a `\x03`, which are optional in three different ways. */
 function readColour(
   text: string,
   at: number,
@@ -211,20 +149,12 @@ function readDigits(text: string, at: number): { value: number; end: number } | 
   return { value: Number(text.slice(at, end)), end };
 }
 
-/** 99 is "whatever this client would have used", which is what null means here.
- * Anything past the palette is a code no client defines; it goes the same way
- * rather than resolving to an arbitrary neighbour. */
+/** 99 is "whatever this client would have used", which is what null means here. */
 function paletteCode(value: number): number | null {
   return value <= 98 ? value : null;
 }
 
-/**
- * `\x04rrggbb`, which is not mIRC's own but travels with it. The sender picked
- * a value rather than an index, so there is no index to look up: the hue is
- * computed from the bytes and rounded to the nearest of the twelve, its
- * lightness to a row. What comes back is a code, so a hex colour and a numeric
- * one that mean the same thing draw the same.
- */
+/** `\x04rrggbb`, which is not mIRC's own but travels with it. */
 function readHex(
   text: string,
   at: number,
@@ -269,9 +199,7 @@ function nearestCode(hex: string): number {
 }
 
 /* The twelve hues of the extended wheel, in its own order: red at zero, then
-   every thirty degrees. Eight are tokens outright and four are the mix of the
-   tokens either side of them, which is what makes a twelve-hue wheel out of a
-   palette that was never designed to be one. */
+ * every thirty degrees. */
 const HUES = [
   "var(--danger)",
   "color-mix(in oklab, var(--danger) 50%, var(--warning))",
@@ -287,9 +215,7 @@ const HUES = [
   "var(--nick-10)",
 ];
 
-/** How much of the hue survives in each of the six rows, and what it is cut
- * with. The middle row is the token itself, which is why a bright classic red
- * and this theme's `--danger` are the same colour. */
+/** How much of the hue survives in each of the six rows, and what it is cut with. */
 const SHADES: ((hue: string) => string)[] = [
   (hue) => `color-mix(in oklab, ${hue} 38%, var(--surface-base))`,
   (hue) => `color-mix(in oklab, ${hue} 62%, var(--surface-base))`,
@@ -299,9 +225,7 @@ const SHADES: ((hue: string) => string)[] = [
   (hue) => `color-mix(in oklab, ${hue} 54%, var(--text-primary))`,
 ];
 
-/** The sixteen that came first, as a place on the same wheel or a grey level.
- * They are placed by hand against the values mIRC drew, because the originals
- * are not evenly spaced and no formula recovers them. */
+/** The sixteen that came first, as a place on the same wheel or a grey level. */
 const CLASSIC: ({ hue: number; shade: number } | { grey: number })[] = [
   { grey: 10 }, // white
   { grey: 0 }, // black
@@ -321,8 +245,7 @@ const CLASSIC: ({ hue: number; shade: number } | { grey: number })[] = [
   { grey: 7 }, // light grey
 ];
 
-/** The eleven-step ramp the greys land on. It stops short of the surface at the
- * dark end so that the darkest grey is dim rather than gone. */
+/** The eleven-step ramp the greys land on. */
 function grey(level: number): string {
   return `color-mix(in oklab, var(--text-primary) ${30 + level * 7}%, var(--surface-base))`;
 }
@@ -343,7 +266,7 @@ export function ircColour(code: number): string | null {
   return SHADES[Math.floor((code - 16) / 12)]!(HUES[(code - 16) % 12]!);
 }
 
-export interface IrcCss {
+interface IrcCss {
   color?: string;
   background?: string;
   fontWeight?: number;
@@ -352,13 +275,7 @@ export interface IrcCss {
   textDecorationLine?: string;
 }
 
-/**
- * What a run is drawn with.
- *
- * Reverse video swaps the two colours and has to name both to do it: a run that
- * set neither is still reversible, so the defaults stand in and the surface
- * becomes the ink.
- */
+/** What a run is drawn with. */
 export function ircCss(style: IrcStyle): IrcCss {
   const css: IrcCss = {};
 
@@ -382,24 +299,7 @@ export function ircCss(style: IrcStyle): IrcCss {
   return css;
 }
 
-/**
- * The parsed line with its formatting codes turned into spans.
- *
- * Markdown is parsed first, on the raw text, because the codes are not
- * characters Markdown gives any meaning to: they pass through `parseSpans`
- * inside ordinary text spans and are picked up here. Doing it the other way
- * round would mean carrying offsets through a parser that consumes its own
- * delimiters, and there is nowhere to put them.
- *
- * State runs in document order across the whole message rather than per span,
- * so a colour opened before a `**bold**` is still open after it. That is what
- * `ircRuns` threads, and it is why this walks the tree with one cursor instead
- * of mapping over it.
- *
- * Code keeps its text and loses its codes. A fenced paste is data somebody is
- * showing, so colouring it would be the client editing what was pasted, and
- * printing the raw control bytes would be worse.
- */
+/** The parsed line with its formatting codes turned into spans. */
 export function applyIrcFormat(blocks: Block[]): Block[] {
   let style = PLAIN;
 

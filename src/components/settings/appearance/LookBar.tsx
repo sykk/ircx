@@ -8,13 +8,8 @@ import { useAppStore } from "@/store";
 /** How many changes are named before the rest are counted. */
 const NAMED = 3;
 
-/**
- * What the reader has changed about the theme in force, and the two things to
- * do about it: put the theme back, or keep the result as a theme of their own.
- *
- * Always present, so that the preview above it does not move when the first
- * change is made.
- */
+/** What the reader has changed about the theme in force, and the two things to
+ * do about it: put the theme back, or keep the result as a theme of their own. */
 export function LookBar({ theme }: { theme: Theme }) {
   const edits = useAppStore((s) => s.overrides[theme.id]);
   const lines = useAppStore((s) => s.classicEdits[theme.id]);

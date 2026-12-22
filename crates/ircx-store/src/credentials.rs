@@ -6,27 +6,15 @@ use crate::StoreError;
 const SERVICE: &str = "ircx";
 
 /// Where the upload provider's token is kept.
-///
-/// The same store as a network's SASL password, under a name no network can
-/// take: an id is 32 hex characters, so nothing generated can equal this.
 pub(crate) const UPLOAD_PROVIDER: &str = "upload-provider";
 
 /// Where a channel's key is kept, under a name no network can take for the
-/// reason `UPLOAD_PROVIDER` cannot be taken: an id is 32 hex characters, and
-/// this carries a colon.
-///
-/// The channel is lowercased rather than folded by the network's casemapping,
-/// which this layer does not know. Two channels differing only in the case of
-/// `[`, `]`, `\` or `~` would share an entry under rfc1459 rules; they are the
-/// same channel on most networks and nowhere near common enough to carry the
-/// casemapping down here for.
+/// reason `UPLOAD_PROVIDER` cannot be taken.
 pub(crate) fn channel_key(network: &str, channel: &str) -> String {
     format!("channel-key:{network}:{}", channel.to_lowercase())
 }
 
-/// Where one of a plugin's secret settings is kept. A plugin id and a setting
-/// key are both lowercase letters, digits and hyphens, so the colons keep two
-/// plugins' entries apart and nothing generated for a network can equal one.
+/// Where one of a plugin's secret settings is kept.
 pub(crate) fn plugin_secret(plugin: &str, key: &str) -> String {
     format!("plugin-secret:{plugin}:{key}")
 }

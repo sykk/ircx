@@ -12,11 +12,9 @@ export type PartId =
 interface Part {
   id: PartId;
   name: string;
-  /** What draws this part in the preview. The markers are the timeline's own,
-   * since the preview is the timeline's own rows. */
+  /** What draws this part in the preview. */
   selector: string;
-  /** The tokens it is drawn in, by kind of theme. One the theme in force does
-   * not define is passed over. */
+  /** The tokens it is drawn in, by kind of theme. */
   modern: readonly string[];
   classic: readonly string[];
 }
@@ -119,18 +117,10 @@ export function partTokens(id: PartId, modern: boolean): readonly string[] {
   return part === undefined ? [] : modern ? part.modern : part.classic;
 }
 
-/** How far outside a part a click still counts as on it. A spine is three
- * pixels wide, which nobody can hit. */
+/** How far outside a part a click still counts as on it. */
 const REACH = 4;
 
-/**
- * The part under a point, and the box it is drawn in.
- *
- * Found by measuring rather than by asking the document what is there: the
- * sample is inert, and hit testing passes over inert elements. Parts nest (a
- * nickname sits in a line, which sits in the conversation), so the smallest box
- * around the point is the one the reader is pointing at.
- */
+/** The part under a point, and the box it is drawn in. */
 export function partAt(
   root: HTMLElement,
   x: number,

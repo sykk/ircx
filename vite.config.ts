@@ -6,11 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL(".", import.meta.url));
 
-/**
- * The port comes from `devUrl`, which is the address Tauri bakes into the
- * binary. It used to be written out here as well, and in `src-tauri/src/lib.rs`
- * a third time; #233 is what three copies of one number cost.
- */
+/** The port comes from `devUrl`, which is the address Tauri bakes into the binary. */
 function devPort(): number {
   const conf = JSON.parse(readFileSync(new URL("./src-tauri/tauri.conf.json", import.meta.url), "utf8"));
   const port = Number(new URL(conf.build.devUrl).port);
@@ -20,15 +16,7 @@ function devPort(): number {
   return port;
 }
 
-/**
- * Names the checkout this server is serving, on every response.
- *
- * A fixed port means a second checkout's server answers on the address this one
- * expects, and the window that comes up is built from somebody else's working
- * tree — right down to connecting and drawing a conversation. That is worse
- * than a blank window because nothing about it looks wrong. The Rust side
- * compares this header against its own root and refuses. #233.
- */
+/** Names the checkout this server is serving, on every response. */
 function namesItsRoot(): Plugin {
   return {
     name: "ircx-names-its-root",

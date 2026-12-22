@@ -3,7 +3,7 @@ import type { StoredLayout } from "@/store/types";
 
 const STORAGE_KEY = "ircx.shell.view";
 
-export interface ViewState {
+interface ViewState {
   sidebarWidth: number;
   /** Null until somebody drags the member list's edge; it sizes itself to its
    * longest name until then. */
@@ -26,9 +26,7 @@ export function loadViewState(): ViewState | null {
 
   return {
     sidebarWidth,
-    // Read on its own for the same reason the layout is: an entry written
-    // before the roster could be dragged carries no width, and that is not a
-    // reason to throw away the sidebar stored beside it.
+    // Read on its own for the same reason the layout is.
     rosterWidth: typeof parsed.rosterWidth === "number" ? parsed.rosterWidth : null,
     collapsedNetworks: collapsedNetworks.filter((id) => typeof id === "string"),
     pinnedNetworks: Array.isArray(parsed.pinnedNetworks)
@@ -43,11 +41,7 @@ export function loadViewState(): ViewState | null {
   };
 }
 
-/**
- * Merges over what is already stored rather than replacing it. The layout is
- * only known once a pane is open, so a write before then says nothing about it
- * — and a write that replaced the whole entry would be saying it is gone.
- */
+/** Merges over what is already stored rather than replacing it. */
 export function saveViewState(patch: Partial<ViewState>): void {
   localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...read(), ...patch }));
 }

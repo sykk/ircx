@@ -1,5 +1,4 @@
-/// What CTCP VERSION answers with. The semver is the crate version; the suffix
-/// is whatever commit the binary was built from.
+/// What CTCP VERSION answers with.
 pub fn version_reply() -> String {
     format!(
         "ircx {}+{} - https://github.com/sykk/ircx",

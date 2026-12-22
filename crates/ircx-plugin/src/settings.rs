@@ -1,13 +1,5 @@
-//! A plugin's settings: fields it declares in its manifest, which ircx draws
-//! on the plugins page and the user fills in.
-//!
-//! The plugin never draws anything and never writes a value. It declares the
-//! fields, the host draws them, and the plugin reads what the user entered
-//! through `config-get`. Ordinary values are kept in `settings.json` beside
-//! the plugin, which the host writes and the plugin cannot reach, so a plugin
-//! cannot change its own settings behind the user's back. A `secret` is kept
-//! in the operating system's keyring under the plugin's id, never in a file,
-//! and a plugin reads one only if it was granted `use-secrets`.
+//! A plugin's settings: fields it declares in its manifest, which ircx draws on
+//! the plugins page and the user fills in.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
@@ -31,7 +23,7 @@ pub const MAX_SECRET: usize = 8192;
 /// One field the plugin asks the user to fill in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingSpec {
-    /// What the plugin asks `config-get` for. Shaped like a command name.
+    /// What the plugin asks `config-get` for.
     pub key: String,
     pub label: String,
     /// A line under the field, for what the label cannot say.
@@ -48,17 +40,12 @@ pub enum SettingKind {
     Text {
         #[serde(default)]
         default: Option<String>,
-        /// The field holds an address, and the plugin may send requests to
-        /// its host once the user has entered one: for a service the user
-        /// chooses, such as their own upload server, which no manifest can
-        /// name in advance. Entering the address is the grant, so the field
-        /// only takes an `https://` URL, and `network-requests` must still
-        /// be granted.
+        /// The field holds an address, and the plugin may send requests to its
+        /// host once the user has entered one.
         #[serde(default)]
         reach: bool,
     },
-    /// A password, token or key. Kept in the keyring, never shown again once
-    /// entered, and read only with `use-secrets`.
+    /// A password, token or key.
     Secret,
     Toggle {
         #[serde(default)]
@@ -107,9 +94,7 @@ impl SettingSpec {
     }
 
     /// Checks a value the user entered and returns it as it is kept: a toggle
-    /// as `true` or `false`, a number in its shortest form. The page draws
-    /// fields that cannot produce most of these, and this is the floor under
-    /// it, because a value from the window is input like any other.
+    /// as `true` or `false`, a number in its shortest form.
     pub fn accept(&self, value: &str) -> Result<String, SettingError> {
         let label = &self.label;
         match &self.kind {
@@ -258,8 +243,7 @@ pub(crate) fn check(settings: &[SettingSpec]) -> Result<(), ManifestError> {
 }
 
 /// The host of an address a `reach` field may hold, or `None` when it is not
-/// one: only `https://`, because the user is choosing where their files and
-/// credentials go, and a plain-text address would send them in the clear.
+/// one.
 pub(crate) fn reached_host(value: &str) -> Option<String> {
     value
         .starts_with("https://")
@@ -272,10 +256,8 @@ fn number(n: f64) -> String {
     format!("{n}")
 }
 
-/// Keeps only the values the manifest still declares, and only those it
-/// would accept now. A setting removed or narrowed by a new version of the
-/// plugin is forgotten rather than handed over in a shape it no longer
-/// expects.
+/// Keeps only the values the manifest still declares, and only those it would
+/// accept now.
 pub(crate) fn kept(
     settings: &[SettingSpec],
     values: BTreeMap<String, String>,
@@ -326,8 +308,7 @@ pub enum SettingError {
 }
 
 /// Where a plugin's secrets are kept: the operating system's keyring, in the
-/// app. Handed in, because the keyring belongs to `ircx-store`, and this crate
-/// only ever asks for one plugin's entries by that plugin's id.
+/// app.
 pub trait Secrets: Send + Sync {
     fn get(&self, plugin: &str, key: &str) -> Result<Option<String>, String>;
     fn set(&self, plugin: &str, key: &str, value: &str) -> Result<(), String>;
@@ -336,9 +317,7 @@ pub trait Secrets: Send + Sync {
 
 pub type SecretStore = Arc<dyn Secrets>;
 
-/// For a host with nowhere to keep a secret. Reading finds nothing and
-/// keeping one is refused, so a secret field says it cannot be saved rather
-/// than pretending to.
+/// For a host with nowhere to keep a secret.
 pub fn no_secrets() -> SecretStore {
     struct Nowhere;
     impl Secrets for Nowhere {
@@ -383,15 +362,13 @@ pub fn memory_secrets() -> SecretStore {
 }
 
 /// What a running plugin reads its settings from: what it declared, what the
-/// user entered, and the keyring for its secrets. A snapshot, because the
-/// runtime starts the plugin again whenever a value changes.
+/// user entered, and the keyring for its secrets.
 #[derive(Clone)]
 pub struct Settings {
     pub plugin: String,
     pub specs: Vec<SettingSpec>,
     pub values: BTreeMap<String, String>,
-    /// Which secrets the user entered. One not named here is not asked for:
-    /// there is nothing to read, and asking could put a prompt on screen.
+    /// Which secrets the user entered.
     pub secrets_set: BTreeSet<String>,
     pub secrets: SecretStore,
 }
@@ -412,9 +389,8 @@ impl Settings {
         self.specs.iter().find(|spec| spec.key == key)
     }
 
-    /// Whether `host` is the host of an address the user entered in a
-    /// `reach` field. A default does not count: the user has to have typed
-    /// it, or the manifest would be naming hosts by another route.
+    /// Whether `host` is the host of an address the user entered in a `reach`
+    /// field.
     pub(crate) fn reaches_host(&self, host: &str) -> bool {
         self.specs.iter().filter(|spec| spec.reaches()).any(|spec| {
             self.values
@@ -573,9 +549,8 @@ mod tests {
         })
     }
 
-    /// Entering an address is a grant, so an address field takes only one
-    /// that names a host over https: a plain `http://` one would send files
-    /// and tokens in the clear, and anything else names no host at all.
+    /// Entering an address is a grant, so an address field takes only one that
+    /// names a host over https.
     #[test]
     fn an_address_field_takes_only_an_https_address() {
         let field = address();
@@ -594,9 +569,7 @@ mod tests {
         }
     }
 
-    /// The host the user typed is reachable, and only that one: the
-    /// default is the manifest's choice, and a manifest names its hosts in
-    /// `hosts`, where the install dialogue shows them.
+    /// The host the user typed is reachable, and only that one.
     #[test]
     fn only_an_address_the_user_entered_reaches_its_host() {
         let mut settings = Settings {

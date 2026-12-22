@@ -34,8 +34,7 @@ import { Control, Segments } from "./lookFields";
 import { Preview } from "./Preview";
 import { PREVIEW_TARGET } from "./previewChannel";
 
-/** What each line is shown saying. Most of these events are not in the sample
- * conversation, so each is drawn beside its own editor. */
+/** What each line is shown saying. */
 const EXAMPLES: readonly { event: ClassicEvent; fields: Partial<Record<ClassicField, string>> }[] = [
   { event: "action", fields: { nick: "mira", mode: " ", text: "tries it on staging" } },
   { event: "notice", fields: { nick: "alex", mode: "@", text: "restarting in five minutes" } },
@@ -70,12 +69,7 @@ const MARKERS: readonly { id: ClassicMarker; name: string }[] = [
 
 const DEFAULT_COLUMN = 12;
 
-/**
- * How a classic theme writes its lines, piece by piece.
- *
- * What it edits is the same `classic` section a theme.json holds, so a look
- * saved from here is a theme anybody could have written by hand.
- */
+/** How a classic theme writes its lines, piece by piece. */
 export function LineBuilder({
   theme,
   classic: base,

@@ -12,7 +12,7 @@ impl App {
         let session = SessionConfig::from_network(network.clone(), &config, password);
 
         // Spawning under the guard keeps two concurrent connects from leaving
-        // an orphaned connection task behind. `spawn_network` does not await.
+        // an orphaned connection task behind.
         let mut networks = self.guard();
         if networks
             .get(network)
@@ -35,11 +35,7 @@ impl App {
         Ok(())
     }
 
-    /// Stopping something already stopped is not an error. A network that keeps
-    /// failing alternates between `Failed` and `Reconnecting`, so a user asking
-    /// it to stop may well press at a moment when the handle has already gone —
-    /// and answering "not connected" to somebody trying to disconnect reads as
-    /// a refusal rather than as the thing they wanted.
+    /// Stopping something already stopped is not an error.
     pub async fn disconnect(
         &self,
         network: &NetworkId,
@@ -93,11 +89,7 @@ impl App {
     {
         let sender = self.require(network)?;
         let (reply, answer) = oneshot::channel();
-        // One deadline over the enqueue and the answer together. The inbox
-        // holds 64 commands, and a session that has stopped draining it —
-        // wedged behind the store mutex during an export, say — left the send
-        // itself blocking with no bound: the timeout started only after the
-        // enqueue, which was the part that hung.
+        // One deadline over the enqueue and the answer together.
         let asked = async {
             sender
                 .send(command(reply))
@@ -114,14 +106,6 @@ impl App {
     /// The same, for a command the session cannot answer on its own: it puts
     /// the request on the wire and parks the reply until the server's own
     /// answer comes back.
-    ///
-    /// Two deadlines rather than `ask`'s one, because the halves are deadlines
-    /// on different things. The enqueue is the session taking the command and
-    /// keeps `REPLY_TIMEOUT`; the answer is a network round trip, and holding
-    /// it to five seconds is what reported a slow server as a session that had
-    /// stopped taking commands (#491). Passing the round trip's deadline is
-    /// `None` rather than an error: nothing failed, and the answer may still
-    /// arrive.
     pub async fn ask_server<T, F>(
         &self,
         network: &NetworkId,
@@ -141,8 +125,7 @@ impl App {
     }
 
     /// The waiting half of `ask_server`, apart from the asking half so that a
-    /// test can hold the other end: the session only parks a reply for a
-    /// request that reached a server, and there is no server in a unit test.
+    /// test can hold the other end.
     pub(super) async fn answered_in_time<T>(
         &self,
         network: &NetworkId,
@@ -241,12 +224,7 @@ impl App {
         self.guard().get(network).map(NetworkHandle::commands)
     }
 
-    /// Every running network's transfers. Asked for rather than pushed: the
-    /// events carry each change while the window is up, and this is what a
-    /// window that has just been reloaded has missed.
-    ///
-    /// A network that does not answer is left out rather than failing the
-    /// call — the answer is a list, and a short list beats none.
+    /// Every running network's transfers.
     #[cfg(feature = "dcc")]
     pub async fn transfers(&self) -> Vec<Transfer> {
         let senders: Vec<mpsc::Sender<SessionCommand>> =

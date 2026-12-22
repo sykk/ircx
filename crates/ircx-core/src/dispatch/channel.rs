@@ -4,10 +4,6 @@ use super::*;
 
 impl SessionState {
     /// Closes a conversation and forgets it, so a restart does not reopen it.
-    ///
-    /// The window has had this since #121, by right-clicking the sidebar row;
-    /// #158 is that the typed form was offered by the palette and did not
-    /// exist. Naming one is for closing a conversation you are not looking at.
     pub(super) fn cmd_close_here(&mut self, target: &str, args: &str) -> CommandOutcome {
         let named = args.split_whitespace().next().unwrap_or(target);
         if named == SERVER_TARGET {
@@ -49,12 +45,6 @@ impl SessionState {
     }
 
     /// `+o`, `-o`, `+v`, `-v` for each name given.
-    ///
-    /// One `MODE` per name rather than the several a server would take at
-    /// once. How many that is is `MODES` in `ISUPPORT`, which this client does
-    /// not read, and the number below it is three — so a line packing four
-    /// would be refused on the servers that say the least about themselves.
-    /// Two lines that work beat one that might not.
     pub(super) fn cmd_status(
         &mut self,
         target: &str,
@@ -76,10 +66,6 @@ impl SessionState {
     }
 
     /// Bans, lifts them, and with no argument asks who is banned.
-    ///
-    /// The bare form is the question `/ignore` answers the same way, and the
-    /// server answers it: `MODE #channel +b` with nothing after it is how the
-    /// list is asked for, and the reply already draws.
     pub(super) fn cmd_ban(&mut self, target: &str, args: &str, adding: bool) -> CommandOutcome {
         let usage = match adding {
             true => "/ban [nick|mask]...",
@@ -107,7 +93,6 @@ impl SessionState {
     }
 
     /// The ban goes first, so the door is shut before they are put through it.
-    /// The other order is a race the kicked party can win.
     pub(super) fn cmd_kickban(&mut self, target: &str, args: &str) -> CommandOutcome {
         if !self.isupport.is_channel(target) {
             return CommandOutcome::Rejected("`/kickban` only works in a channel".into());
@@ -125,11 +110,6 @@ impl SessionState {
     }
 
     /// Asks who is in a channel and draws the answer.
-    ///
-    /// The member list beside the conversation is the same fact continuously,
-    /// so this is not how anybody finds out who is here. What it is for is the
-    /// two lists disagreeing: this asks the server again and writes down what
-    /// it said, which is the only way to see that they have.
     pub(super) fn cmd_names(&mut self, target: &str, args: &str) -> CommandOutcome {
         let channel = match self.isupport.is_channel(args) {
             true => args.to_string(),
@@ -144,11 +124,6 @@ impl SessionState {
     }
 
     /// Leaves and rejoins, which is what clears a mode somebody set on you.
-    ///
-    /// No key is sent, the same as the rejoin after a reconnect: this client
-    /// does not keep the one a channel was joined with, so a `+k` channel is
-    /// left rather than cycled. That is a gap in both paths and is not this
-    /// command's to close.
     pub(super) fn cmd_cycle(&mut self, target: &str, args: &str) -> CommandOutcome {
         let channel = match self.isupport.is_channel(args) {
             true => args.to_string(),
@@ -166,8 +141,7 @@ impl SessionState {
         CommandOutcome::Handled
     }
 
-    /// Asks to be let into a channel. Named explicitly, because knocking is
-    /// what you do at one you are not in.
+    /// Asks to be let into a channel.
     pub(super) fn cmd_knock(&mut self, args: &str) -> CommandOutcome {
         let (channel, reason) = args.split_once(' ').unwrap_or((args, ""));
         if !self.isupport.is_channel(channel) {
@@ -240,7 +214,7 @@ impl SessionState {
 
     /// A pattern is worth passing on: it is the difference between the handful
     /// of channels somebody is looking for and the twenty thousand a network
-    /// has. What comes back is collected rather than printed — see #125.
+    /// has.
     pub(super) fn cmd_list(&mut self, args: &str) -> CommandOutcome {
         match args.is_empty() {
             true => self.send_command("LIST", &[]),

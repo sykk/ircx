@@ -1,11 +1,4 @@
-/* The chord table and the event-to-chord normalisation the dispatcher uses.
- *
- * Bindings are data so that M4 themes and plugins can add or replace entries
- * without touching `useHotkeys`. A chord is written modifiers-first in the
- * order Mod, Ctrl, Alt, Shift, then the key: `Mod+Shift+M`, `Alt+ArrowUp`.
- * `Mod` is Cmd on macOS and Ctrl everywhere else; write `Ctrl` only when you
- * mean the physical Control key on a Mac too.
- */
+/* The chord table and the event-to-chord normalisation the dispatcher uses. */
 
 export type ActionId =
   | "palette.toggle"
@@ -31,10 +24,9 @@ export type ActionId =
 export interface Binding {
   chord: string;
   action: ActionId;
-  /** Passed to the handler. `target.jump` uses it as a 1-based position. */
+  /** Passed to the handler. */
   arg?: number;
-  /** Fire even when focus is in a composer, search box, or other text entry.
-   * Off by default: Ctrl+1 must not switch channels mid-sentence. */
+  /** Fire even when focus is in a composer, search box, or other text entry. */
   whenTyping?: boolean;
   description: string;
 }
@@ -42,15 +34,10 @@ export interface Binding {
 export const DEFAULT_BINDINGS: readonly Binding[] = [
   { chord: "Mod+K", action: "palette.toggle", whenTyping: true, description: "Command palette" },
   { chord: "Mod+F", action: "search.open", whenTyping: true, description: "Search current target" },
-  // The chord every desktop client puts its preferences on. Fires while
-  // typing, as the palette does: it opens a second window rather than taking
-  // anything over, so a message half written is still there afterwards.
+  // The chord every desktop client puts its preferences on.
   { chord: "Mod+,", action: "settings.open", whenTyping: true, description: "Settings" },
   { chord: "Mod+Shift+M", action: "roster.toggle", description: "Toggle member list" },
-  // Fires while typing, unlike the member list beside it. This one is reached
-  // while reading a channel that has gone busy, which is exactly when the
-  // composer holds the caret; two modifiers and a letter cannot arrive in the
-  // middle of a message by accident.
+  // Fires while typing, unlike the member list beside it.
   { chord: "Mod+Shift+N", action: "timeline.nickEveryLine", whenTyping: true, description: "Nickname on every line" },
   { chord: "Mod+Shift+U", action: "timeline.unread", whenTyping: true, description: "Unread messages" },
   { chord: "Mod+Shift+H", action: "timeline.nextMention", whenTyping: true, description: "Next mention" },
@@ -61,9 +48,7 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   { chord: "Mod+W", action: "pane.close", whenTyping: true, description: "Close pane" },
 
   // These two walked the target list before there were panes, and still do
-  // while there is one pane. Once the window is split, moving between the panes
-  // is the more immediate need; target walking keeps the numbered jumps, the
-  // unread chords and the palette.
+  // while there is one pane.
   { chord: "Alt+ArrowUp", action: "pane.previous", whenTyping: true, description: "Previous pane, or previous target when unsplit" },
   { chord: "Alt+ArrowDown", action: "pane.next", whenTyping: true, description: "Next pane, or next target when unsplit" },
   { chord: "Alt+Shift+ArrowUp", action: "target.previousUnread", whenTyping: true, description: "Previous unread" },
@@ -86,7 +71,7 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
 
 const MODIFIERS = ["Mod", "Ctrl", "Meta", "Alt", "Shift"] as const;
 
-export const isMac =
+const isMac =
   typeof navigator !== "undefined" &&
   /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 
@@ -101,9 +86,8 @@ export function normalizeChord(chord: string): string {
 
 export function chordFor(event: KeyboardEvent, mac = isMac): string {
   const parts: string[] = [];
-  // Cmd and Ctrl are distinct keys on a Mac, so only one of them is `Mod`
-  // there and the other stays literal. Listing both keeps `Mod+K` from
-  // firing on Ctrl+Cmd+K.
+  // Cmd and Ctrl are distinct keys on a Mac, so only one of them is `Mod` there
+  // and the other stays literal.
   if (mac) {
     if (event.metaKey) parts.push("Mod");
     if (event.ctrlKey) parts.push("Ctrl");
@@ -118,7 +102,7 @@ export function chordFor(event: KeyboardEvent, mac = isMac): string {
 }
 
 /** `event.key` carries the composed character, which Alt mangles on macOS
- * (Alt+1 arrives as `¡`). The physical key is what a chord names. */
+ * (Alt+1 arrives as `¡`). */
 function eventKey(event: KeyboardEvent): string {
   const code = event.code;
   if (code.startsWith("Key")) return code.slice(3);
@@ -135,8 +119,7 @@ function canonicalKey(key: string): string {
   return NAMED_KEYS[key.toLowerCase()] ?? key;
 }
 
-/** So a plugin may write `alt+arrowup` and land on the same entry as
- * `Alt+ArrowUp`. Anything absent here keeps the spelling it was given. */
+/** So a plugin may write `alt+arrowup` and land on the same entry as `Alt+ArrowUp`. */
 const NAMED_KEYS: Record<string, string> = Object.fromEntries(
   [
     "ArrowUp",

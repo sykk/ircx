@@ -40,8 +40,7 @@ impl Backoff {
         Self::with_jitter(policy, random_unit())
     }
 
-    /// Same as `new` with the randomness supplied by the caller. The source
-    /// returns a value in `0.0..=1.0`; 0.5 is the unjittered delay.
+    /// Same as `new` with the randomness supplied by the caller.
     pub fn with_jitter(
         policy: BackoffPolicy,
         jitter: impl FnMut() -> f64 + Send + 'static,
@@ -58,8 +57,7 @@ impl Backoff {
         self.connected_at = Some(Instant::now());
     }
 
-    /// How long to wait before the next attempt. Each call advances the
-    /// sequence, so call it once per attempt.
+    /// How long to wait before the next attempt.
     pub fn next_delay(&mut self) -> Duration {
         if let Some(since) = self.connected_at.take() {
             if since.elapsed() >= self.policy.reset_after {

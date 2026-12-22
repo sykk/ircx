@@ -23,15 +23,7 @@ pub async fn load_history_around(
         .map_err(describe)
 }
 
-/// The page behind what the archive holds, from the server. Answers whether
-/// another may be behind it, or that the server has not said yet; the messages
-/// arrive as `messagesAppended` on their way through the archive, the same as
-/// any other history.
-///
-/// `ask` is the caller's own name for this request, and comes back on the batch
-/// that answers it. The answer outlives the deadline this waits on — a reader
-/// who gave up and asked again has two of these outstanding, and only the batch
-/// says which is which (#540).
+/// The page behind what the archive holds, from the server.
 #[tauri::command]
 pub async fn page_back(
     app: State<'_, App>,

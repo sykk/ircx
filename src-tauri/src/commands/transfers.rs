@@ -3,8 +3,6 @@
 use super::*;
 
 /// Where received files land and what this client can say about reaching it.
-/// Absent from the store until a page changes something, because the default
-/// download directory is the operating system's answer rather than a value.
 #[tauri::command]
 pub async fn transfer_settings(
     handle: tauri::AppHandle,
@@ -26,15 +24,13 @@ pub async fn set_transfer_settings(
         .map_err(describe)
 }
 
-/// Every network's transfers. What a window that has just been reloaded reads
-/// to catch up; everything after that arrives as events.
+/// Every network's transfers.
 #[tauri::command]
 pub async fn list_transfers(app: State<'_, App>) -> Result<Vec<Transfer>, String> {
     Ok(app.transfers().await)
 }
 
-/// Offers a file to one person. Answers with the transfer, which is waiting
-/// for them to accept — nothing has been read off the disk yet.
+/// Offers a file to one person.
 #[tauri::command]
 pub async fn offer_file(
     handle: tauri::AppHandle,
@@ -62,9 +58,7 @@ pub async fn offer_file(
     .await?
 }
 
-/// Takes an offer. `path` is a name the user chose in a save dialog; without
-/// one the file lands in the download directory under the name it was offered
-/// as, numbered if that name is taken.
+/// Takes an offer.
 #[tauri::command]
 pub async fn accept_transfer(
     handle: tauri::AppHandle,

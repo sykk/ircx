@@ -3,9 +3,7 @@ import type { ChatView, Layout, SplitDirection, StoredLayout, ViewId } from "./t
 /** An even split, and what a node with no ratio of its own is worth. */
 export const EVEN_SPLIT = 0.5;
 
-/** Smallest share a split will leave either side. A pane narrower than this is
- * a divider with a sliver behind it rather than a conversation; the roster
- * alone is 208px. */
+/** Smallest share a split will leave either side. */
 const MIN_SHARE = 0.15;
 
 /** Which child a step in a path names: 0 is the first, 1 is the second. */
@@ -15,12 +13,7 @@ export function ratioOf(node: Layout): number {
   return node.type === "split" ? (node.ratio ?? EVEN_SPLIT) : EVEN_SPLIT;
 }
 
-/**
- * Sets one split's ratio, addressed by the path taken to reach it from the
- * root. Splits carry no id — they are made and unmade by splitting and closing
- * panes rather than named — so where a split is in the tree is what identifies
- * it, and that is what the component drawing the divider already knows.
- */
+/** Sets one split's ratio, addressed by the path taken to reach it from the root. */
 export function setRatio(layout: Layout, path: SplitPath, ratio: number): Layout {
   if (layout.type !== "split") return layout;
   if (path.length === 0) {
@@ -38,18 +31,7 @@ export function setRatio(layout: Layout, path: SplitPath, ratio: number): Layout
   };
 }
 
-/**
- * How many pane-widths of room a subtree needs side by side.
- *
- * A row split divides its width between its children, so what it needs is
- * their sum; a column split stacks its children on the same width, so what it
- * needs is the wider of the two. Multiplied by `MIN_PANE_PX` in `PaneTree`,
- * this is what keeps a pane three splits deep from being squeezed to nothing:
- * each split's own 280px floor only ever looked at its immediate children, so
- * a pane nested under two more splits than the one enforcing it could still
- * end up far narrower than 280px even though every individual divider was
- * honouring its own floor.
- */
+/** How many pane-widths of room a subtree needs side by side. */
 export function widthDemand(layout: Layout): number {
   if (layout.type === "view") return 1;
   const [left, right] = layout.children;
@@ -58,17 +40,14 @@ export function widthDemand(layout: Layout): number {
     : Math.max(widthDemand(left), widthDemand(right));
 }
 
-/** Depth-first left-to-right, which is what `viewOrder` holds. A subtree's
- * views are therefore contiguous in it, so a pane's neighbour in that order is
- * always a pane it shares a split with. */
+/** Depth-first left-to-right, which is what `viewOrder` holds. */
 export function paneOrder(layout: Layout | null): ViewId[] {
   if (!layout) return [];
   if (layout.type === "view") return [layout.id];
   return [...paneOrder(layout.children[0]), ...paneOrder(layout.children[1])];
 }
 
-/** Puts `added` beside `id` in its own split, leaving every other pane where it
- * was. Returns the tree unchanged when `id` is not in it. */
+/** Puts `added` beside `id` in its own split, leaving every other pane where it was. */
 export function splitLeaf(
   layout: Layout,
   id: ViewId,
@@ -88,10 +67,7 @@ export function splitLeaf(
   return layout;
 }
 
-/**
- * Writes the tree down as the conversations it holds. Returns null for a pane
- * whose view has gone, which collapses its split the way closing one does.
- */
+/** Writes the tree down as the conversations it holds. */
 export function toStored(
   layout: Layout,
   views: Record<ViewId, ChatView>,
@@ -109,14 +85,7 @@ export function toStored(
   return { ...layout, children: [first, second] };
 }
 
-/**
- * Reads the tree back, keeping only the panes whose conversation is still
- * there. `exists` is asked once per leaf; a split that loses one child is
- * replaced by the other, and one that loses both goes with them.
- *
- * Null means there is nothing to restore, which is the state a first launch is
- * already in.
- */
+/** Reads the tree back, keeping only the panes whose conversation is still there. */
 export function fromStored(
   stored: StoredLayout,
   exists: (network: string, target: string) => boolean,
@@ -133,9 +102,7 @@ export function fromStored(
   return { ...stored, children: [first, second] };
 }
 
-/** Turns a stored tree into a live one, asking `open` for the view each pane
- * gets. Depth-first left-to-right, the walk `paneOrder` takes, so panes are
- * opened in the order they are read. */
+/** Turns a stored tree into a live one, asking `open` for the view each pane gets. */
 export function openStored(
   stored: StoredLayout,
   open: (pane: Extract<StoredLayout, { type: "view" }>) => ViewId,
@@ -147,14 +114,9 @@ export function openStored(
   };
 }
 
-/**
- * A split holds exactly two children, so removing one leaves the other with no
- * sibling to divide from: the split collapses and the survivor takes its place.
- * Without that, closing a pane would leave a divider around a single pane and
- * the next split would nest under an empty one.
- *
- * Returns null when the last pane was removed, which the caller refuses.
- */
+/** A split holds exactly two children, so removing one leaves the other with no
+ * sibling to divide from: the split collapses and the survivor takes its
+ * place. */
 export function removeLeaf(layout: Layout, id: ViewId): Layout | null {
   if (layout.type === "view") return layout.id === id ? null : layout;
 

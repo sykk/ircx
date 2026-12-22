@@ -2,8 +2,7 @@ use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use ircx_ipc::SaslMechanism;
 
-/// Longest `AUTHENTICATE` argument. A shorter one ends the payload, which is
-/// what the incoming side reads too.
+/// Longest `AUTHENTICATE` argument.
 pub const CHUNK: usize = 400;
 
 pub fn mechanism_token(mechanism: SaslMechanism) -> &'static str {
@@ -22,11 +21,6 @@ pub fn plain_payload(account: &str, password: &str) -> String {
 }
 
 /// Splits an encoded payload into `AUTHENTICATE` arguments.
-///
-/// A chunk shorter than 400 bytes is what tells the server the payload ended,
-/// so a payload that is an exact multiple of 400 — or empty, as EXTERNAL is —
-/// needs a trailing `+` or the exchange hangs waiting for a chunk that is
-/// never coming.
 pub fn chunks(payload: &str) -> Vec<String> {
     let mut lines: Vec<String> = payload
         .as_bytes()
@@ -39,8 +33,7 @@ pub fn chunks(payload: &str) -> Vec<String> {
     lines
 }
 
-/// A server that advertised `sasl=` names the mechanisms it will take. An
-/// empty value means it did not say, so anything is worth trying.
+/// A server that advertised `sasl=` names the mechanisms it will take.
 pub fn offers(advertised: Option<&str>, mechanism: SaslMechanism) -> bool {
     match advertised.filter(|list| !list.is_empty()) {
         Some(list) => list

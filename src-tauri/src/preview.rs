@@ -1,16 +1,11 @@
 //! Turning a URL the user clicked into an `Attachment` carrying a data URI.
-//!
-//! Nothing here runs unless the user asked for it. The bytes are held in
-//! memory, handed to the webview, and never written to disk.
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use ircx_ipc::{Attachment, AttachmentPreview};
 use ircx_net::http::{fetch, FetchPolicy};
 
-/// What the client can measure, which is also what it will show. SVG is absent
-/// deliberately: it is a document with scripting, not a bitmap, and it has no
-/// dimensions to read out of a header.
+/// What the client can measure, which is also what it will show.
 const ACCEPT: &str = "image/png, image/jpeg, image/gif, image/webp";
 
 pub async fn load(url: &str) -> Result<Attachment, String> {
@@ -25,9 +20,7 @@ pub async fn load(url: &str) -> Result<Attachment, String> {
 }
 
 /// The declared content type only gets a reply rejected early; what goes into
-/// the data URI is the type the bytes actually are. A server that labels HTML
-/// as a PNG does not get to put HTML in an `<img>`, and the size cap in
-/// `FetchPolicy` is what bounds a server that lies the other way.
+/// the data URI is the type the bytes actually are.
 fn build(url: &str, declared: Option<&str>, body: &[u8]) -> Result<Attachment, String> {
     if let Some(declared) = declared {
         let kind = declared.split(';').next().unwrap_or(declared).trim();
@@ -144,8 +137,7 @@ fn gif_dimensions(body: &[u8]) -> Option<(u32, u32)> {
     Some((le16(body, 6)?, le16(body, 8)?))
 }
 
-/// Walks the marker segments to the first frame header. The dimensions are not
-/// in the JFIF header, only in whichever SOF the encoder chose.
+/// Walks the marker segments to the first frame header.
 fn jpeg_dimensions(body: &[u8]) -> Option<(u32, u32)> {
     let mut at = 2;
     loop {

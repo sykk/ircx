@@ -11,16 +11,9 @@ mod channel;
 mod speech;
 
 /// What a bare `/away` says on a network that has no default of its own.
-///
-/// A reason is not optional the way `PART`'s and `QUIT`'s are: `AWAY` with an
-/// empty trailing parameter is how several servers read "back", so there is
-/// nothing to send that means away and says nothing.
 pub(crate) const DEFAULT_AWAY: &str = "Away";
 
-/// What `/help` prints. It lists `/connect` and `/disconnect` although this
-/// table answers to neither: they act on the connection rather than travelling
-/// over it, so the window performs them, and a reader asking what ircx knows
-/// does not care which layer answers.
+/// What `/help` prints.
 const HELP: &str = "\
 /join #channel [key]      join a channel
 /part [#channel] [reason] leave it
@@ -67,11 +60,6 @@ const HELP: &str = "\
 
 impl SessionState {
     /// Composer input: a slash command, or text to say in `target`.
-    ///
-    /// `reply_to` is the server `msgid` of the message being answered, which
-    /// only the arms that say something use. `/msg` and `/query` address
-    /// somebody else, so a parent staged in this conversation does not follow
-    /// them there.
     pub fn submit(
         &mut self,
         target: &str,
@@ -98,9 +86,7 @@ impl SessionState {
         (self.query(&key), self.drain())
     }
 
-    /// Keeps the key for reconnect and `/cycle`. The keyring is updated only
-    /// when the server confirms the join; a rejected key must not replace the
-    /// last one that worked.
+    /// Keeps the key for reconnect and `/cycle`.
     pub(crate) fn send_join(&mut self, channel: &str, key: Option<&str>) {
         let folded = self.fold(channel);
         match key {
@@ -119,10 +105,7 @@ impl SessionState {
     }
 
     /// The network's own default stands in for a reason nobody typed, and no
-    /// reason at all is what is sent when it has none either. `PART` and `QUIT`
-    /// are both allowed to carry nothing, and a client that supplies its own
-    /// name there — which this one did — signs everybody off with an
-    /// advertisement they did not write.
+    /// reason at all is what is sent when it has none either.
     fn send_part(&mut self, channel: &str, reason: Option<&str>) {
         let default = self.config.part_message.clone();
         match reason.or(default.as_deref()) {
@@ -182,18 +165,6 @@ impl SessionState {
 
     /// Registers an account with the network: by the capability where there is
     /// one, and by NickServ where there is not.
-    ///
-    /// `draft/account-registration` is the same act the guided Libera flow was
-    /// already performing by hand. What it changes is who knows the rules — the
-    /// server says whether it takes registrations at all, whether an account may
-    /// be named anything but the current nick, and whether it wants an email,
-    /// instead of this client holding one network's answers to those. Where the
-    /// capability is absent the message to NickServ is still what works, which
-    /// is the ordinary bargain: a missing capability reduces what is offered
-    /// rather than failing.
-    ///
-    /// Either way the SASL PLAIN login is saved, because registering an account
-    /// this client then cannot sign in with is half a job.
     pub fn register_account(
         &mut self,
         account: &str,
@@ -234,10 +205,7 @@ impl SessionState {
             return Ok(self.drain());
         }
 
-        // No capability, so the account service is the only way in. Atheme's
-        // syntax, which is what Libera and the networks like it answer; a
-        // server running something else says so in its own words and the reply
-        // is drawn like any other.
+        // No capability, so the account service is the only way in.
         if email.is_empty() {
             return Err(format!(
                 "Enter an email address for the {} account",
@@ -280,17 +248,6 @@ impl SessionState {
     }
 
     /// Silent without `message-tags`: typing is a courtesy, not an error.
-    ///
-    /// Labelled where the server will carry one, and the label is the whole of
-    /// #591: a channel that refuses the notification answers with a `404`, and
-    /// an answer that cannot be told from the answer to a message was described
-    /// to the reader as their message having been refused — twice a line,
-    /// before they had sent one. What this client labels, it can recognise.
-    ///
-    /// The cost is an `ACK` where the server has `labeled-response` and not
-    /// `echo-message`, which is the only answer a notification draws when it is
-    /// taken. Nothing is drawn for one, and it is the price of not lying about
-    /// the refusal.
     pub fn set_typing(&mut self, target: &str, active: bool) -> Vec<Action> {
         if self.caps.is_enabled("message-tags") {
             let state = if active { "active" } else { "done" };
@@ -314,13 +271,7 @@ impl SessionState {
         self.drain()
     }
 
-    /// Reacts to `message`, or takes that reaction back. `message` is a server
-    /// `msgid`; a locally minted id names nothing anyone else can resolve.
-    ///
-    /// Silent without `message-tags`, like typing above it. The sender's own
-    /// copy is emitted here rather than waited for: only `echo-message` would
-    /// bring one back, and a reaction everyone sees except the person who sent
-    /// it is worse than none.
+    /// Reacts to `message`, or takes that reaction back.
     pub fn react(&mut self, target: &str, message: &str, emoji: &str, active: bool) -> Vec<Action> {
         if self.caps.is_enabled("message-tags") {
             self.send_react(target, message, emoji, active);
@@ -328,9 +279,7 @@ impl SessionState {
         self.drain()
     }
 
-    /// The capability check belongs to the callers: `react` above is silent
-    /// without `message-tags` because nothing asked for it, while `/react`
-    /// below says why, because someone typed it.
+    /// The capability check belongs to the callers.
     fn send_react(&mut self, target: &str, message: &str, emoji: &str, active: bool) {
         if message.is_empty() || emoji.is_empty() {
             return;
@@ -446,9 +395,7 @@ impl SessionState {
         CommandOutcome::Handled
     }
 
-    /// Text typed into a tab. The first piece goes back as the optimistic copy
-    /// the caller renders; anything the split produced beyond it is appended
-    /// like any other arrival.
+    /// Text typed into a tab.
     pub(crate) fn say_here(
         &mut self,
         target: &str,
@@ -486,10 +433,7 @@ impl SessionState {
         reply_to: Option<&str>,
     ) -> Vec<ChatMessage> {
         // What the user typed names the conversation; the conversation names
-        // the message. Typing `/msg nickserv` at an open `NickServ` query would
-        // otherwise file the outgoing copy where the replies are not. #190. The
-        // line on the wire keeps what was typed: the server does its own
-        // folding, and a target it does not know is its answer to give.
+        // the message.
         let filed = self.canonical(target);
 
         let command = match kind {
@@ -557,10 +501,7 @@ impl SessionState {
             }
         }
 
-        // A line break cannot travel inside a parameter — it would end the line
-        // early and let what follows be read as another command — so each line
-        // goes as its own message. `lines` takes the CR of a paste from another
-        // window with it; IRC has no empty message, and a NUL cannot be sent.
+        // A line break cannot travel inside a parameter.
         let pieces: Vec<String> = text
             .lines()
             .map(|line| line.replace('\0', ""))
@@ -579,8 +520,7 @@ impl SessionState {
             if let Some(label) = label.clone() {
                 builder = builder.tag("label", Some(label));
             }
-            // Every piece of a split answers the same message. Tagging only the
-            // first would leave the rest looking like they answered nothing.
+            // Every piece of a split answers the same message.
             if let Some(parent) = parent {
                 builder = builder.tag("+reply", Some(parent.to_string()));
             }
@@ -589,9 +529,7 @@ impl SessionState {
 
             let mut message = self.local_message(&filed, kind, piece);
             message.reply_to = parent.map(str::to_string);
-            // Queued is not sent. The rate limiter can hold this line for the
-            // better part of a minute behind a paste, and `on_written` is what
-            // says it left — on a server that echoes and on one that does not.
+            // Queued is not sent.
             message.delivery = Delivery::Pending;
             self.track_pending(ticket, label, message.clone());
             copies.push(message);
@@ -630,8 +568,7 @@ pub(crate) const REGISTRATION: &str = "draft/account-registration";
 /// Named once, for the command and the reply handler both.
 pub(crate) const REDACTION: &str = "draft/message-redaction";
 
-/// Whether the capability's value carries this key. The value is a
-/// comma-separated list whose items are a bare key or `key=value`.
+/// Whether the capability's value carries this key.
 fn offers(value: Option<&str>, key: &str) -> bool {
     let Some(value) = value else {
         return false;
@@ -642,9 +579,7 @@ fn offers(value: Option<&str>, key: &str) -> bool {
     })
 }
 
-/// A nickname becomes the mask that bans whoever is answering to it. Anything
-/// already carrying `!`, `@` or `*` is a mask somebody wrote out, and is theirs
-/// rather than this function's to get right.
+/// A nickname becomes the mask that bans whoever is answering to it.
 fn ban_mask(argument: &str) -> String {
     match argument.contains(['!', '@', '*']) {
         true => argument.to_string(),
@@ -652,9 +587,7 @@ fn ban_mask(argument: &str) -> String {
     }
 }
 
-/// The commands ircx answers itself. A plugin cannot take one of these over:
-/// the routing in `plugins.rs` looks here first. Every name in the match in
-/// `dispatch` belongs in this list, or a plugin declaring that name steals it.
+/// The commands ircx answers itself.
 pub(crate) const BUILTIN: &[&str] = &[
     "join", "j", "part", "leave", "msg", "notice", "ctcp", "react", "unreact", "me", "query",
     "nick", "topic", "mode", "kick", "invite", "list", "whois", "whowas", "away", "ignore",
@@ -667,7 +600,7 @@ pub(crate) fn is_builtin(name: &str) -> bool {
 }
 
 /// The command and arguments in `/name args`, lowercased as `dispatch` reads
-/// them. `None` for ordinary text and for `//` — an escaped leading slash.
+/// them.
 pub(crate) fn slash_command(input: &str) -> Option<(String, &str)> {
     let rest = input.strip_prefix('/')?;
     if rest.starts_with('/') {
@@ -682,14 +615,6 @@ pub(crate) fn slash_command(input: &str) -> Option<(String, &str)> {
 
 /// A connect command that names something ircx answers itself, as composer
 /// input — or `None` for the rest, which stay protocol lines.
-///
-/// Both spellings reach the same place, because both are written: a perform
-/// list is where people paste `/msg nickserv identify …` from another client,
-/// and where they write bare `MODE syk +i` because it is a protocol line.
-///
-/// Only builtins are taken. A perform list is also where raw lines live, and
-/// sending those through `dispatch` would have it reject every command it has
-/// no arm for — which is most of IRC.
 pub(crate) fn connect_builtin(line: &str) -> Option<String> {
     let line = line.trim().trim_start_matches('/');
     let (name, _) = line.split_once(' ').unwrap_or((line, ""));

@@ -2,19 +2,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useAppStore } from "@/store";
 import { selectActiveTarget } from "@/store/selectors";
 
-/**
- * The conversation the settings pages are scoped to.
- *
- * Privacy scopes retention, export and deletion by it, and Notifications
- * scopes muting the same way. Both are asked about "this conversation", and
- * this is what that names.
- *
- * Read out of the store rather than handed over. As a second window these
- * pages had no conversations of their own and the client wrote the answer into
- * localStorage for them; a dialog is over the window that has one, so it asks.
- * It follows the reader as they move between channels, which the snapshot could
- * not: the page names what it is scoped to, and now that stays true.
- */
+/** The conversation the settings pages are scoped to. */
 export interface SettingsScope {
   network: string;
   /** The network as a reader knows it, for a page that has to say which one. */

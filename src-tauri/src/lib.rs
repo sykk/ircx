@@ -20,37 +20,25 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tokio::sync::mpsc;
 use tracing::warn;
 
-/// Room for a burst of history to queue while the pump is emitting. Core waits
-/// on a full channel rather than dropping, so this only sets how far ahead a
-/// connection may run.
+/// Room for a burst of history to queue while the pump is emitting.
 const EVENT_QUEUE: usize = 4_096;
 
 /// What the dev server said about itself, or why it could not be asked.
 #[cfg(debug_assertions)]
 #[derive(Debug)]
 enum DevServer {
-    /// Serving this checkout. The only answer that lets the window open.
+    /// Serving this checkout.
     Ours,
     /// Answering, and serving something else — a second checkout on the same
-    /// fixed port. The window would come up built from another working tree.
+    /// fixed port.
     Theirs(String),
     /// Nothing on the address at all.
     Silent,
-    /// Answering but not saying which checkout, or not askable at all. A dev
-    /// server older than this check says nothing about itself, and a check that
-    /// could not run must not be the reason the client refuses to start.
+    /// Answering but not saying which checkout, or not askable at all.
     Unknown,
 }
 
 /// Asks the dev server which checkout it is serving.
-///
-/// A hostname does not parse as a `SocketAddr`, so it is resolved first — the
-/// dev URL is a hostname, which is exactly the case that would otherwise answer
-/// "cannot tell" and let the blank window through.
-///
-/// Only the response headers are read, and only far enough to find the one
-/// `vite.config.ts` sets. Nothing here needs a body, so nothing here has to
-/// know about transfer encodings.
 #[cfg(debug_assertions)]
 fn dev_server(url: &tauri::Url, root: &std::path::Path) -> DevServer {
     use std::io::{Read, Write};
@@ -290,8 +278,6 @@ pub fn run() {
     app.run(|app, event| {
         if let RunEvent::ExitRequested { .. } = event {
             // A start that never opened an archive never managed one of these.
-            // It is sitting on a dialog saying so, and reaching for state it
-            // never had would panic on the way out.
             if let Some(app) = app.try_state::<App>() {
                 tauri::async_runtime::block_on(app.shutdown());
             }
@@ -300,17 +286,6 @@ pub fn run() {
 }
 
 /// Makes the close button mean "put ircx away" rather than "end the session".
-///
-/// The whole point of leaving an IRC client running is being there when
-/// somebody says your name, and a close button that drops every connection is
-/// the one gesture most likely to be made by accident. It only holds the window
-/// where there is a status icon to hold it in — `tray::available` is asked on
-/// every close rather than once, because the answer is what stops a hidden
-/// window from being an unreachable one.
-///
-/// Said out loud the first time it happens in a run. A window that vanishes
-/// with no explanation is indistinguishable from a client that crashed, and the
-/// reader most likely to need telling is the one who has just started it.
 fn watch_the_close_button(app: &tauri::AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
@@ -361,27 +336,6 @@ fn open_store(app: &tauri::AppHandle) -> Result<Store, Box<dyn std::error::Error
 
 /// Says why the client cannot start, on screen and on stderr, and ends it once
 /// the answer has been read.
-///
-/// An error returned from the setup hook panics inside Tauri's own `build`,
-/// before any window exists. Walked on 2026-08-01 against a profile marked one
-/// schema ahead: exit 101, and a sentence written for a person wrapped in
-/// `panicked at ... note: run with RUST_BACKTRACE=1`.
-///
-/// Getting a dialog to appear this early took three attempts, and the two that
-/// failed are why this one is shaped the way it is. `blocking_show` in setup
-/// hangs with nothing drawn: setup runs before the event loop, and a dialog
-/// with no loop to pump it never reaches the screen. Handing it to the loop
-/// with a callback drew nothing either, as long as the window was closed
-/// first — it is the only one, so closing it asks the loop to exit before the
-/// dialog is up.
-///
-/// So the window is hidden rather than closed. The loop stays alive to draw the
-/// dialog, and what it draws is not sitting in front of a client that cannot
-/// reach its own backend.
-///
-/// stderr keeps its copy. A dialog is for the person at the machine and does
-/// not survive into a log, and the launch that led here is one somebody may
-/// well be reading a log about.
 fn say_why_and_quit(app: &tauri::AppHandle, reason: &dyn std::error::Error) {
     eprintln!("ircx cannot open its archive.");
     eprintln!("  {reason}");
@@ -401,12 +355,7 @@ fn say_why_and_quit(app: &tauri::AppHandle, reason: &dyn std::error::Error) {
         .show(|_| std::process::exit(1));
 }
 
-/// The plugin library, or nothing. One that cannot be opened costs the plugins
-/// and nothing else: an unreadable folder is not a reason to lose the client.
-///
-/// The fetcher is built with a handle rather than taking one, because a plugin
-/// granted `network-requests` calls from its own thread, which is not the async
-/// runtime's and has no current handle.
+/// The plugin library, or nothing.
 fn open_plugins(app: &tauri::AppHandle, store: &Arc<Store>) -> Option<Arc<PluginRuntime>> {
     let directory = app
         .path()
@@ -430,8 +379,7 @@ mod tests {
     use std::net::TcpListener;
     use std::path::{Path, PathBuf};
 
-    /// A dev server that names `root`, for one request. `None` is one that says
-    /// nothing about itself, which is what an older one does.
+    /// A dev server that names `root`, for one request.
     fn serving(root: Option<PathBuf>) -> (tauri::Url, std::thread::JoinHandle<()>) {
         let socket = TcpListener::bind("127.0.0.1:0").expect("a port to listen on");
         let port = socket.local_addr().expect("its address").port();
@@ -453,9 +401,7 @@ mod tests {
         (url, handle)
     }
 
-    /// #187. The check has to be right about the address the binary actually
-    /// uses, and the dev URL is a hostname — the case that does not parse as a
-    /// `SocketAddr` and would otherwise wave a blank window through.
+    /// #187.
     #[test]
     fn a_hostname_is_resolved_rather_than_waved_through() {
         let root = std::env::current_dir().expect("a working directory");
@@ -478,9 +424,7 @@ mod tests {
         ));
     }
 
-    /// #233. The failure this was written for: a second checkout answering on
-    /// the fixed port, which draws a whole convincing window from the wrong
-    /// working tree.
+    /// #233.
     #[test]
     fn another_checkout_is_named_rather_than_served() {
         let (url, server) = serving(Some(PathBuf::from("/somewhere/else")));

@@ -1,9 +1,4 @@
 //! What a plugin declares about itself, and what the user granted it.
-//!
-//! A manifest is written by the plugin author and says what the plugin wants.
-//! [`Grants`] in the same shape says what the user allowed, and only the second
-//! one is ever enforced. Nothing may be granted that was not asked for, so the
-//! install dialogue and the enforcement points read from the same list.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -12,13 +7,12 @@ use serde::{Deserialize, Serialize};
 
 use crate::settings::{self, SettingSpec};
 
-/// Longest a plugin id, command name or channel may be. Ids and commands
-/// become a directory name and a `/word`, so both stay short.
+/// Longest a plugin id, command name or channel may be.
 const MAX_NAME: usize = 48;
 /// More buttons than the composer has room to offer for one plugin.
 const MAX_ACTIONS: usize = 8;
 
-/// The twelve grants documented in `docs/plugins.md`. One variant each.
+/// The twelve grants documented in `docs/plugins.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Permission {
@@ -73,8 +67,7 @@ impl Permission {
         }
     }
 
-    /// What it lets the plugin do, for the install dialogue. Written for
-    /// someone who has never heard the word capability.
+    /// What it lets the plugin do, for the install dialogue.
     pub fn summary(self) -> &'static str {
         match self {
             Self::ReadMessages => "Read the recent messages in the conversation it is used in",
@@ -113,18 +106,14 @@ impl fmt::Display for Permission {
 }
 
 /// A permission set with the two scopes that need more than a yes.
-///
-/// The same type is both the request in a manifest and the grant the user
-/// gave, so [`Grants::within`] can check one against the other.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Grants {
     #[serde(default)]
     pub permissions: BTreeSet<Permission>,
-    /// Which conversations `read-messages` and `send-messages` reach. `*` is
-    /// every one of them, and is a choice the user has to make explicitly.
+    /// Which conversations `read-messages` and `send-messages` reach.
     #[serde(default)]
     pub channels: Vec<String>,
-    /// Hosts `network-requests` may reach. Matched exactly; no wildcard.
+    /// Hosts `network-requests` may reach.
     #[serde(default)]
     pub hosts: Vec<String>,
 }
@@ -144,9 +133,7 @@ impl Grants {
         self.permissions.contains(&permission)
     }
 
-    /// Whether the plugin may read or write in `target`. Channel access is a
-    /// permission of its own, so a plugin granted `send-messages` and no
-    /// channels can send nowhere.
+    /// Whether the plugin may read or write in `target`.
     pub fn reaches(&self, target: &str) -> bool {
         self.holds(Permission::AccessChannels)
             && self
@@ -199,8 +186,7 @@ impl Grants {
         }
     }
 
-    /// Refuses a grant of anything the plugin did not ask for. The user can
-    /// always give less: fewer permissions, fewer channels, fewer hosts.
+    /// Refuses a grant of anything the plugin did not ask for.
     pub fn within(&self, requested: &Self) -> Result<(), ManifestError> {
         if let Some(extra) = self.permissions.difference(&requested.permissions).next() {
             return Err(ManifestError::NotRequested(extra.to_string()));
@@ -229,39 +215,30 @@ impl Grants {
     }
 }
 
-/// A button the plugin adds beside the composer. Declared, like a command, so
-/// the composer can draw it without starting the plugin, and drawn by the host:
-/// the plugin names it and says whether it wants files, and nothing else.
+/// A button the plugin adds beside the composer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub struct ActionSpec {
-    /// What `on-action` is told was pressed. Shaped like a command name.
+    /// What `on-action` is told was pressed.
     pub id: String,
     pub label: String,
     /// Whether pressing it first asks the user for files, which the plugin is
-    /// then handed. Needs `read-picked-files`.
+    /// then handed.
     #[serde(default)]
     pub picks_files: bool,
-    /// One of the glyphs ircx draws, by name. The plugin chooses among them
-    /// and supplies none of its own: see [`ActionIcon`].
+    /// One of the glyphs ircx draws, by name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
 }
 
 impl ActionSpec {
-    /// The glyph it is drawn with, or `None` for its label. A manifest naming
-    /// one ircx does not draw is refused at install, so this is `None` only
-    /// when it named none.
+    /// The glyph it is drawn with, or `None` for its label.
     pub fn icon(&self) -> Option<ActionIcon> {
         self.icon.as_deref().and_then(ActionIcon::named)
     }
 }
 
-/// The glyphs a composer action may be drawn with. A closed set the host
-/// draws, as a setting's kinds are: a plugin that could hand over its own
-/// image could draw a padlock or the client's own send button beside the
-/// composer, and an SVG is a document, not a picture. Growing the set is a
-/// change to ircx, not to a plugin.
+/// The glyphs a composer action may be drawn with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionIcon {
     Paperclip,
@@ -302,9 +279,7 @@ impl ActionIcon {
     }
 }
 
-/// A slash command the plugin adds. Declared here rather than discovered at
-/// load, so typing `/thing` can find the plugin that owns it without starting
-/// a runtime first.
+/// A slash command the plugin adds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CommandSpec {
     pub name: String,
@@ -319,9 +294,7 @@ pub struct Manifest {
     pub version: String,
     #[serde(default)]
     pub description: String,
-    /// The WebAssembly component, relative to the plugin's own directory. A
-    /// `.js` entry is a plugin from before the move to WebAssembly: it still
-    /// reads, so it can be listed and removed, and never runs.
+    /// The WebAssembly component, relative to the plugin's own directory.
     pub entry: String,
     #[serde(default)]
     pub commands: Vec<CommandSpec>,
@@ -344,24 +317,20 @@ pub struct Manifest {
     /// Buttons the composer draws for it.
     #[serde(default)]
     pub actions: Vec<ActionSpec>,
-    /// What the plugin asks for. What it gets is the `Grants` beside it in the
-    /// library, which the user wrote.
+    /// What the plugin asks for.
     #[serde(flatten)]
     pub requests: Grants,
 }
 
 impl Manifest {
-    /// Parses and checks a `plugin.json`. Everything a plugin says about
-    /// itself is hostile input: the id becomes a directory name and the entry
-    /// becomes a path, so both are checked before either is used.
+    /// Parses and checks a `plugin.json`.
     pub fn parse(source: &[u8]) -> Result<Self, ManifestError> {
         let manifest: Self = serde_json::from_slice(source).map_err(ManifestError::Malformed)?;
         manifest.check()?;
         Ok(manifest)
     }
 
-    /// Whether this is a JavaScript plugin from an earlier ircx. It is kept,
-    /// with its grants and data, until the user removes or replaces it.
+    /// Whether this is a JavaScript plugin from an earlier ircx.
     pub fn needs_update(&self) -> bool {
         self.entry.ends_with(".js")
     }
@@ -405,9 +374,7 @@ impl Manifest {
             ));
         }
         // Reading and sending are both scoped by `reaches`, so either one
-        // without `access-channels` reaches nothing at all. Refused here rather
-        // than granted and inert, because the install dialogue would otherwise
-        // offer the user a permission that cannot do anything once allowed.
+        // without `access-channels` reaches nothing at all.
         let scoped_to_channels = self.requests.holds(Permission::SendMessages)
             || self.requests.holds(Permission::ReadMessages)
             || self.requests.holds(Permission::AnnotateMessages)
@@ -459,8 +426,7 @@ impl Manifest {
         }
         // A secret field is only worth filling in if the plugin may read it,
         // and the permission is only worth granting if there is a secret to
-        // read. Either without the other is a manifest mistake, said at
-        // install rather than discovered as a field that does nothing.
+        // read.
         let has_secret = self.settings.iter().any(SettingSpec::is_secret);
         if has_secret && !self.requests.holds(Permission::UseSecrets) {
             return Err(ManifestError::Undeclared(
@@ -489,16 +455,7 @@ impl Manifest {
                 "declares a setting that reaches a host without asking for network-requests",
             ));
         }
-        // `*` is a channel word, not a host one. `Grants::reaches` reads it as
-        // "any" and `Grants::reaches_host` does not, deliberately — the
-        // permission the user is shown says "Fetch data from the websites it
-        // names", and a wildcard would be the opposite of naming them.
-        //
-        // Refused here rather than left to fail later. A manifest can say
-        // `"channels": ["*"]` and the shipped examples do, so `"hosts": ["*"]`
-        // is the obvious next thing to write — and it installed, granted, and
-        // then refused every request one at a time, with nothing pointing back
-        // at the manifest. #384.
+        // `*` is a channel word, not a host one.
         if self.requests.hosts.iter().any(|host| host == "*") {
             return Err(ManifestError::Undeclared(
                 "asks for network-requests with * as a host, which reaches nothing: \
@@ -529,8 +486,7 @@ fn check_name(what: &'static str, value: &str) -> Result<(), ManifestError> {
     }
 }
 
-/// The entry has to name a file inside the plugin's own directory. A path with
-/// a separator or a `..` in it is an attempt to read something else.
+/// The entry has to name a file inside the plugin's own directory.
 fn check_entry(entry: &str) -> Result<(), ManifestError> {
     let shaped = (entry.ends_with(".wasm") || entry.ends_with(".js"))
         && entry.len() <= MAX_NAME
@@ -576,12 +532,7 @@ mod tests {
         )
     }
 
-    /// `*` is a channel word. `Grants::reaches` reads it as "any" and
-    /// `Grants::reaches_host` does not — so a manifest asking for it installed,
-    /// granted, and then refused every request one at a time with nothing
-    /// pointing back at the manifest. The shipped examples all say
-    /// `"channels": ["*"]`, which is what makes it the obvious thing to write.
-    /// #384.
+    /// `*` is a channel word.
     #[test]
     fn a_wildcard_host_is_refused_at_the_manifest() {
         let refused = asking(r#"["*"]"#).expect_err("a wildcard host reaches nothing");
@@ -678,8 +629,7 @@ mod tests {
     }
 
     /// A plugin names one of the host's glyphs or none, and a name the host
-    /// does not draw is refused rather than drawn as the label: the author
-    /// asked for a picture, and a silent fallback hides the typo.
+    /// does not draw is refused rather than drawn as the label.
     #[test]
     fn an_action_icon_is_one_the_host_draws() {
         let granted = r#"["add-actions"]"#;

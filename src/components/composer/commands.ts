@@ -1,50 +1,16 @@
 import { ipc } from "@/lib/ipc";
 
-/**
- * The commands ircx knows, in one place.
- *
- * The composer's hints and the palette both read this. They each had their own
- * copy and the two had drifted: the palette offered `/connect`, `/disconnect`
- * and `/close`, which `dispatch.rs` has no arm for and rejects as unknown, and
- * neither list mentioned `/help` or `/list`, which it does have.
- *
- * `src/types/contract.test.ts` holds it against the dispatch table, so a
- * command added to one and not the other fails the build rather than the user.
- */
-/**
- * Whether what was typed carries a secret in it.
- *
- * `/oper` is the one command whose password is a positional argument, so it is
- * the one whose line must not be filed under Up. `redact` in `session.rs` keeps
- * the same line out of the raw log; the recall list is the same leak by a
- * shorter route, and a password sitting one keystroke from the composer is
- * worse than one in a log nobody opened.
- *
- * `/msg nickserv identify …` is the other shape of this and is deliberately not
- * here. It has always been recallable, the raw log already handles it by
- * sniffing the verb, and widening the recall list to match is a change to a
- * command this one did not add.
- */
+/** The commands ircx knows, in one place. */
+/** Whether what was typed carries a secret in it. */
 export function carriesACredential(input: string): boolean {
   return /^\/oper(\s|$)/i.test(input.trim());
 }
 
 export interface SlashCommand {
   name: string;
-  /**
-   * Where the command runs.
-   *
-   * Almost everything is `session`: it is typed at a conversation, reaches
-   * `dispatch.rs`, and usually leaves as a line. `connection` is the other
-   * kind — it acts on the connection rather than travelling over it, so the
-   * window performs it and nothing is sent. `/connect` could not be a session
-   * command even in principle: after a disconnect the session is gone, and
-   * there is nothing left to type at.
-   */
+  /** Where the command runs. */
   runs?: "session" | "connection";
-  /** `<>` is required and `[]` is optional. The palette reads the angle
-   * brackets to tell a command still short of an argument from one ready to
-   * run, so the convention is load-bearing rather than decorative. */
+  /** `<>` is required and `[]` is optional. */
   args: string;
   summary: string;
 }
@@ -117,8 +83,7 @@ export function usage(command: SlashCommand): string {
   return command.args === "" ? `/${command.name}` : `/${command.name} ${command.args}`;
 }
 
-/** What the window does itself, rather than sending. Returns false for
- * anything that belongs to a session, which the caller then submits as usual. */
+/** What the window does itself, rather than sending. */
 export async function runConnectionCommand(
   input: string,
   network: string,
@@ -144,19 +109,7 @@ export function matchCommands(text: string): SlashCommand[] | null {
   return matches.length > 0 ? matches : null;
 }
 
-/**
- * The one channel `input` joins, if it joins exactly one.
- *
- * A join is typed to read the channel, so the pane goes there — from the
- * composer as much as from the palette, which was the only route to a join
- * before any conversation was open and so the only place this was done. `/join`
- * elsewhere sent the line and left the reader where they were, with the channel
- * in the sidebar and nothing on screen to say it had worked.
- *
- * The name has to be a channel already: core prefixes an unprefixed one with
- * whatever the network's `CHANTYPES` starts with, which is a fact the window
- * does not hold. A join of several at once names no single channel to show.
- */
+/** The one channel `input` joins, if it joins exactly one. */
 export function channelJoinedBy(input: string): string | null {
   if (!input.startsWith("/")) return null;
   const [name = "", channel = ""] = input.slice(1).split(/\s+/);

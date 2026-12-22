@@ -2,8 +2,6 @@
 import type { PluginPermission } from "./PluginPermission";
 
 /**
- * A permission and the plain terms the install dialogue shows for it. Sent
- * from the backend rather than written into the frontend, so the wording has
- * one home: `Permission::summary` in `ircx-plugin`.
+ * A permission and the plain terms the install dialogue shows for it.
  */
 export type PluginPermissionInfo = { permission: PluginPermission, summary: string, };

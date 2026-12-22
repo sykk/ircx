@@ -9,15 +9,7 @@ import { useNetworks } from "@/store/selectors";
 import type { Network } from "@/types";
 import { AccountRegistrationForm, canRegisterAccount } from "./AccountRegistrationForm";
 
-/**
- * Every configured network, what each one is doing, and the actions available
- * for it.
- *
- * Read out of the store rather than from `list_network_configs`, which is what
- * the form reads. The store's networks carry the connection state, and a page
- * that lists connections and cannot see them change would be a worse list than
- * the sidebar's.
- */
+/** Every configured network, what each one is doing, and the actions available for it. */
 export function NetworkList({ onDone }: { onDone: () => void }) {
   const networks = useNetworks();
   const openSetup = useAppStore((s) => s.openSetup);
@@ -36,9 +28,7 @@ export function NetworkList({ onDone }: { onDone: () => void }) {
     );
   }
 
-  /** Stops a network, or starts one that is stopped. A network that keeps
-   * failing is retrying, so what somebody reaching for this wants is the loop
-   * to end — `disconnect` is tolerant of a handle that has already gone. */
+  /** Stops a network, or starts one that is stopped. */
   async function toggleConnection(network: Network) {
     setError(null);
     const running = network.status.state !== "disconnected";

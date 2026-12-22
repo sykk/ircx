@@ -9,8 +9,7 @@ export interface Density {
   name: string;
   detail: string;
   /** Null for the density the theme already states, so a theme with its own
-   * idea of comfortable keeps it. The other two are the app's, because the
-   * point of this setting is to change density without changing palette. */
+   * idea of comfortable keeps it. */
   tokens: Record<string, string> | null;
 }
 

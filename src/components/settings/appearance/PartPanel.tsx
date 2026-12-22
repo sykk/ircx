@@ -25,16 +25,13 @@ import { partTokens, type PartId } from "./parts";
 import { PREVIEW_MEMBERS } from "./previewChannel";
 import { TokenField, useTokenEdits } from "./TokenField";
 
-/** The three measurements a density states. One other than Comfortable wins
- * over an edit to any of them. */
+/** The three measurements a density states. */
 const SPACING = new Set(["--timeline-row-pad-y", "--timeline-block-gap", "--timeline-body-leading"]);
 
-/** Groups whose colours belong to one part. Any other is a colour the rest of
- * the window is drawn in as well. */
+/** Groups whose colours belong to one part. */
 const OWN_GROUPS = new Set(["Nick palette", "Unread & mention", "Classic lines"]);
 
-/** Who in the sample is drawn in a palette entry. The number says nothing about
- * which name on the left it is the colour of. */
+/** Who in the sample is drawn in a palette entry. */
 function usedBy(token: string): string | undefined {
   const nicks = PREVIEW_MEMBERS.filter((nick) => token === `--nick-${nickColorIndex(nick)}`);
   return nicks.length === 0 ? undefined : `In the sample: ${nicks.join(", ")}`;

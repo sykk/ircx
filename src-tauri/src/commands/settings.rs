@@ -2,8 +2,7 @@
 
 use super::*;
 
-/// The themes directory, read whole. Themes install by being copied in, so
-/// there is nothing to register and nothing to keep in sync.
+/// The themes directory, read whole.
 #[tauri::command]
 pub async fn list_themes(app: tauri::AppHandle) -> Result<Vec<ThemeSource>, String> {
     let directory = crate::themes::directory(&app)?;
@@ -11,8 +10,7 @@ pub async fn list_themes(app: tauri::AppHandle) -> Result<Vec<ThemeSource>, Stri
 }
 
 /// `source` is the folder the user picked, holding the author's `theme.json`
-/// and `theme.css`. Answers with the id it installed under, which the window
-/// then selects; the directory watcher is what puts it in the list.
+/// and `theme.css`.
 #[tauri::command]
 pub async fn install_theme(app: tauri::AppHandle, source: String) -> Result<String, String> {
     let directory = crate::themes::directory(&app)?;
@@ -20,16 +18,13 @@ pub async fn install_theme(app: tauri::AppHandle, source: String) -> Result<Stri
 }
 
 /// A theme the reader made in the window, written beside the installed ones.
-/// Answers with the id it was saved under.
 #[tauri::command]
 pub async fn save_theme(app: tauri::AppHandle, theme: ThemeSource) -> Result<String, String> {
     let directory = crate::themes::directory(&app)?;
     crate::themes::save(&directory, &theme)
 }
 
-/// Where themes live, so the window can offer to open it. A path rather than
-/// the opening itself: the frontend already reaches the opener plugin for
-/// everything else it shows somebody.
+/// Where themes live, so the window can offer to open it.
 #[tauri::command]
 pub async fn themes_directory(app: tauri::AppHandle) -> Result<String, String> {
     Ok(crate::themes::directory(&app)?
@@ -51,10 +46,6 @@ pub async fn set_highlight_words(app: State<'_, App>, words: Vec<String>) -> Res
 }
 
 /// After how many idle minutes to say the reader is away, or `null` for never.
-///
-/// The timer itself is the window's: what counts as the reader being at it is
-/// keyboards and pointers, which do not reach this side. What crosses is the
-/// answer, through `set_idle`.
 #[tauri::command]
 pub async fn away_after(app: State<'_, App>) -> Result<Option<u32>, String> {
     app.store().away_after().map_err(describe)
@@ -157,13 +148,8 @@ pub async fn set_watched(
     app.set_watched(&network, &nick, watched).await
 }
 
-/// What the close button does, and whether the desktop gave this client an
-/// icon for it to do it to.
-///
-/// `available` is asked of the tray itself rather than remembered, because it
-/// is a fact about this session: the same profile on a desktop with no
-/// StatusNotifier host gets no icon, and a page that promised one would be
-/// offering to hide the window somewhere nothing could bring it back from.
+/// What the close button does, and whether the desktop gave this client an icon
+/// for it to do it to.
 #[tauri::command]
 pub async fn tray_settings(
     handle: tauri::AppHandle,

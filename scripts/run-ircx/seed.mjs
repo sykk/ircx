@@ -499,6 +499,10 @@ export const SEED = `
             send({ index: index, message: picture(false, 640, 360, index, person.video, at * 40) });
             index += 1;
           });
+          if (room.camera) {
+            send({ index: index, message: picture(true, 640, 360, index) });
+            index += 1;
+          }
           return;
         }
         send({ index: index, message: picture(false, 640, 360, index) });

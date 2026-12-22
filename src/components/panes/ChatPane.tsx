@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import { CallPanel } from "@/components/calls/CallPanel";
 import { IncomingCall } from "@/components/calls/IncomingCall";
+import { RoomStage } from "@/components/calls/RoomStage";
 import { Composer } from "@/components/composer/Composer";
 import { ContextPanel } from "@/components/drawer/ContextPanel";
 import { ChannelHeader } from "@/components/header/ChannelHeader";
@@ -88,8 +89,13 @@ export function ChatPane({ view }: { view: ViewId | null }) {
             onCatchUp={() => setCatchUpFor(catchUp ? null : conversation)}
           />
           <QueryHeader view={view} />
-          <div className="relative col-start-1 row-start-3 min-h-0 min-w-0">
-            <Timeline view={view} catchUp={catchUp} />
+          <div className="relative col-start-1 row-start-3 flex min-h-0 min-w-0 flex-col">
+            {channel !== undefined && (
+              <RoomStage network={channel.network} channel={channel.name} />
+            )}
+            <div className="relative min-h-0 flex-1">
+              <Timeline view={view} catchUp={catchUp} />
+            </div>
             {active && <IncomingCall />}
           </div>
           {!hidden && channel !== undefined && (

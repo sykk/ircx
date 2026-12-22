@@ -13,6 +13,7 @@ import {
   liveCalls,
   stateWords,
   useCallClock,
+  useCameraFound,
 } from "@/lib/calls";
 import { nickColor } from "@/lib/nickColor";
 import { joinedRoom } from "@/lib/rooms";
@@ -34,6 +35,7 @@ export function CallPanel({ call }: { call: Call }) {
   );
   const inRoom = useAppStore((s) => joinedRoom(s.voiceRooms));
   const elapsed = useCallClock(call);
+  const cameraFound = useCameraFound();
   const closeCallPanel = useAppStore((s) => s.closeCallPanel);
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<"call" | "members">("call");
@@ -184,8 +186,11 @@ export function CallPanel({ call }: { call: Call }) {
                   {video && (
                     <RoundButton
                       icon={call.camera ? "video" : "videoOff"}
-                      label={call.camera ? "Stop camera" : "Start camera"}
+                      label={
+                        call.camera ? "Stop camera" : cameraFound ? "Start camera" : "No camera found"
+                      }
                       tone={call.camera ? "on" : "off"}
+                      disabled={!call.camera && !cameraFound}
                       onClick={() => void run(() => callCommands.camera(call, !call.camera))}
                     />
                   )}

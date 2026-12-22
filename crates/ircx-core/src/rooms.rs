@@ -35,6 +35,7 @@ pub(crate) struct RoomRecord {
     deafened: bool,
     muted_before_deafened: bool,
     camera: bool,
+    camera_problem: Option<String>,
     links: Vec<Link>,
     /// People in the room with no link yet, by folded nick: their nick, and
     /// when this end offers if they have not.
@@ -227,6 +228,7 @@ impl SessionState {
             deafened: false,
             muted_before_deafened: false,
             camera: false,
+            camera_problem: None,
             links: Vec::new(),
             waiting: Vec::new(),
         };
@@ -297,9 +299,14 @@ impl SessionState {
 
     /// The camera would not open or stopped; the room goes on without it.
     pub fn room_camera_failed(&mut self, problem: &str) -> Vec<Action> {
-        if let Some(room) = self.room.as_mut() {
-            room.camera = false;
+        let Some(room) = self.room.as_mut() else {
+            return self.room_drain();
+        };
+        room.camera = false;
+        if room.camera_problem.as_deref() == Some(problem) {
+            return self.room_drain();
         }
+        room.camera_problem = Some(problem.to_string());
         self.room_note(problem)
     }
 
@@ -1103,6 +1110,23 @@ mod tests {
                 .all(|a| !matches!(a, Action::RoomCamera { .. })));
             session.room_camera_failed("The camera could not be opened");
             assert!(!room(&session).camera);
+        }
+
+        #[test]
+        fn the_same_camera_problem_is_said_once_per_room() {
+            let said = |actions: &[Action]| {
+                actions.iter().any(|a| {
+                    matches!(a, Action::Emit(event)
+                        if matches!(event.as_ref(), IrcxEvent::MessagesAppended { .. }))
+                })
+            };
+            let mut session = opted_in(&["ann"]);
+            in_room(&mut session);
+            assert!(said(&session.room_camera_failed("No camera was found")));
+            session.set_room_camera(true);
+            assert!(!said(&session.room_camera_failed("No camera was found")));
+            assert!(!room(&session).camera);
+            assert!(said(&session.room_camera_failed("Your camera stopped")));
         }
 
         #[test]

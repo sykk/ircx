@@ -1,6 +1,14 @@
 import { useState } from "react";
 import { useAnnounce } from "@/hooks/useAnnounce";
-import { callAction, callCommands, isPanelShown, liveCalls, stateWords, useCallClock } from "@/lib/calls";
+import {
+  callAction,
+  callCommands,
+  isPanelShown,
+  liveCalls,
+  stateWords,
+  useCallClock,
+  useCameraFound,
+} from "@/lib/calls";
 import { ipc } from "@/lib/ipc";
 import { joinedRoom } from "@/lib/rooms";
 import { useAppStore } from "@/store";
@@ -33,6 +41,7 @@ function RoomBar({ room }: { room: VoiceRoom }) {
   const showTarget = useAppStore((s) => s.showTarget);
   const [error, setError] = useState<string | null>(null);
   useAnnounce(error);
+  const cameraFound = useCameraFound();
 
   const run = async (action: () => Promise<unknown>) => setError(await callAction(action));
   const count = room.people.length + 1;
@@ -76,8 +85,9 @@ function RoomBar({ room }: { room: VoiceRoom }) {
         <RoundButton
           large
           icon={room.camera ? "video" : "videoOff"}
-          label={room.camera ? "Stop camera" : "Start camera"}
+          label={room.camera ? "Stop camera" : cameraFound ? "Start camera" : "No camera found"}
           tone={room.camera ? "on" : "off"}
+          disabled={!room.camera && !cameraFound}
           onClick={() => void run(() => ipc.setRoomCamera(room.network, !room.camera))}
         />
         <RoundButton

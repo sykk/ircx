@@ -293,6 +293,12 @@ most of the difference. Winch, the baseline compiler, was measured as an
 alternative and was not smaller once it needed Cranelift beside it. As with
 QuickJS, none of it is touched at launch by a user with no plugins.
 
+**Removing the plugin system saved 10.03 MiB, 44.4%**: 23,691,096 to
+13,174,024 bytes, the application binary with the frontend inside it and
+default features, `main` at 2b0882d against `chore/remove-plugins` at 2c39a5e on
+2026-12-22, one machine, one target directory, the two builds minutes apart.
+That is the wasmtime host and the embedded Uploads plugin together.
+
 ### A build without DCC or uploads
 
 Historical: uploads stopped being a feature when they became a plugin, and DCC

@@ -228,6 +228,8 @@ impl SessionState {
             query.online = false;
             self.emit_query(&folded);
         }
+        #[cfg(feature = "calls")]
+        self.calls_peer_left(&sender.nick);
     }
 
     pub(super) fn handle_kick(&mut self, message: &Message) {
@@ -272,6 +274,10 @@ impl SessionState {
         // silenced under the name it was made from.
         let was_ignored = !sender.is_self && self.is_ignored(&sender.nick);
         let text = format!("{} is now known as {new_nick}", sender.nick);
+        #[cfg(feature = "calls")]
+        if !sender.is_self {
+            self.calls_peer_renamed(&sender.nick, &new_nick);
+        }
 
         let shared: Vec<(String, String)> = self
             .channels

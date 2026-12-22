@@ -284,6 +284,14 @@ impl Context {
                         let _ = running.from.send(from);
                     }
                 }
+                // `ircx-media` is the next step. Until it lands nothing
+                // answers these, and an answered call ends as unreachable once
+                // its time to connect runs out.
+                #[cfg(feature = "calls")]
+                Action::PrepareCall { .. }
+                | Action::ConnectCall { .. }
+                | Action::HoldCall { .. }
+                | Action::EndCall { .. } => {}
                 Action::Close => control = Control::Stop,
             }
         }

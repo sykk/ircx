@@ -11,6 +11,7 @@ import type {
 } from "@/lib/theme";
 import type {
   BuildFeatures,
+  Call,
   Channel,
   ChannelListing,
   ChatMessage,
@@ -132,6 +133,8 @@ export interface AppState {
   startupFailure: string | null;
   /** Files moving between this client and one other person, by transfer id. */
   transfers: Record<string, Transfer>;
+  /** Calls ringing, running or ended, by call id. */
+  calls: Record<string, Call>;
   /** Plugin requests still running, by network and id. */
   pluginRequests: Record<string, PluginRequestProgress & { network: string }>;
 

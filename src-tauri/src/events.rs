@@ -63,6 +63,7 @@ enum Lane {
     Members(NetworkId, TargetName),
     Network(NetworkId),
     Transfer(NetworkId, String),
+    Call(NetworkId, String),
     PluginRequest(NetworkId, String),
 }
 
@@ -140,6 +141,8 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
             transfer.network.clone(),
             transfer.id.clone(),
         )),
+        // A call's every update is the whole call too.
+        IrcxEvent::CallUpdated { call } => Some(Lane::Call(call.network.clone(), call.id.clone())),
         // The same, for a plugin's upload: each update is the whole of it.
         IrcxEvent::PluginRequestUpdated { network, request } => Some(Lane::PluginRequest(
             network.clone(),
@@ -215,7 +218,8 @@ fn supersedes(held: &IrcxEvent, event: &IrcxEvent) -> bool {
         | (IrcxEvent::SaslChanged { .. }, IrcxEvent::SaslChanged { .. })
         | (IrcxEvent::CapsChanged { .. }, IrcxEvent::CapsChanged { .. })
         | (IrcxEvent::LagChanged { .. }, IrcxEvent::LagChanged { .. })
-        | (IrcxEvent::TransferUpdated { .. }, IrcxEvent::TransferUpdated { .. }) => true,
+        | (IrcxEvent::TransferUpdated { .. }, IrcxEvent::TransferUpdated { .. })
+        | (IrcxEvent::CallUpdated { .. }, IrcxEvent::CallUpdated { .. }) => true,
         _ => false,
     }
 }

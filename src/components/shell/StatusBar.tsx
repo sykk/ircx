@@ -2,6 +2,7 @@ import { useClassic } from "@/components/timeline/Classic";
 import { useEffect, useState, type ReactNode } from "react";
 import { Tooltip } from "@/components/common/Tooltip";
 import { pluginStatus } from "@/components/plugins";
+import { CallStatus } from "@/components/calls/CallStatus";
 import { TransfersStatus } from "@/components/transfers/TransfersPanel";
 import { useAppStore } from "@/store";
 import { useNetworks } from "@/store/selectors";
@@ -38,6 +39,7 @@ export function StatusBar() {
   const otherProblems = problemNetworks(networks).filter(({ id }) => id !== network?.id);
   const seconds = useReconnectSeconds(network?.status ?? { state: "disconnected" });
   const dcc = useAppStore((s) => s.features.dcc);
+  const calls = useAppStore((s) => s.features.calls);
 
   return (
     <footer
@@ -65,6 +67,7 @@ export function StatusBar() {
       {/* Plugins belong to the client rather than to a connection, so they are
           reported whether or not one is up. */}
       <span className="flex shrink-0 items-center gap-3">
+        {calls && <CallStatus />}
         {network && (
           <>
             <Bracketed>

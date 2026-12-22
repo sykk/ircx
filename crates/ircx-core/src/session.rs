@@ -13,6 +13,8 @@ use ircx_store::OpenTarget;
 use time::OffsetDateTime;
 use tracing::debug;
 
+#[cfg(feature = "calls")]
+use crate::calls::CallRecord;
 use crate::caps::Caps;
 use crate::casemap::CaseMapping;
 use crate::client;
@@ -122,6 +124,32 @@ pub enum Action {
     ResumeTransferAt {
         id: String,
         from: u64,
+    },
+    /// Make this end of a call's connection and gather its handshake, which
+    /// comes back through `call_handshake`. With `remote`, the other end has
+    /// already given its own and the connection can start at once.
+    #[cfg(feature = "calls")]
+    PrepareCall {
+        id: String,
+        video: bool,
+        remote: Option<String>,
+    },
+    /// The other end's handshake, for a call already prepared.
+    #[cfg(feature = "calls")]
+    ConnectCall {
+        id: String,
+        remote: String,
+    },
+    /// Stop or restart a connected call's media.
+    #[cfg(feature = "calls")]
+    HoldCall {
+        id: String,
+        held: bool,
+    },
+    /// Tear a call's connection down, wherever it got to.
+    #[cfg(feature = "calls")]
+    EndCall {
+        id: String,
     },
     /// Close the connection and stop retrying.
     Close,
@@ -396,6 +424,9 @@ pub struct SessionState {
     /// Names the next passive offer this client makes.
     #[cfg(feature = "dcc")]
     pub(crate) next_transfer_token: u64,
+    /// Every call this session has rung or been rung for, newest last.
+    #[cfg(feature = "calls")]
+    pub(crate) calls: Vec<CallRecord>,
 }
 
 impl SessionState {
@@ -462,6 +493,8 @@ impl SessionState {
             transfers: Vec::new(),
             #[cfg(feature = "dcc")]
             next_transfer_token: 0,
+            #[cfg(feature = "calls")]
+            calls: Vec::new(),
         }
     }
 
@@ -581,6 +614,8 @@ impl SessionState {
         // arrives between here and the next welcome, so this is the moment the
         // gap starts.
         self.away_since = self.newest_held();
+        #[cfg(feature = "calls")]
+        self.calls_disconnected();
         self.reset_connection_state();
         self.set_status(ConnectionStatus::Disconnected);
         self.note(

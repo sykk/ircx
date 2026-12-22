@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::model::{
-    Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network, PluginRequestProgress,
-    Query, SaslStatus, Transfer,
+    Call, Channel, ChannelListing, ChatMessage, ConnectionStatus, Member, Network,
+    PluginRequestProgress, Query, SaslStatus, Transfer,
 };
 use crate::{NetworkId, TargetName};
 
@@ -157,6 +157,10 @@ pub enum IrcxEvent {
     PluginRequestUpdated {
         network: NetworkId,
         request: PluginRequestProgress,
+    },
+    /// A call that started ringing, moved on, or ended.
+    CallUpdated {
+        call: Box<Call>,
     },
     /// A file transfer that started, moved, or stopped.
     TransferUpdated {

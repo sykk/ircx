@@ -200,6 +200,7 @@ const initialState: AppState = {
   channels: {},
   queries: {},
   transfers: {},
+  calls: {},
   startupFailure: null,
   members: {},
   timelines: {},
@@ -1357,6 +1358,10 @@ function reduce(s: AppState, event: IrcxEvent): Partial<AppState> {
       return {
         transfers: { ...s.transfers, [event.transfer.id]: event.transfer },
       };
+
+    /** Whole every time, as transfers are. */
+    case "callUpdated":
+      return { calls: { ...s.calls, [event.call.id]: event.call } };
 
     case "pluginRequestUpdated": {
       const key = `${event.network}\u0000${event.request.id}`;

@@ -255,6 +255,16 @@ impl SessionState {
             sender.nick.clone()
         };
 
+        // A call is with one person, so a call line sent to a channel is
+        // nobody's call.
+        #[cfg(feature = "calls")]
+        if let Some(value) = message.tag(crate::call::TAG) {
+            if !self.isupport.is_channel(raw_target) {
+                self.handle_call_signal(message, &sender, value);
+            }
+            return;
+        }
+
         // Not your own, which `echo-message` sends straight back.
         if let Some(state) = message
             .tag("+typing")

@@ -22,6 +22,9 @@ pub struct ISupport {
     /// Whether a `WHO` may name the fields it wants back.
     pub whox: bool,
     targmax: Vec<(String, Option<u32>)>,
+    /// `CLIENTTAGDENY` as sent: names the server drops, `*` for all, and
+    /// `-name` for one let through despite a `*`.
+    client_tag_deny: Vec<String>,
 }
 
 impl Default for ISupport {
@@ -37,6 +40,7 @@ impl Default for ISupport {
             monitor: None,
             whox: false,
             targmax: Vec::new(),
+            client_tag_deny: Vec::new(),
         }
     }
 }
@@ -80,6 +84,13 @@ impl ISupport {
             "MONITOR" => self.monitor = Some(value.parse().ok()),
             "WHOX" => self.whox = true,
             "TARGMAX" => self.targmax = parse_targmax(value),
+            "CLIENTTAGDENY" => {
+                self.client_tag_deny = value
+                    .split(',')
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_string)
+                    .collect()
+            }
             _ => {}
         }
     }
@@ -97,6 +108,7 @@ impl ISupport {
             "MONITOR" => self.monitor = None,
             "WHOX" => self.whox = false,
             "TARGMAX" => self.targmax = Vec::new(),
+            "CLIENTTAGDENY" => self.client_tag_deny = Vec::new(),
             _ => {}
         }
     }
@@ -113,6 +125,19 @@ impl ISupport {
     pub fn statusmsg_channel<'a>(&self, target: &'a str) -> Option<&'a str> {
         let channel = target.trim_start_matches(|c| self.statusmsg.contains(c));
         (channel.len() < target.len() && self.is_channel(channel)).then_some(channel)
+    }
+
+    /// Whether the server drops a client tag, named with or without its `+`.
+    pub fn denies_client_tag(&self, tag: &str) -> bool {
+        let name = tag.strip_prefix('+').unwrap_or(tag);
+        let all = self.client_tag_deny.iter().any(|entry| entry == "*");
+        match all {
+            true => !self
+                .client_tag_deny
+                .iter()
+                .any(|entry| entry.strip_prefix('-') == Some(name)),
+            false => self.client_tag_deny.iter().any(|entry| entry == name),
+        }
     }
 
     pub fn prefix_for_mode(&self, mode: char) -> Option<char> {
@@ -226,6 +251,21 @@ mod tests {
         // `ACCEPT:` states no limit; `JOIN` is not listed at all.
         assert_eq!(isupport.targmax("ACCEPT"), None);
         assert_eq!(isupport.targmax("JOIN"), None);
+        // `*,-typing` drops every client tag but typing.
+        assert!(isupport.denies_client_tag("+sykk.github.io/call"));
+        assert!(!isupport.denies_client_tag("+typing"));
+    }
+
+    #[test]
+    fn denies_only_the_client_tags_named() {
+        let mut isupport = ISupport::default();
+        assert!(!isupport.denies_client_tag("+sykk.github.io/call"));
+        isupport.apply(&tokens("CLIENTTAGDENY=draft/react,sykk.github.io/call"));
+        assert!(isupport.denies_client_tag("+sykk.github.io/call"));
+        assert!(isupport.denies_client_tag("draft/react"));
+        assert!(!isupport.denies_client_tag("+typing"));
+        isupport.apply(&tokens("-CLIENTTAGDENY"));
+        assert!(!isupport.denies_client_tag("+sykk.github.io/call"));
     }
 
     #[test]

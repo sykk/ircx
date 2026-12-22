@@ -219,6 +219,14 @@ export const ipc = {
     invoke<void>("set_call_muted", { network, id, muted }),
   /** Every network's voice rooms, empty ones included. */
   listVoiceRooms: () => invoke<VoiceRoom[]>("list_voice_rooms"),
+  /** Joins a channel's voice room, leaving any other and holding any call. */
+  joinVoiceRoom: (network: string, channel: string) =>
+    invoke<void>("join_voice_room", { network, channel }),
+  leaveVoiceRoom: (network: string) => invoke<void>("leave_voice_room", { network }),
+  setRoomMuted: (network: string, muted: boolean) =>
+    invoke<void>("set_room_muted", { network, muted }),
+  setRoomDeafened: (network: string, deafened: boolean) =>
+    invoke<void>("set_room_deafened", { network, deafened }),
   /** Gives a channel a voice room or takes it away; the server lets only ops. */
   setChannelVoice: (network: string, channel: string, on: boolean) =>
     invoke<void>("set_channel_voice", { network, channel, on }),

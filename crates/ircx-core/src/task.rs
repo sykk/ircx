@@ -251,6 +251,21 @@ pub enum SessionCommand {
         reply: oneshot::Sender<Vec<ircx_ipc::VoiceRoom>>,
     },
     #[cfg(feature = "calls")]
+    JoinVoiceRoom {
+        channel: String,
+        reply: oneshot::Sender<Result<(), String>>,
+    },
+    #[cfg(feature = "calls")]
+    LeaveVoiceRoom,
+    #[cfg(feature = "calls")]
+    SetRoomMuted {
+        muted: bool,
+    },
+    #[cfg(feature = "calls")]
+    SetRoomDeafened {
+        deafened: bool,
+    },
+    #[cfg(feature = "calls")]
     SetChannelVoice {
         channel: String,
         on: bool,
@@ -845,6 +860,18 @@ async fn apply(
             let _ = reply.send(session.voice_rooms());
             Vec::new()
         }
+        #[cfg(feature = "calls")]
+        SessionCommand::JoinVoiceRoom { channel, reply } => {
+            let (joined, actions) = session.join_voice_room(&channel);
+            let _ = reply.send(joined);
+            actions
+        }
+        #[cfg(feature = "calls")]
+        SessionCommand::LeaveVoiceRoom => session.leave_voice_room(),
+        #[cfg(feature = "calls")]
+        SessionCommand::SetRoomMuted { muted } => session.set_room_muted(muted),
+        #[cfg(feature = "calls")]
+        SessionCommand::SetRoomDeafened { deafened } => session.set_room_deafened(deafened),
         #[cfg(feature = "calls")]
         SessionCommand::SetChannelVoice { channel, on, reply } => {
             let _ = reply.send(session.set_channel_voice(&channel, on));

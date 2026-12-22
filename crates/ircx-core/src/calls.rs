@@ -168,6 +168,8 @@ impl SessionState {
             return Err("That call is no longer ringing".into());
         }
         self.hold_others(Some(at));
+        let peer = self.calls[at].call.peer.clone();
+        self.leave_room_for_call(&peer);
 
         let record = &mut self.calls[at];
         record.call.state = CallState::Connecting;
@@ -283,6 +285,8 @@ impl SessionState {
         }
         if !held {
             self.hold_others(Some(at));
+            let peer = self.calls[at].call.peer.clone();
+            self.leave_room_for_call(&peer);
         }
         self.set_held(at, held);
         self.drain()
@@ -318,6 +322,8 @@ impl SessionState {
         if let Some(at) = self.call_at(id) {
             if self.calls[at].call.state == CallState::Connecting {
                 self.hold_others(Some(at));
+                let peer = self.calls[at].call.peer.clone();
+                self.leave_room_for_call(&peer);
                 let record = &mut self.calls[at];
                 record.call.state = CallState::Active;
                 record.call.connected = Some(now());
@@ -425,6 +431,7 @@ impl SessionState {
                 _ => self.end_call(at, CallEndReason::Unreachable, true),
             }
         }
+        self.expire_room(now);
         self.drain()
     }
 
@@ -440,6 +447,9 @@ impl SessionState {
         };
         if sender.is_self {
             self.settled_elsewhere(message.param(0).unwrap_or_default(), &signal);
+            return;
+        }
+        if self.room_signal(message, sender, &signal) {
             return;
         }
         let peer = self.fold(&sender.nick);
@@ -601,6 +611,7 @@ impl SessionState {
     }
 
     pub(crate) fn calls_peer_renamed(&mut self, old: &str, new: &str) {
+        self.room_peer_renamed(old, new);
         let old = self.fold(old);
         let folded = self.fold(new);
         let mut moved = Vec::new();
@@ -651,6 +662,7 @@ impl SessionState {
     /// The same, for the task to say once the session has stopped.
     pub fn end_calls(&mut self) -> Vec<Action> {
         self.hang_up_all();
+        self.leave_room(None);
         self.drain()
     }
 
@@ -723,7 +735,7 @@ impl SessionState {
     }
 
     /// Puts every running call but `except` on hold.
-    fn hold_others(&mut self, except: Option<usize>) {
+    pub(crate) fn hold_others(&mut self, except: Option<usize>) {
         let running: Vec<usize> = self
             .calls
             .iter()

@@ -9,6 +9,9 @@
 /// The client tag every call line carries.
 pub const TAG: &str = "+sykk.github.io/call";
 
+/// Names the channel whose voice room a `meet` or `full` is about.
+pub const CONTEXT_TAG: &str = "+draft/channel-context";
+
 /// The metadata key on a nick naming the channel whose voice room it is in.
 pub const ROOM_KEY: &str = "sykk.github.io/call";
 
@@ -54,6 +57,15 @@ pub enum Signal {
     Hangup {
         id: String,
     },
+    /// Someone joining a voice room, with their offer, to one person in it.
+    Meet {
+        id: String,
+        handshake: String,
+    },
+    /// The voice room already holds as many as it can.
+    Full {
+        id: String,
+    },
 }
 
 impl Signal {
@@ -64,7 +76,9 @@ impl Signal {
             | Signal::Accept { id, .. }
             | Signal::Decline { id }
             | Signal::Connect { id, .. }
-            | Signal::Hangup { id } => id,
+            | Signal::Hangup { id }
+            | Signal::Meet { id, .. }
+            | Signal::Full { id } => id,
         }
     }
 
@@ -80,6 +94,8 @@ impl Signal {
             Signal::Decline { id } => format!("decline {id}"),
             Signal::Connect { id, handshake } => format!("connect {id} {handshake}"),
             Signal::Hangup { id } => format!("hangup {id}"),
+            Signal::Meet { id, handshake } => format!("meet {id} {handshake}"),
+            Signal::Full { id } => format!("full {id}"),
         }
     }
 }
@@ -110,6 +126,11 @@ pub fn parse(value: &str) -> Option<Signal> {
             handshake: handshake(words.next()?)?,
         },
         "hangup" => Signal::Hangup { id },
+        "meet" => Signal::Meet {
+            id,
+            handshake: handshake(words.next()?)?,
+        },
+        "full" => Signal::Full { id },
         _ => return None,
     };
     // Anything after what the operation takes is a value from a version this
@@ -171,8 +192,13 @@ mod tests {
         round_trip(Signal::Decline { id: id.clone() });
         round_trip(Signal::Connect {
             id: id.clone(),
-            handshake,
+            handshake: handshake.clone(),
         });
+        round_trip(Signal::Meet {
+            id: id.clone(),
+            handshake: handshake.clone(),
+        });
+        round_trip(Signal::Full { id: id.clone() });
         round_trip(Signal::Hangup { id });
     }
 

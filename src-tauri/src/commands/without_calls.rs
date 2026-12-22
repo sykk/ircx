@@ -100,3 +100,23 @@ pub async fn list_voice_rooms() -> Result<Vec<VoiceRoom>, String> {
 pub async fn set_channel_voice() -> Result<(), String> {
     Err(NO_CALLS.into())
 }
+
+#[tauri::command]
+pub async fn join_voice_room() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn leave_voice_room() -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_room_muted() -> Result<(), String> {
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn set_room_deafened() -> Result<(), String> {
+    Ok(())
+}

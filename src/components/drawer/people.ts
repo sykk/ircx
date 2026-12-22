@@ -10,6 +10,8 @@ export const PEOPLE_WINDOW_MS = 60 * 60 * 1000;
 const ACTIVITY_LIMIT = 6;
 /** The same, for who joined. */
 const JOINED_LIMIT = 5;
+/** How many members below the operators are listed before "Browse everyone". */
+const MEMBERS_LIMIT = 100;
 
 /** Why somebody is listed under "In this conversation", strongest first. */
 export type Reason = "replied" | "mentioned" | "talking";
@@ -153,4 +155,15 @@ export function operatorsOf(members: readonly Member[]): Member[] {
   return members
     .filter((member) => rankOf(member) >= 3)
     .sort((a, b) => a.nick.localeCompare(b.nick, undefined, { sensitivity: "base" }));
+}
+
+/** Everyone below the operators, voiced first, then A to Z. */
+export function regularsOf(members: readonly Member[]): { listed: Member[]; count: number } {
+  const regulars = members
+    .filter((member) => rankOf(member) < 3)
+    .sort(
+      (a, b) =>
+        rankOf(b) - rankOf(a) || a.nick.localeCompare(b.nick, undefined, { sensitivity: "base" }),
+    );
+  return { listed: regulars.slice(0, MEMBERS_LIMIT), count: regulars.length };
 }

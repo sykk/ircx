@@ -1,9 +1,9 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { Icon } from "@/components/common/Icon";
 import { longAgo, shortAgo } from "@/lib/ago";
 import { nickColor } from "@/lib/nickColor";
 import type { Call, Member } from "@/types";
-import type { Activity, Joined } from "./people";
+import { regularsOf, type Activity, type Joined } from "./people";
 import { SectionHeading, Sigil } from "./Section";
 
 const REASON_WORDS: Record<Activity["reason"], string> = {
@@ -46,10 +46,12 @@ export function PeopleView({
   onBrowse,
   onShowCall,
 }: PeopleViewProps) {
+  const regulars = useMemo(() => regularsOf(members), [members]);
   const named = new Set(
     [
       ...activity.map((entry) => entry.member),
       ...operators,
+      ...regulars.listed,
       ...joined.map((entry) => entry.member),
       ...(call ? [call.peer, ...(call.self ? [call.self] : [])] : []),
     ].map((member) => member.nick),
@@ -130,18 +132,6 @@ export function PeopleView({
         </section>
       )}
 
-      <section>
-        <SectionHeading title="Members" count={members.length - operators.length} group="members" />
-        <button
-          type="button"
-          onClick={onBrowse}
-          className="flex h-9 w-full items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--surface-raised)] px-2.5 text-left text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
-        >
-          <span className="min-w-0 flex-1 truncate">Browse everyone, A to Z</span>
-          <Icon name="chevronRight" size={12} />
-        </button>
-      </section>
-
       {joined.length > 0 && (
         <section>
           <SectionHeading title="Joined in the last hour" count={joinedCount} />
@@ -162,6 +152,38 @@ export function PeopleView({
           </div>
         </section>
       )}
+
+      <section>
+        <SectionHeading title="Members" count={regulars.count} group="members" />
+        {regulars.listed.length > 0 && (
+          <div role="list">
+            {regulars.listed.map((member) => (
+              <PersonButton
+                key={member.nick}
+                member={member}
+                label={`${member.nick}${member.away !== null ? ", away" : ""}`}
+                onSelect={onSelect}
+                onMenu={onMenu}
+                className="flex h-[26px] w-full px-2"
+              >
+                <span className="min-w-0 truncate">
+                  <Sigil sigil={member.prefixes[0]} />
+                  <Name member={member} />
+                </span>
+                {member.away !== null && <Away />}
+              </PersonButton>
+            ))}
+          </div>
+        )}
+        <button
+          type="button"
+          onClick={onBrowse}
+          className="mt-1 flex h-9 w-full items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--surface-raised)] px-2.5 text-left text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
+        >
+          <span className="min-w-0 flex-1 truncate">Browse everyone, A to Z</span>
+          <Icon name="chevronRight" size={12} />
+        </button>
+      </section>
 
       {rest > 0 && (
         <p className="mx-1 mt-2 text-[10.5px] leading-normal text-[var(--text-muted)]">

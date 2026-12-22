@@ -71,7 +71,27 @@ export const SEED = `
     }],
   });
 
+  // On the real clock rather than the seed's, because the people-first roster
+  // lists only who spoke or joined in the last hour.
+  const ago = (minutes) => new Date(Date.now() - minutes * 60000).toISOString();
+  const recent = (nick, text, minutes, extra) => ({
+    ...message("#people", nick, text, 0),
+    timestamp: ago(minutes),
+    ...extra,
+  });
+  const asked = recent("walker", "who has the release notes?", 9);
   const history = {
+    "#people": [
+      recent("orbit", "", 50, { kind: "join" }),
+      recent("tilde", "-Syu went fine here", 40),
+      recent("lumen", "", 26, { kind: "join" }),
+      asked,
+      recent("ferro", "the borrow checker was right, again", 14),
+      recent("kade", "walker: can you look at the pane branch?", 6),
+      recent("sable", "they are in the wiki", 3, { replyTo: asked.id }),
+      recent("gnu_kat", "", 2, { kind: "join" }),
+      recent("marrow", "pushed the roster fix", 1),
+    ],
     "#ircx": [
       message("#ircx", "sable", "morning", 0),
       message("#ircx", "marrow", "sable: did the pane branch land?", 30),
@@ -142,6 +162,23 @@ export const SEED = `
       member("wallabywombat"),
     ],
     "#rust": [member("cinder", ["@"]), member("vex"), member("walker")],
+    // Enough of everyone for the people-first roster to have each section.
+    "#people": [
+      member("sable", ["@"]),
+      member("bitwise", ["@"]),
+      member("kip", ["@"], "lunch"),
+      member("ChanServ", ["@"]),
+      member("marrow", ["+"]),
+      member("ferro", ["+"]),
+      member("kade"),
+      member("tilde"),
+      member("lumen"),
+      member("orbit"),
+      member("gnu_kat"),
+      member("walker"),
+      member("idle_one", [], "gone"),
+      ...Array.from({ length: 40 }, (_, i) => member("lurker" + i)),
+    ],
     "#long": NICKS.map((nick) => member(nick)),
     "#band": [member("sable"), member("marrow"), member("nyx"), member("kade"), member("walker")],
   };
@@ -178,6 +215,7 @@ export const SEED = `
       channel("#long", 0),
       channel("#split", 0),
       channel("#band", 0),
+      channel("#people", 0, "people first"),
     ],
     queries: [{ network: "net1", nick: "sable", account: "sable", unread: 0, online: true, muted: false }],
     drafts: [],

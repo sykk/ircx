@@ -9,9 +9,12 @@ import { sameTarget, targetKey } from "@/store/keys";
 import { useChannelForView, useNetwork, useView } from "@/store/selectors";
 import type { ViewId } from "@/store/types";
 import type { ChatMessage, Member } from "@/types";
+import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { MemberList } from "./MemberList";
+import { PeopleView } from "./PeopleView";
 import { UserInspector } from "./UserInspector";
 import { actionsFor, rankOf, recentSpeakers } from "./members";
+import { activityIn, compositionOf, joinedRecently, operatorsOf } from "./people";
 
 /** Shared so an absent lookup returns one stable reference, not a fresh literal. */
 const NO_MEMBERS: Member[] = [];
@@ -19,26 +22,10 @@ const NO_MESSAGES: ChatMessage[] = [];
 /** The same, for a network nobody on it is ignored on. */
 const NOBODY: string[] = [];
 
-/** The roster is as wide as the names in it, not as wide as a column somebody chose. */
-const ROSTER_MIN = "8rem";
-/** What it used to always be. */
-const ROSTER_MAX = "13rem";
-/** Everything on a row that is not the name: list and row padding, the sigil
- * slot, the away marker, and their gaps. */
-const ROSTER_GUTTER = "3.5rem";
-
-/** What the names ask for, which is what the column is until somebody drags it
- * to a width of their own. */
-export function rosterWidth(members: readonly Member[], inspecting: boolean): string {
-  // The inspector is prose and a set of fields rather than a list of names, so
-  // it takes the full column whatever the longest nick happens to be.
-  if (inspecting) return ROSTER_MAX;
-  const widest = members.reduce(
-    (chars, member) => Math.max(chars, member.nick.length),
-    0,
-  );
-  return `clamp(${ROSTER_MIN}, ${widest}ch + ${ROSTER_GUTTER}, ${ROSTER_MAX})`;
-}
+/** The column until somebody drags it: room for a name, why it is listed and
+ * when on one row, which the people view, the full list and the inspector
+ * share so moving between them does not move the conversation. */
+const ROSTER_WIDTH = "15rem";
 
 /** The member list for one pane, drawn inside that pane. */
 export function ContextPanel({ view }: { view: ViewId | null }) {
@@ -53,6 +40,9 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
     key === null ? NO_MESSAGES : (s.timelines[key]?.messages ?? NO_MESSAGES),
   );
   const recentNicks = useMemo(() => recentSpeakers(messages), [messages]);
+  const highlightWords = useAppStore((s) => s.highlightWords);
+  const hushedNicks = useAppStore((s) => s.hushedNicks);
+  const now = useMinuteClock();
   const ignored = useAppStore((s) =>
     channel === undefined ? NOBODY : (s.ignored[channel.network] ?? NOBODY),
   );
@@ -87,6 +77,26 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
 
   const selected = members.find((m) => m.nick === selectedNick);
   const currentNick = network?.currentNick ?? null;
+
+  // The full A to Z list, asked for by name; for this channel only, so the
+  // next channel opens on its people again.
+  const [browsingIn, setBrowsingIn] = useState<string | null>(null);
+  const browsing = key !== null && browsingIn === key;
+  const people = selected === undefined && filter === undefined && !browsing;
+
+  const activity = useMemo(
+    () =>
+      activityIn(
+        messages,
+        members,
+        { nick: currentNick, words: highlightWords, hushed: hushedNicks },
+        now,
+      ),
+    [messages, members, currentNick, highlightWords, hushedNicks, now],
+  );
+  const joined = useMemo(() => joinedRecently(messages, members, now), [messages, members, now]);
+  const composition = useMemo(() => compositionOf(members), [members]);
+  const operators = useMemo(() => operatorsOf(members), [members]);
   const self =
     currentNick === null
       ? undefined
@@ -203,11 +213,16 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
             else if (filter !== undefined) {
               narrow(null);
               ref.current?.focus();
+            } else if (browsing) {
+              setBrowsingIn(null);
+              ref.current?.focus();
             } else if (view) toggleRoster(view, false);
             return;
           }
-          // Typing opens the filter on the character that opened it.
+          // Typing opens the filter on the character that opened it, except in
+          // a field that is already taking the typing.
           if (filter !== undefined || selected !== undefined) return;
+          if (event.target instanceof HTMLInputElement) return;
           if (event.altKey || event.ctrlKey || event.metaKey) return;
           if (event.key.length !== 1 || event.key === " ") return;
           event.preventDefault();
@@ -216,10 +231,7 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
         /* Below 440px of pane the roster gives way and the conversation has the width. */
         className="flex h-full min-h-0 shrink-0 flex-col font-mono @max-[440px]:hidden"
         style={{
-          width:
-            dragged === null
-              ? rosterWidth(members, selected !== undefined)
-              : `${dragged}px`,
+          width: dragged === null ? ROSTER_WIDTH : `${dragged}px`,
         }}
       >
         <div
@@ -249,13 +261,54 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
           </p>
         )}
 
-        {selected === undefined ? (
+        {browsing && filter === undefined && selected === undefined && (
+          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 font-[family-name:var(--font-ui)] text-[12px]">
+            <button
+              type="button"
+              onClick={() => {
+                setBrowsingIn(null);
+                ref.current?.focus();
+              }}
+              className="rounded-[var(--radius-sm)] px-1.5 py-0.5 whitespace-nowrap text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+            >
+              ← People
+            </button>
+            <span className="ml-auto truncate text-[11px] text-[var(--text-muted)]">Everyone</span>
+          </div>
+        )}
+
+        {people ? (
+          <PeopleView
+            channel={channel.name}
+            members={members}
+            composition={composition}
+            activity={activity.listed}
+            talking={activity.talking}
+            operators={operators}
+            joined={joined.listed}
+            joinedCount={joined.count}
+            now={now}
+            onSelect={(member) => {
+              setSelectedNick(member.nick);
+              ref.current?.focus();
+            }}
+            onMenu={openMemberMenu}
+            onSearch={(text) => narrow(text)}
+            onBrowse={() => {
+              setBrowsingIn(key);
+              // The button that asked is gone with the view, and Escape is
+              // read on the column.
+              ref.current?.focus();
+            }}
+          />
+        ) : selected === undefined ? (
           <MemberList
             members={members}
             recentNicks={recentNicks}
             onSelect={(member) => setSelectedNick(member.nick)}
             onMenu={openMemberMenu}
             filter={filter ?? ""}
+            initialOrder={browsing && filter === undefined ? "alphabetical" : "recent"}
           />
         ) : (
           <UserInspector

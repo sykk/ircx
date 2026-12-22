@@ -15,6 +15,8 @@ interface MemberListProps {
   onMenu: (member: Member, x: number, y: number) => void;
   /** What the roster is narrowed to, or "" for a filter open and still empty. */
   filter: string;
+  /** Which order it opens in; the reader can change it from the header. */
+  initialOrder?: "recent" | "alphabetical";
 }
 
 export function MemberList({
@@ -23,8 +25,9 @@ export function MemberList({
   onSelect,
   onMenu,
   filter,
+  initialOrder = "recent",
 }: MemberListProps) {
-  const [order, setOrder] = useState<"recent" | "alphabetical">("recent");
+  const [order, setOrder] = useState<"recent" | "alphabetical">(initialOrder);
   const rows = useMemo(() => {
     const narrowed = filterMembers(members, filter);
     return toRows(groupMembers(narrowed, order === "recent" ? recentNicks : undefined));

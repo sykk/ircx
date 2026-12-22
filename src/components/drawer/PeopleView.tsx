@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from "react";
 import { Icon } from "@/components/common/Icon";
 import { longAgo, shortAgo } from "@/lib/ago";
 import { nickColor } from "@/lib/nickColor";
-import type { Call, Member } from "@/types";
+import type { Call, Member, RoomPerson, VoiceRoom } from "@/types";
 import { regularsOf, type Activity, type Joined } from "./people";
 import { SectionHeading, Sigil } from "./Section";
 
@@ -20,6 +20,10 @@ interface PeopleViewProps {
   joinedCount: number;
   /** The reader's own call, when it is with somebody in this channel. */
   call: { call: Call; peer: Member; self: Member | undefined } | undefined;
+  /** The channel's voice room, when an op gave it one, with its people's
+   * roster entries. */
+  room: { room: VoiceRoom; people: readonly RoomMember[]; self: Member | undefined } | undefined;
+  onRoom: (join: boolean) => void;
   now: number;
   onSelect: (member: Member) => void;
   onMenu: (member: Member, x: number, y: number) => void;
@@ -40,11 +44,13 @@ export function PeopleView({
   joined,
   joinedCount,
   call,
+  room,
   now,
   onSelect,
   onMenu,
   onBrowse,
   onShowCall,
+  onRoom,
 }: PeopleViewProps) {
   const regulars = useMemo(() => regularsOf(members), [members]);
   const named = new Set(
@@ -54,6 +60,8 @@ export function PeopleView({
       ...regulars.listed,
       ...joined.map((entry) => entry.member),
       ...(call ? [call.peer, ...(call.self ? [call.self] : [])] : []),
+      ...(room ? room.people.map((entry) => entry.member) : []),
+      ...(room?.room.joined && room.self ? [room.self] : []),
     ].map((member) => member.nick),
   );
   const rest = members.length - named.size;
@@ -91,6 +99,47 @@ export function PeopleView({
               />
             )}
           </div>
+        </section>
+      )}
+
+      {room && (
+        <section data-ui="voice-room">
+          <SectionHeading
+            title={`In voice · ${room.people.length + (room.room.joined ? 1 : 0)}`}
+          >
+            <button
+              type="button"
+              onClick={() => onRoom(!room.room.joined)}
+              className="h-5 rounded-[var(--radius-sm)] px-1.5 text-[var(--state-connected)] hover:bg-[var(--surface-hover)]"
+            >
+              {room.room.joined ? "Leave" : "Join"}
+            </button>
+          </SectionHeading>
+          <div role="list">
+            {room.room.joined && room.self && (
+              <CallRow
+                member={room.self}
+                said={room.room.deafened ? "you, deafened" : room.room.muted ? "you, muted" : "you"}
+                icon={room.room.muted ? "micOff" : "mic"}
+                onSelect={onSelect}
+                onMenu={onMenu}
+              />
+            )}
+            {room.people.map(({ member, person }) => (
+              <CallRow
+                key={member.nick}
+                member={member}
+                said={roomWords(person, room.room.joined)}
+                icon="voice"
+                talking={person.speaking}
+                onSelect={onSelect}
+                onMenu={onMenu}
+              />
+            ))}
+          </div>
+          {room.people.length === 0 && !room.room.joined && (
+            <p className="px-2 pb-1 text-[11px] text-[var(--text-muted)]">Nobody is in voice</p>
+          )}
         </section>
       )}
 
@@ -286,17 +335,37 @@ function ActivityRow({
   );
 }
 
+export interface RoomMember {
+  member: Member;
+  person: RoomPerson;
+}
+
+/** How a person in the room is doing, as far as the reader's end knows. */
+function roomWords(person: RoomPerson, joined: boolean): string {
+  if (!joined) return "in voice";
+  switch (person.link) {
+    case "connected":
+      return person.speaking ? "talking" : "in voice";
+    case "unreachable":
+      return "couldn't reach";
+    default:
+      return "connecting";
+  }
+}
+
 /** Somebody in the reader's call. */
 function CallRow({
   member,
   said,
   icon,
+  talking = false,
   onSelect,
   onMenu,
 }: {
   member: Member;
   said: string;
   icon: "voice" | "pause" | "mic" | "micOff";
+  talking?: boolean;
   onSelect: (member: Member) => void;
   onMenu: (member: Member, x: number, y: number) => void;
 }) {
@@ -312,7 +381,10 @@ function CallRow({
         <Sigil sigil={member.prefixes[0]} />
         <Name member={member} />
       </span>
-      <span className="ml-auto shrink-0 text-[var(--text-muted)]" title={said}>
+      <span
+        className={`ml-auto shrink-0 ${talking ? "text-[var(--state-connected)]" : "text-[var(--text-muted)]"}`}
+        title={said}
+      >
         <Icon name={icon} size={12} />
       </span>
     </PersonButton>

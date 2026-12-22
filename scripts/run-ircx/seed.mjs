@@ -206,7 +206,7 @@ export const SEED = `
       configuredNick: "walker",
       currentNick: "walker",
       sasl: { state: "authenticated", detail: { account: "walker", refused: null } },
-      capsEnabled: ["message-tags", "echo-message", "server-time", "chathistory"],
+      capsEnabled: ["message-tags", "echo-message", "server-time", "chathistory", "draft/metadata-2"],
       lagMs: 12,
     }],
     channels: [
@@ -260,6 +260,24 @@ export const SEED = `
     : missed
       ? [{ ...call("net1", "sable", "incoming", "ended"), ended: "noAnswer" }]
       : [];
+
+  const roomShown = new URLSearchParams(location.search).get("room");
+  const voiceRooms = roomShown
+    ? [
+        {
+          network: "net1",
+          channel: "#people",
+          people: [
+            { nick: "sable", link: "connected", speaking: false },
+            { nick: "marrow", link: "connected", speaking: true },
+            { nick: "kade", link: roomShown === "joined" ? "connecting" : "none", speaking: false },
+          ],
+          joined: roomShown === "joined",
+          muted: false,
+          deafened: false,
+        },
+      ]
+    : [];
 
   // A headset chosen once and since unplugged, to show how the page keeps it.
   let callSettings = {
@@ -423,7 +441,9 @@ export const SEED = `
     // \`?call=<state>\` starts the window with a call with sable in that state,
     // so each of the call panel's faces can be walked without a second client.
     list_calls: () => calls,
-    list_voice_rooms: () => [],
+    // \`?room=1\` gives #people a voice room with three in it, and
+    // \`?room=joined\` puts the reader in it too.
+    list_voice_rooms: () => voiceRooms,
     set_channel_voice: () => null,
     join_voice_room: () => null,
     leave_voice_room: () => null,

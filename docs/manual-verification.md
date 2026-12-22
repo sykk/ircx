@@ -307,6 +307,60 @@ reaches is a person's devices, a second desktop and a real server.
 - [ ] Wayland in a Flatpak: the camera there needs the PipeWire portal, which
   nokhwa does not use, so expect "No camera was found" until it does.
 
+## Voice rooms
+
+A channel an op opted in has an always-open voice and video room for up to
+five. The tests cover the signalling, three engines on one machine hearing and
+seeing each other, and three sessions on loopback with real media. What no
+test reaches is the window, a person's devices and a second machine.
+
+- [x] Three headless sessions on a local `ergo` 2.19.1, each with real media
+  (generated voices, a flat grey camera each): an op sets the channel's
+  voice key, all three see the room, join in turn and link up, each hears
+  the other two at about 0.10 RMS and sees the other two's pictures in the
+  right shade, and a leave is seen by the others. Four runs, CachyOS,
+  2026-12-22, with a probe kept outside the repository (it belongs in
+  `sykk/ircx-tests`). The first runs found that two people joining at once
+  never linked; fixed in #775, after which the pair links five seconds later.
+- [ ] Opt a channel in from the channel menu as an op: "In voice" appears in
+  the member list for everyone in the channel, empty, with Join. A non-op
+  sees no menu item, and a network without `draft/metadata-2` shows no room.
+  Remove the room: the section goes, and anyone in it is told they left.
+- [ ] Three people on two or more machines join one room: each appears in
+  the member list's "In voice" and as a chip under the channel in the
+  sidebar, "Voice · 3" takes the row's second line, and everyone hears
+  everyone without echo through speakers.
+- [ ] The talker's speaker icon turns green in the member list and their chip
+  is outlined in the sidebar, following real speech without flickering.
+- [ ] Mute and deafen from the room bar: muted, nobody hears you; deafened,
+  you hear nobody and are muted too, and undeafening gives back the mute you
+  had. Both show on your own row in "In voice".
+- [ ] The room bar stays at the foot of the sidebar while reading another
+  channel or network, names the room and who is talking, and its arrow goes
+  back to the channel.
+- [ ] Turn a camera on from the room bar: a tile appears above the
+  conversation for everyone in the room, yours first on your side, and goes
+  within two seconds of turning it off. With no camera on, the strip takes no
+  space. Five cameras at once in a narrow pane still fit.
+- [ ] The first join asks about your address unless relay only is on, and
+  never again. Joining while in a 1:1 call says the call goes on hold;
+  joining another room says it leaves the first.
+- [ ] A 1:1 call ringing while in a room says that accepting leaves voice in
+  the channel, and accepting does, for you only.
+- [ ] A sixth person is told the room is full, and nothing changes for the
+  five.
+- [ ] Someone in a room disconnecting or quitting drops out of "In voice" for
+  everyone, and their link closes. Reconnecting does not put them back in
+  the room by itself.
+- [ ] A room in a `+s` or `+p` channel refuses to join with a sentence rather
+  than half-working.
+- [ ] Two machines behind different routers in one room, with a STUN server
+  set, link up; someone unreachable is shown as "couldn't reach" in the
+  member list after twenty seconds, and the others go on.
+- [ ] A full room's upload, with every camera on: about 1.5 Mbit/s of video
+  from each person, measured on the network, and pictures still move on a
+  modest connection.
+
 ## External and local integration probes
 
 These tests are ignored by the normal suite because they need a service or make

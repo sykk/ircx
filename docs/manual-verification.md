@@ -243,14 +243,28 @@ reaches is a person's devices, a second desktop and a real server.
 - [ ] Call between two running windows, on two machines or two users: ring,
   answer, talk both ways, mute, hold and resume, hang up. The other side
   should hear nothing while muted or held, and no echo through speakers.
+  Partly done 2026-12-22, development builds of `18aa95a` on CachyOS and
+  Windows over a home network and a local `ergo`: two calls connected in under
+  0.4 s by both logs, Windows was heard on Linux (by the level of ircx's
+  playback), hold and resume worked, and a hang-up from either side ended the
+  other. The Linux machine has no microphone, so talking back, mute and echo
+  are still to do.
+- [x] A call nobody answers ends by itself and shows as missed on the other
+  side. Windows to Linux, 2026-12-22.
 - [ ] A video call between two machines with cameras. Both pictures move, the
   self-view shows your own, the camera button turns your picture off for the
   other side within a second and back on with a fresh picture, and hold
-  freezes neither window.
+  freezes neither window. Windows to Linux done 2026-12-22, the same run: the
+  picture showed, came back after a hold, and after the camera was turned off
+  and on. The Linux machine has no camera, so the other way is still to do.
 - [ ] Answer a voice call "With video" and confirm the caller sees you.
 - [ ] Unplug the chosen headset before a call: the call uses the system's
   devices, and Settings → Calls still shows the headset as "Not connected
   now". The same for a chosen camera.
+- [ ] Unplug the headset during a call: the call goes on through another
+  device and the conversation says so. Pulling the headphones on Windows left
+  the call working, 2026-12-22, but its log shows no device lost, so Windows
+  may have moved the sound itself and ircx's own move was not seen at work.
 - [ ] Start a camera in another app first, then a video call: the call goes on
   and the conversation says the camera did not open.
 - [ ] The microphone test in Settings → Calls moves with a voice and stops
@@ -275,7 +289,9 @@ reaches is a person's devices, a second desktop and a real server.
 - [ ] macOS asks for the microphone on the first call and for the camera on
   the first video call, with the sentences in `src-tauri/Info.plist`.
 - [ ] Windows and both macOS release artifacts carry video: libvpx is linked
-  statically from vcpkg there, and no release has been built that way yet.
+  statically from vcpkg there. The v0.1.2 draft built for Windows and Intel
+  macOS, 2026-12-22, but no call has been made from either; the Apple Silicon
+  job got no runner.
 - [ ] Wayland in a Flatpak: the camera there needs the PipeWire portal, which
   nokhwa does not use, so expect "No camera was found" until it does.
 

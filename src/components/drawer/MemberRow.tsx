@@ -53,7 +53,7 @@ export function MemberRow({ member, onSelect, onMenu }: MemberRowProps) {
        * repeating the name. #352. */}
       <span
         title={member.nick}
-        className={`truncate ${away ? "italic" : ""}`}
+        className={`truncate ${away ? "pr-0.5 italic" : ""}`}
         style={{ color: nickColor(member.nick) }}
       >
         {member.nick}

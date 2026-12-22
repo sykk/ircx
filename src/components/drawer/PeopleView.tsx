@@ -301,7 +301,7 @@ function Name({ member }: { member: Member }) {
   return (
     <span
       title={member.nick}
-      className={`min-w-0 truncate ${member.away !== null ? "italic" : ""}`}
+      className={`min-w-0 truncate ${member.away !== null ? "pr-0.5 italic" : ""}`}
       style={{ color: nickColor(member.nick) }}
     >
       {member.nick}

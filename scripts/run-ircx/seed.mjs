@@ -247,6 +247,9 @@ export const SEED = `
     muted: false,
     camera: videoCall,
     peerHeld: false,
+    // \`&speaking=me\`, \`them\` or \`both\` has somebody talking.
+    speaking: ["me", "both"].includes(new URLSearchParams(location.search).get("speaking")),
+    peerSpeaking: ["them", "both"].includes(new URLSearchParams(location.search).get("speaking")),
   });
   const callState = new URLSearchParams(location.search).get("call");
   // And ?missed=1 one sable rang and nobody answered, newer than anything

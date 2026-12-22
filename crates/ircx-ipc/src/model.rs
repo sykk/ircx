@@ -391,6 +391,10 @@ pub struct Call {
     pub camera: bool,
     /// The other end has it on hold. `state` is about this end's own hold.
     pub peer_held: bool,
+    /// Somebody is talking into this end's microphone, unless it is muted.
+    pub speaking: bool,
+    /// The other end is talking.
+    pub peer_speaking: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

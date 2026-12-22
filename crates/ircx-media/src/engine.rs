@@ -130,6 +130,12 @@ pub enum MediaEvent {
         id: String,
         held: bool,
     },
+    /// Who is talking changed.
+    Speaking {
+        id: String,
+        own: bool,
+        peer: bool,
+    },
     /// The other side closed the connection: a hang-up.
     Closed {
         id: String,
@@ -313,6 +319,7 @@ async fn run(
     let mut held = false;
     let mut connected = false;
     let mut peer_held = false;
+    let mut speaking = (false, false);
     // When the other side was last heard speaking, and last heard at all.
     let mut last_sound: Option<Instant> = None;
     let mut last_packet = started;
@@ -458,6 +465,15 @@ async fn run(
                             peer.send_audio(now, &packet, PACKET);
                         }
                     }
+                }
+                let talking = (
+                    connected && !held && voice.own_speech.talking(now),
+                    connected && !held && voice.peer_speech.talking(now),
+                );
+                if talking != speaking {
+                    speaking = talking;
+                    let (own, peer) = talking;
+                    let _ = events.send(MediaEvent::Speaking { id: id.clone(), own, peer });
                 }
                 let silent = last_sound
                     .is_some_and(|sound| last_packet.saturating_duration_since(sound) > HELD_AFTER);
@@ -1031,6 +1047,72 @@ mod tests {
             heard > RATE as usize / 2,
             "only {heard} samples came through the relay"
         );
+    }
+
+    /// A talks, and both sides know it is A; then nobody does.
+    #[tokio::test]
+    async fn both_sides_see_who_is_talking() {
+        let setup = |id: &str, offer| CallSetup {
+            id: id.into(),
+            offer,
+            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+            stun: None,
+            turn: None,
+            relay_only: false,
+            video: None,
+        };
+        let (ports_a, mut ends_a) = AudioPorts::pair();
+        let (ports_b, _ends_b) = AudioPorts::pair();
+        let (events_a, mut heard_a) = mpsc::unbounded_channel();
+        let (events_b, mut heard_b) = mpsc::unbounded_channel();
+        let media_a = start(setup("a", None), ports_a, events_a);
+        let Some(MediaEvent::Handshake { handshake, .. }) = heard_a.recv().await else {
+            panic!("no offer");
+        };
+        let _media_b = start(setup("b", Some(handshake)), ports_b, events_b);
+        let Some(MediaEvent::Handshake { handshake, .. }) = heard_b.recv().await else {
+            panic!("no answer");
+        };
+        media_a.complete(handshake);
+        for heard in [&mut heard_a, &mut heard_b] {
+            assert!(matches!(
+                heard.recv().await,
+                Some(MediaEvent::Connected { .. })
+            ));
+        }
+
+        // Swelling and fading at a syllable's pace, as noise suppression
+        // takes a steady tone away.
+        for step in 0..120 {
+            let voice: Vec<f32> = (0..FRAME)
+                .map(|n| {
+                    let time = (step * FRAME + n) as f32 / RATE as f32;
+                    let turn = std::f32::consts::TAU * time;
+                    let syllable = (turn * 4.0).sin().max(0.0);
+                    (1..12)
+                        .map(|k| (turn * 140.0 * k as f32).sin() / k as f32)
+                        .sum::<f32>()
+                        * syllable
+                        * 0.2
+                })
+                .collect();
+            ends_a.microphone.push_slice(&voice);
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+
+        let said = |heard: &mut mpsc::UnboundedReceiver<MediaEvent>| {
+            let mut all = Vec::new();
+            while let Ok(event) = heard.try_recv() {
+                match event {
+                    MediaEvent::Speaking { own, peer, .. } => all.push((own, peer)),
+                    other => panic!("{other:?}"),
+                }
+            }
+            all
+        };
+        assert_eq!(said(&mut heard_a), [(true, false), (false, false)]);
+        assert_eq!(said(&mut heard_b), [(false, true), (false, false)]);
     }
 
     /// Neither side has a microphone that gives anything, which is not a hold.

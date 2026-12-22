@@ -295,6 +295,9 @@ reaches is a person's devices, a second desktop and a real server.
 - [ ] A cue in the middle of a call through loudspeakers: the other side should
   not notice it. Echo cancellation hears only the call, so a loud speaker near
   the microphone may carry it across.
+- [ ] Who is talking, with real voices: the ring around the other person and
+  the mark on "you" follow normal and quiet speech without flickering, and
+  stay off for typing, a fan and the other side's voice out of loudspeakers.
 - [ ] macOS asks for the microphone on the first call and for the camera on
   the first video call, with the sentences in `src-tauri/Info.plist`.
 - [ ] Windows and both macOS release artifacts carry video: libvpx is linked

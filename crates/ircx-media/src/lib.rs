@@ -11,6 +11,7 @@ mod handshake;
 mod peer;
 pub mod player;
 mod resample;
+mod speech;
 mod stun;
 mod tones;
 mod turn;

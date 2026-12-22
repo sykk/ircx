@@ -44,4 +44,12 @@ camera: boolean,
 /**
  * The other end has it on hold. `state` is about this end's own hold.
  */
-peerHeld: boolean, };
+peerHeld: boolean, 
+/**
+ * Somebody is talking into this end's microphone, unless it is muted.
+ */
+speaking: boolean, 
+/**
+ * The other end is talking.
+ */
+peerSpeaking: boolean, };

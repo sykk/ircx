@@ -44,6 +44,8 @@ export function CallPanel({ call }: { call: Call }) {
   const colour = nickColors ? nickColor(call.peer) : "var(--text-primary)";
   const connected = call.state === "active" || call.state === "onHold";
   const video = call.media === "audioVideo";
+  const iTalk = call.state === "active" && call.speaking;
+  const theyTalk = call.state === "active" && call.peerSpeaking;
   const heading = connected && elapsed !== null ? `Call ${elapsed}` : stateWords(call.state, call.peer);
 
   return (
@@ -110,11 +112,14 @@ export function CallPanel({ call }: { call: Call }) {
             their colour whenever there is no picture to show. */}
         <div
           role="img"
-          aria-label={`${call.peer}, ${stateWords(call.state, call.peer).toLowerCase()}`}
+          aria-label={`${call.peer}, ${theyTalk ? "talking" : stateWords(call.state, call.peer).toLowerCase()}`}
           className={clsx(
             "relative flex items-center justify-center overflow-hidden rounded-[var(--radius-md)] bg-[var(--surface-overlay)]",
             video ? "aspect-video" : "h-40",
-            call.state === "active" && "outline outline-2 -outline-offset-2 outline-[var(--accent-muted)]",
+            // Over the picture, which would cover an outline.
+            call.state === "active" &&
+              "after:pointer-events-none after:absolute after:inset-0 after:rounded-[var(--radius-md)] after:border-2",
+            theyTalk ? "after:border-[var(--accent)]" : "after:border-[var(--accent-muted)]",
           )}
         >
           {video ? (
@@ -125,7 +130,15 @@ export function CallPanel({ call }: { call: Call }) {
             </span>
           )}
           {connected && !(video && call.camera) && (
-            <span className="absolute top-2 right-2 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-raised)] px-2 py-1 text-[10.5px] text-[var(--text-muted)]">
+            <span
+              className={clsx(
+                "absolute top-2 right-2 flex items-center gap-1 rounded-[var(--radius-sm)] border bg-[var(--surface-raised)] px-2 py-1 text-[10.5px]",
+                iTalk
+                  ? "border-[var(--accent)] text-[var(--accent)]"
+                  : "border-[var(--border-strong)] text-[var(--text-muted)]",
+              )}
+            >
+              <Icon name={call.muted ? "micOff" : "mic"} size={10} />
               you{call.muted ? " · muted" : ""}
             </span>
           )}

@@ -1,10 +1,13 @@
 //! A call's voice: the microphone through echo cancellation into Opus, and
 //! Opus back out to the speaker.
 
+use std::time::Instant;
+
 use opus_pure::{Application, OpusDecoder, OpusEncoder, MAX_PACKET_BYTES};
 use sonora::config::{EchoCanceller, GainController2, HighPassFilter, NoiseSuppression};
 use sonora::{AudioProcessing, Config, StreamConfig};
 
+use crate::speech::Speech;
 use crate::{MediaError, FRAME, RATE};
 
 /// Twenty milliseconds: what one Opus packet holds.
@@ -20,6 +23,9 @@ pub(crate) struct Voice {
     /// Cleaned microphone audio waiting for a whole packet.
     captured: Vec<f32>,
     pub(crate) muted: bool,
+    /// Whether this side is talking; never, while muted.
+    pub(crate) own_speech: Speech,
+    pub(crate) peer_speech: Speech,
 }
 
 impl Voice {
@@ -48,6 +54,8 @@ impl Voice {
             decoder,
             captured: Vec::with_capacity(PACKET),
             muted: false,
+            own_speech: Speech::default(),
+            peer_speech: Speech::default(),
         })
     }
 
@@ -67,6 +75,7 @@ impl Voice {
         if self.muted {
             clean.fill(0.0);
         }
+        self.own_speech.hear(Instant::now(), &clean);
         self.captured.extend_from_slice(&clean);
         if self.captured.len() < PACKET {
             return None;
@@ -89,6 +98,7 @@ impl Voice {
             return Vec::new();
         };
         decoded.truncate(samples);
+        self.peer_speech.hear(Instant::now(), &decoded);
         for frame in decoded.as_chunks::<FRAME>().0 {
             let mut heard = [0.0; FRAME];
             let _ = self

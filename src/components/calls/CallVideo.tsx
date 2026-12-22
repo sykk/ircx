@@ -60,8 +60,13 @@ export function CallVideo({ call, colour }: { call: Call; colour: string }) {
         data-ui="call-self-view"
         aria-label="Your camera"
         role="img"
-        className="absolute right-2 bottom-2 w-24 rounded-[var(--radius-sm)] border border-[var(--border-strong)] bg-[var(--surface-raised)]"
-        style={{ aspectRatio: "16 / 9", display: call.camera ? "block" : "none" }}
+        className="absolute right-2 bottom-2 w-24 rounded-[var(--radius-sm)] border bg-[var(--surface-raised)]"
+        style={{
+          aspectRatio: "16 / 9",
+          display: call.camera ? "block" : "none",
+          borderColor: "var(--border-strong)",
+          outline: call.speaking && call.state === "active" ? "2px solid var(--accent)" : "none",
+        }}
       />
     </>
   );

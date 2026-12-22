@@ -112,6 +112,8 @@ impl SessionState {
             muted: false,
             camera: video,
             peer_held: false,
+            speaking: false,
+            peer_speaking: false,
         };
         self.calls.push(CallRecord {
             call: call.clone(),
@@ -340,6 +342,20 @@ impl SessionState {
         self.drain()
     }
 
+    /// Who is talking in a connected call, as its media hears it.
+    pub fn call_speaking(&mut self, id: &str, own: bool, peer: bool) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            let record = &mut self.calls[at];
+            let before = (record.call.speaking, record.call.peer_speaking);
+            if record.connected() && before != (own, peer) {
+                record.call.speaking = own;
+                record.call.peer_speaking = peer;
+                self.emit_call(at);
+            }
+        }
+        self.drain()
+    }
+
     /// A call on another network started running, so every one here goes on
     /// hold.
     pub fn hold_calls(&mut self) -> Vec<Action> {
@@ -543,6 +559,8 @@ impl SessionState {
                 muted: false,
                 camera: false,
                 peer_held: false,
+                speaking: false,
+                peer_speaking: false,
             },
             peer: peer.to_string(),
             deadline: Some(Instant::now() + OFFER_FOR),
@@ -736,6 +754,7 @@ impl SessionState {
         let record = &mut self.calls[at];
         record.call.state = CallState::Ended;
         record.call.ended = Some(reason);
+        (record.call.speaking, record.call.peer_speaking) = (false, false);
         record.deadline = None;
         self.emit_call(at);
         self.forget_old_calls();
@@ -755,6 +774,7 @@ impl SessionState {
         let record = &mut self.calls[at];
         record.call.state = CallState::Ended;
         record.call.ended = Some(reason);
+        (record.call.speaking, record.call.peer_speaking) = (false, false);
         record.deadline = None;
         let id = record.call.id.clone();
         let peer = record.call.peer.clone();
@@ -1300,6 +1320,21 @@ pub(crate) mod tests {
             action,
             Action::MuteCall { id, muted: false } if id == "abc"
         )));
+    }
+
+    #[test]
+    fn talking_is_said_once_and_ends_with_the_call() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        // Nobody talks in a call that is only ringing.
+        assert!(session.call_speaking("abc", true, true).is_empty());
+        session.accept_call("abc", false).0.unwrap();
+        session.call_connected("abc");
+        assert_eq!(session.call_speaking("abc", true, false).len(), 1);
+        assert!(session.call_speaking("abc", true, false).is_empty());
+        assert!(only(&session).speaking && !only(&session).peer_speaking);
+        session.hang_up("abc");
+        assert!(!only(&session).speaking);
     }
 
     #[test]

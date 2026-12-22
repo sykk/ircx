@@ -87,6 +87,8 @@ fn listen(told: &mpsc::Receiver<Told>, store: &Store) {
         };
         let now = Instant::now();
         let cue = match heard {
+            // Talking and muting, several times a minute, sound like nothing.
+            Ok(Told::Call(call)) if sounds.knows(&call) => continue,
             Ok(Told::Call(call)) => sounds.changed(&call, now),
             Ok(Told::Rules(rules)) => {
                 sounds.rules = rules;
@@ -158,6 +160,15 @@ impl Heard {
 }
 
 impl Sounds {
+    /// Whether this says nothing new about what a call is doing, or with whom.
+    fn knows(&self, call: &Call) -> bool {
+        let doing = |call: &Call| (call.state, call.peer_held);
+        self.calls.iter().any(|Heard { call: held, .. }| {
+            (&held.id, &held.network, &held.peer) == (&call.id, &call.network, &call.peer)
+                && doing(held) == doing(call)
+        })
+    }
+
     /// Takes in what a call is doing now, and says what that sounds like, once.
     fn changed(&mut self, call: &Call, now: Instant) -> Option<Tone> {
         let at = self

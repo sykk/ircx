@@ -19,12 +19,14 @@ export function RoundButton({
   label,
   tone = "plain",
   large = false,
+  disabled = false,
   onClick,
 }: {
   icon: IconName;
   label: string;
   tone?: Tone;
   large?: boolean;
+  disabled?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -32,9 +34,10 @@ export function RoundButton({
       type="button"
       aria-label={label}
       title={label}
+      disabled={disabled}
       onClick={onClick}
       className={clsx(
-        "flex shrink-0 items-center justify-center rounded-full",
+        "flex shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-[var(--disabled-opacity)]",
         large ? "size-10" : "size-9",
         TONES[tone],
       )}

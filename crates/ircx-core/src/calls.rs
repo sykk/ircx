@@ -44,6 +44,7 @@ pub(crate) struct CallRecord {
     prepared: bool,
     /// The other end's handshake was handed on, so a repeat is dropped.
     connecting: bool,
+    camera_problem: Option<String>,
 }
 
 impl CallRecord {
@@ -122,6 +123,7 @@ impl SessionState {
             connected_at: None,
             prepared: false,
             connecting: false,
+            camera_problem: None,
         });
         self.emit_call(self.calls.len() - 1);
         Ok(call)
@@ -264,7 +266,10 @@ impl SessionState {
     pub fn call_camera_failed(&mut self, id: &str, problem: &str) -> Vec<Action> {
         if let Some(at) = self.call_at(id) {
             self.calls[at].call.camera = false;
-            self.note_in_call(at, problem);
+            if self.calls[at].camera_problem.as_deref() != Some(problem) {
+                self.calls[at].camera_problem = Some(problem.to_string());
+                self.note_in_call(at, problem);
+            }
             self.emit_call(at);
         }
         self.drain()
@@ -577,6 +582,7 @@ impl SessionState {
             connected_at: None,
             prepared: false,
             connecting: false,
+            camera_problem: None,
         });
         self.emit_call(self.calls.len() - 1);
     }
@@ -1408,6 +1414,18 @@ pub(crate) mod tests {
         let call = only(&session);
         assert!(!call.camera);
         assert_eq!(call.state, CallState::Connecting);
+    }
+
+    #[test]
+    fn the_same_camera_problem_is_said_once_per_call() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", true).0.unwrap();
+        session.call_camera_failed("abc", "No camera was found");
+        let again = session.call_camera_failed("abc", "No camera was found");
+        assert!(notes(&again).is_empty());
+        let other = session.call_camera_failed("abc", "Your camera stopped");
+        assert_eq!(notes(&other), ["Your camera stopped"]);
     }
 
     #[test]

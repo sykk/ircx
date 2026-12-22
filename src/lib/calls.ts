@@ -120,6 +120,27 @@ export function useCallClock(call: Call | undefined): string | null {
   return clock((now - Date.parse(connected)) / 1000);
 }
 
+/** Whether this machine has a camera, looked for again when the window gets
+ * focus. Assumed until the answer comes. */
+export function useCameraFound(): boolean {
+  const [found, setFound] = useState(true);
+  useEffect(() => {
+    let live = true;
+    const look = () =>
+      void ipc.listCameras().then(
+        (cameras) => live && setFound(cameras.length > 0),
+        () => undefined,
+      );
+    look();
+    window.addEventListener("focus", look);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", look);
+    };
+  }, []);
+  return found;
+}
+
 /** What a call is doing, in a few words, before it has a clock to show. */
 export function stateWords(state: CallState, peer: string): string {
   switch (state) {

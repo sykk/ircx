@@ -210,6 +210,15 @@ export const SEED = `
     ? [call("net1", "sable", callState === "incoming" ? "incoming" : "outgoing", callState)]
     : [];
 
+  // A headset chosen once and since unplugged, to show how the page keeps it.
+  let callSettings = {
+    stun: null,
+    turn: null,
+    relayOnly: false,
+    input: "alsa:sysdefault:CARD=Headset",
+    output: null,
+  };
+
   const drafts = {};
   const grants = { permissions: [], channels: [], hosts: [] };
 
@@ -235,6 +244,23 @@ export const SEED = `
     hang_up: () => null,
     hold_call: () => null,
     set_call_muted: () => null,
+    call_settings: () => callSettings,
+    set_call_settings: ({ settings }) => {
+      if (settings.stun !== null && !/^stun:./i.test(settings.stun))
+        return Promise.reject('"' + settings.stun + '" is not a STUN server. It should start with stun:');
+      callSettings = settings;
+      return null;
+    },
+    list_audio_devices: () => ({
+      inputs: [
+        { id: "alsa:pipewire", name: "PipeWire Sound Server" },
+        { id: "alsa:sysdefault:CARD=Generic_1", name: "HD-Audio Generic, ALC897 Analog" },
+      ],
+      outputs: [
+        { id: "alsa:pipewire", name: "PipeWire Sound Server" },
+        { id: "alsa:hdmi:CARD=Generic,DEV=1", name: "HD-Audio Generic, BenQ XL2420Z" },
+      ],
+    }),
     // Pages backwards the way the archive does. It used to answer nothing at
     // all to a request carrying "before", so no walk could reach a second page
     // and #331 — a pane that stops asking — could not be seen here.

@@ -228,6 +228,7 @@ pub fn run() {
             commands::set_watched,
             commands::call_settings,
             commands::set_call_settings,
+            commands::list_audio_devices,
             commands::list_calls,
             commands::start_call,
             commands::accept_call,

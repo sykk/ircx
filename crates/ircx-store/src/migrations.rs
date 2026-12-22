@@ -405,7 +405,9 @@ CREATE TABLE call_settings (
     stun          TEXT,
     turn_url      TEXT,
     turn_username TEXT,
-    relay_only    INTEGER NOT NULL
+    relay_only    INTEGER NOT NULL,
+    input         TEXT,
+    output        TEXT
 );
 "#;
 

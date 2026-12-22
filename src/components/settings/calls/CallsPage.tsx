@@ -1,0 +1,162 @@
+import { useCallback, useEffect, useState } from "react";
+import { Group, PrimaryButton, SelectField, TextField } from "@/components/onboarding/fields";
+import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage";
+import { useAnnounce } from "@/hooks/useAnnounce";
+import { ipc, reasonOr } from "@/lib/ipc";
+import type { AudioDevice, AudioDevices, CallSettings } from "@/types";
+
+/** The select's value for "whatever the system uses". */
+const SYSTEM = "";
+
+/** The choices for one device, with a saved one that is not plugged in kept
+ * as a choice, so saving the page does not quietly forget it. */
+function deviceOptions(devices: AudioDevice[], chosen: string | null) {
+  const options = [
+    { value: SYSTEM, label: "The system's choice" },
+    ...devices.map((device) => ({ value: device.id, label: device.name })),
+  ];
+  if (chosen !== null && !devices.some((device) => device.id === chosen)) {
+    options.push({ value: chosen, label: `Not connected now: ${chosen}` });
+  }
+  return options;
+}
+
+/** Which microphone and speaker a call uses, and how it finds a way through
+ * a router. */
+export function CallsPage({ onDone }: { onDone: () => void }) {
+  const [settings, setSettings] = useState<CallSettings | null>(null);
+  const [stun, setStun] = useState("");
+  const [devices, setDevices] = useState<AudioDevices | null>(null);
+  const [busy, setBusyHere] = useState(false);
+  const report = useReportBusy();
+  const setBusy = useCallback(
+    (running: boolean) => {
+      setBusyHere(running);
+      report(running);
+    },
+    [report],
+  );
+  const [error, setError] = useState<string | null>(null);
+  const [said, setSaid] = useState<string | null>(null);
+  useAnnounce(said ?? error);
+
+  useEffect(() => {
+    let live = true;
+    void ipc.callSettings().then(
+      (read) => {
+        if (!live) return;
+        setSettings(read);
+        setStun(read.stun ?? "");
+      },
+      (reason: unknown) => {
+        if (live) setError(reasonOr(reason, "The call settings could not be read."));
+      },
+    );
+    // The list can take a moment while the system wakes its devices; the
+    // page is usable before it arrives.
+    void ipc.listAudioDevices().then(
+      (listed) => {
+        if (live) setDevices(listed);
+      },
+      () => {
+        if (live) setDevices({ inputs: [], outputs: [] });
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  async function save() {
+    if (settings === null) return;
+    setSaid(null);
+    setError(null);
+    setBusy(true);
+    const saving = { ...settings, stun: stun.trim() === "" ? null : stun.trim() };
+    try {
+      await ipc.setCallSettings(saving);
+      setSettings(saving);
+      setSaid("Saved. The next call uses these.");
+    } catch (reason) {
+      setError(reasonOr(reason, "The call settings could not be saved."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <SettingsPage
+      title="Calls"
+      blurb="Voice calls with one person, straight between the two of you. Nobody else carries the sound, and no server is asked anything unless you name one here."
+      onDone={() => {
+        if (!busy) onDone();
+      }}
+    >
+      {settings === null ? (
+        <p
+          role={error === null ? undefined : "alert"}
+          className="text-[12px]"
+          style={{ color: error === null ? "var(--text-muted)" : "var(--danger)" }}
+        >
+          {error ?? "Reading the settings…"}
+        </p>
+      ) : (
+        <div className="flex max-w-[560px] flex-col gap-4">
+          <Group title="Sound">
+            {devices === null ? (
+              <p className="text-[12px] text-[var(--text-muted)]">Looking for sound devices…</p>
+            ) : (
+              <>
+                <SelectField
+                  label="Microphone"
+                  value={settings.input ?? SYSTEM}
+                  options={deviceOptions(devices.inputs, settings.input)}
+                  onChange={(input) =>
+                    setSettings({ ...settings, input: input === SYSTEM ? null : input })
+                  }
+                />
+                <SelectField
+                  label="Speaker or headphones"
+                  value={settings.output ?? SYSTEM}
+                  options={deviceOptions(devices.outputs, settings.output)}
+                  onChange={(output) =>
+                    setSettings({ ...settings, output: output === SYSTEM ? null : output })
+                  }
+                  hint="A device that is unplugged when a call starts leaves the call with the system's choice."
+                />
+              </>
+            )}
+          </Group>
+
+          <Group title="Getting through a router">
+            <p className="text-[11px] text-[var(--text-muted)]">
+              A call connects on its own over a home network, over IPv6, or where one of you can
+              be reached. Two people who are both behind routers usually need a STUN server to
+              find each other.
+            </p>
+            <TextField
+              label="STUN server"
+              value={stun}
+              onChange={setStun}
+              placeholder="stun:stun.example.org:3478"
+              optional
+              hint="Asked for this machine's public address at the start of every call, which tells whoever runs it that you are making one. Left empty, nothing is asked."
+            />
+          </Group>
+
+          <div className="flex items-center gap-3">
+            <PrimaryButton type="button" onClick={() => void save()} disabled={busy}>
+              Save
+            </PrimaryButton>
+            {said !== null && <span className="text-[12px] text-[var(--text-muted)]">{said}</span>}
+            {error !== null && (
+              <span role="alert" className="text-[12px] text-[var(--danger)]">
+                {error}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+    </SettingsPage>
+  );
+}

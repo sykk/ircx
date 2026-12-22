@@ -5,11 +5,11 @@ use std::path::PathBuf;
 
 use ircx_core::SessionCommand;
 use ircx_ipc::{
-    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, BuildFeatures, Call, CallSettings,
-    ChatMessage, CommandOutcome, ComposerAction, HistoryRequest, IgnoredPerson, InstalledPlugin,
-    Member, MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, PluginGrants,
-    PluginPermissionInfo, Query, SaslConfig, SaslMechanism, SearchHit, SearchRequest, TargetName,
-    ThemeSource, Transfer, TransferSettings, TraySettings, WatchedPerson,
+    AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, AudioDevices, BuildFeatures, Call,
+    CallSettings, ChatMessage, CommandOutcome, ComposerAction, HistoryRequest, IgnoredPerson,
+    InstalledPlugin, Member, MutedConversation, NetworkConfig, NetworkId, PageBackOutcome,
+    PluginGrants, PluginPermissionInfo, Query, SaslConfig, SaslMechanism, SearchHit, SearchRequest,
+    TargetName, ThemeSource, Transfer, TransferSettings, TraySettings, WatchedPerson,
 };
 use ircx_store::{in_words, Store, StoreError};
 use tauri::State;

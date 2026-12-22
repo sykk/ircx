@@ -8,6 +8,7 @@ mod engine;
 mod handshake;
 mod peer;
 mod resample;
+mod stun;
 mod voice;
 
 pub use engine::{start, Addresses, AudioEnds, AudioPorts, CallMedia, CallSetup, MediaEvent};

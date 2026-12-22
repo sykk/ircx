@@ -8,13 +8,14 @@ use std::time::{Duration, Instant};
 
 use ringbuf::traits::{Consumer, Observer, Producer, Split};
 use ringbuf::{HeapCons, HeapProd, HeapRb};
-use str0m::IceConnectionState;
+use str0m::{Candidate, IceConnectionState};
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc;
-use tokio::time::{interval, sleep_until, MissedTickBehavior};
-use tracing::debug;
+use tokio::time::{interval, sleep_until, timeout_at, MissedTickBehavior};
+use tracing::{debug, warn};
 
 use crate::peer::{Peer, PeerOutput};
+use crate::stun;
 use crate::voice::{Voice, PACKET};
 use crate::{MediaError, FRAME, RATE};
 
@@ -27,6 +28,9 @@ const LOST_FOR: Duration = Duration::from_secs(10);
 /// The most addresses one side offers. Each costs about 90 characters of the
 /// handshake, and few computers have more than this worth trying.
 const MOST_ADDRESSES: usize = 6;
+
+/// How long a STUN server has to answer before the call goes on without it.
+const ASK_STUN_FOR: Duration = Duration::from_millis(1500);
 
 /// How much audio each ring buffer holds: half a second.
 const BUFFERED: usize = RATE as usize / 2;
@@ -47,6 +51,9 @@ pub struct CallSetup {
     /// the caller's side has the offer already.
     pub offer: Option<String>,
     pub addresses: Addresses,
+    /// A `stun:` URL to ask for this side's address beyond a NAT, or `None`
+    /// to offer only the interfaces' own.
+    pub stun: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -162,11 +169,21 @@ async fn run(
 ) -> Result<(), MediaError> {
     let id = setup.id;
     let (sockets, mut inbound, _readers) = bind(&setup.addresses).await?;
-    let locals: Vec<SocketAddr> = sockets.keys().copied().collect();
+    let mut candidates: Vec<Candidate> = sockets
+        .keys()
+        .filter_map(|local| Candidate::host(*local, "udp").ok())
+        .collect();
+    if let Some(server) = &setup.stun {
+        for (public, base) in ask_stun(server, &sockets, &mut inbound).await {
+            if let Ok(candidate) = Candidate::server_reflexive(public, base, "udp") {
+                candidates.push(candidate);
+            }
+        }
+    }
     let started = Instant::now();
     let (mut peer, handshake) = match &setup.offer {
-        None => Peer::offer(started, &locals)?,
-        Some(offer) => Peer::answer(started, &locals, offer)?,
+        None => Peer::offer(started, &candidates)?,
+        Some(offer) => Peer::answer(started, &candidates, offer)?,
     };
     let _ = events.send(MediaEvent::Handshake {
         id: id.clone(),
@@ -260,6 +277,60 @@ async fn run(
     }
 }
 
+/// What `server` says each socket's address is beyond a NAT, paired with the
+/// socket's own, for those where the two differ. A server that cannot be
+/// found or does not answer in time leaves the call with the local addresses,
+/// which is what it would have had without one.
+async fn ask_stun(
+    server: &str,
+    sockets: &HashMap<SocketAddr, Arc<UdpSocket>>,
+    inbound: &mut mpsc::Receiver<Inbound>,
+) -> Vec<(SocketAddr, SocketAddr)> {
+    let Some((host, port)) = stun::server(server) else {
+        warn!(%server, "not a STUN server this client can ask");
+        return Vec::new();
+    };
+    let deadline = tokio::time::Instant::now() + ASK_STUN_FOR;
+    let found = timeout_at(deadline, tokio::net::lookup_host((host.as_str(), port))).await;
+    let servers: Vec<SocketAddr> = match found {
+        Ok(Ok(found)) => found.collect(),
+        _ => {
+            warn!(%server, "the STUN server could not be found");
+            return Vec::new();
+        }
+    };
+    let mut asked = HashMap::new();
+    for (local, socket) in sockets {
+        let Some(to) = servers.iter().find(|s| s.is_ipv4() == local.is_ipv4()) else {
+            continue;
+        };
+        let id = stun::transaction_id();
+        if socket.send_to(&stun::request(&id), to).await.is_ok() {
+            asked.insert(*local, id);
+        }
+    }
+    let mut found = Vec::new();
+    while !asked.is_empty() {
+        // Nothing else can arrive yet: the other side has no address to send to.
+        let Ok(Some(packet)) = timeout_at(deadline, inbound.recv()).await else {
+            break;
+        };
+        let Some(id) = asked.get(&packet.local) else {
+            continue;
+        };
+        if let Some(public) = stun::mapped(&packet.data, id) {
+            asked.remove(&packet.local);
+            if public != packet.local {
+                found.push((public, packet.local));
+            }
+        }
+    }
+    if !asked.is_empty() {
+        debug!(%server, unanswered = asked.len(), "the STUN server did not answer every socket");
+    }
+    found
+}
+
 /// One socket per address, each read by its own task into one queue.
 async fn bind(
     addresses: &Addresses,
@@ -337,4 +408,65 @@ fn interface_addresses() -> Vec<IpAddr> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use super::*;
+    use crate::handshake;
+
+    /// A STUN server on this machine that says every socket is at
+    /// 198.51.100.7, and the offer that comes of asking it.
+    #[tokio::test]
+    async fn offers_the_address_a_stun_server_reports() {
+        let server = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let url = format!("stun:{}", server.local_addr().unwrap());
+        tokio::spawn(async move {
+            let mut buffer = [0; 100];
+            while let Ok((read, from)) = server.recv_from(&mut buffer).await {
+                let id: stun::TransactionId = buffer[8..read.min(20)].try_into().unwrap();
+                let public = SocketAddr::new([198, 51, 100, 7].into(), from.port());
+                let _ = server.send_to(&stun::success(&id, public), from).await;
+            }
+        });
+
+        let (events, mut happened) = mpsc::unbounded_channel();
+        let setup = CallSetup {
+            id: "call".into(),
+            offer: None,
+            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+            stun: Some(url),
+        };
+        let _media = start(setup, AudioPorts::pair().0, events);
+        let Some(MediaEvent::Handshake { handshake, .. }) = happened.recv().await else {
+            panic!("no handshake");
+        };
+        let sdp = handshake::offer(&handshake).unwrap().to_string();
+        assert!(sdp.contains("198.51.100.7"), "{sdp}");
+        assert!(sdp.contains("typ srflx"), "{sdp}");
+        assert!(sdp.contains("typ host"), "{sdp}");
+    }
+
+    /// A server that never answers costs the call a moment, not the call.
+    #[tokio::test]
+    async fn goes_on_without_a_stun_server_that_does_not_answer() {
+        let silent = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let (events, mut happened) = mpsc::unbounded_channel();
+        let setup = CallSetup {
+            id: "call".into(),
+            offer: None,
+            addresses: Addresses::Only(vec![Ipv4Addr::LOCALHOST.into()]),
+            stun: Some(format!("stun:{}", silent.local_addr().unwrap())),
+        };
+        let asked = Instant::now();
+        let _media = start(setup, AudioPorts::pair().0, events);
+        let Some(MediaEvent::Handshake { handshake, .. }) = happened.recv().await else {
+            panic!("no handshake");
+        };
+        assert!(asked.elapsed() >= ASK_STUN_FOR);
+        let sdp = handshake::offer(&handshake).unwrap().to_string();
+        assert!(!sdp.contains("srflx") && sdp.contains("typ host"), "{sdp}");
+    }
 }

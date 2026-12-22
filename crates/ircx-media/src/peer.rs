@@ -34,25 +34,23 @@ pub(crate) struct Peer {
 }
 
 impl Peer {
-    fn rtc(now: Instant, addresses: &[SocketAddr]) -> Rtc {
+    fn rtc(now: Instant, candidates: &[Candidate]) -> Rtc {
         let mut rtc = Rtc::builder()
             .clear_codecs()
             .enable_opus(true, false)
             .build(now);
-        for address in addresses {
-            if let Ok(candidate) = Candidate::host(*address, "udp") {
-                rtc.add_local_candidate(candidate);
-            }
+        for candidate in candidates {
+            rtc.add_local_candidate(candidate.clone());
         }
         rtc
     }
 
-    /// The answering side's half: an offer, with this end's addresses in it.
+    /// The answering side's half: an offer, with this end's candidates in it.
     pub(crate) fn offer(
         now: Instant,
-        addresses: &[SocketAddr],
+        candidates: &[Candidate],
     ) -> Result<(Self, String), MediaError> {
-        let mut rtc = Self::rtc(now, addresses);
+        let mut rtc = Self::rtc(now, candidates);
         let mut change = rtc.sdp_api();
         let audio = change.add_media(MediaKind::Audio, Direction::SendRecv, None, None, None);
         let (offer, pending) = change
@@ -70,11 +68,11 @@ impl Peer {
     /// The calling side's half: the answer to an offer.
     pub(crate) fn answer(
         now: Instant,
-        addresses: &[SocketAddr],
+        candidates: &[Candidate],
         offer: &str,
     ) -> Result<(Self, String), MediaError> {
         let offer = handshake::offer(offer)?;
-        let mut rtc = Self::rtc(now, addresses);
+        let mut rtc = Self::rtc(now, candidates);
         let answer = rtc
             .sdp_api()
             .accept_offer(offer)

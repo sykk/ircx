@@ -18,11 +18,13 @@ pub(super) async fn run_call(
     // Video is a later step; the camera is not opened yet.
     _video: bool,
     offer: Option<String>,
+    settings: ircx_ipc::CallSettings,
     inbox: mpsc::WeakSender<SessionCommand>,
     mut commands: mpsc::UnboundedReceiver<CallControl>,
 ) {
     // Opening a device can block for a moment, so not on a runtime thread.
-    let opened = tokio::task::spawn_blocking(|| devices::open(None, None)).await;
+    let (input, output) = (settings.input, settings.output);
+    let opened = tokio::task::spawn_blocking(|| devices::open(input, output)).await;
     let (ports, _sound) = match opened {
         Ok(Ok(opened)) => opened,
         Ok(Err(error)) => {
@@ -44,6 +46,9 @@ pub(super) async fn run_call(
         id: id.clone(),
         offer,
         addresses: Addresses::Interfaces,
+        // TURN and relaying everything are a later step; the settings keep
+        // them, and nothing uses them yet.
+        stun: settings.stun,
     };
     let media = ircx_media::start(setup, ports, events);
 

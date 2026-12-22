@@ -53,3 +53,23 @@ pub use ircx_plugin::{
     Offered, OutgoingAnswer, OutgoingRequest, Permission, PluginFailure, PluginRuntime,
     SecretStore, Secrets, Transformer,
 };
+
+/// The microphones and speakers a call can use. Asking can take a moment
+/// while the system wakes its devices, so not on a runtime thread.
+#[cfg(feature = "calls")]
+pub fn audio_devices() -> ircx_ipc::AudioDevices {
+    let devices = ircx_media::devices::list();
+    let convert = |devices: Vec<ircx_media::devices::Device>| {
+        devices
+            .into_iter()
+            .map(|device| ircx_ipc::AudioDevice {
+                id: device.id,
+                name: device.name,
+            })
+            .collect()
+    };
+    ircx_ipc::AudioDevices {
+        inputs: convert(devices.inputs),
+        outputs: convert(devices.outputs),
+    }
+}

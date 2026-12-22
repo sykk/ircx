@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./fonts.css";
 @import "./tokens.css";
 @import "./themes/ircx-reading/theme.css";
 
@@ -62,6 +63,7 @@ body {
 /* The composer draws its own focus glow on the pill; the global ring reads as a
  * sharp blue box on the textarea inside it. */
 [data-ui="composer"] textarea:focus,
+[data-ui="member-search"] input:focus-visible,
 [data-ui="composer"] textarea:focus-visible {
   outline: none;
 }

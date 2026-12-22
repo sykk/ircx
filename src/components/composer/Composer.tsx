@@ -10,6 +10,7 @@ import {
 } from "react";
 import type { KeyboardEvent } from "react";
 import type { ChatMessage, CommandOutcome } from "@/types";
+import { Icon } from "@/components/common/Icon";
 import { ipc } from "@/lib/ipc";
 import { hasIrcFormatting, ircColour, ircCss, ircRuns } from "@/lib/ircFormat";
 import { nickColor } from "@/lib/nickColor";
@@ -152,7 +153,10 @@ function ComposerFor({
 
   useEffect(() => {
     if (!hydrated) return;
-    const id = setTimeout(() => void ipc.setDraft(network, target, draft), DRAFT_DEBOUNCE_MS);
+    const id = setTimeout(() => {
+      void ipc.setDraft(network, target, draft);
+      useAppStore.getState().setDraftText(network, target, draft);
+    }, DRAFT_DEBOUNCE_MS);
     return () => clearTimeout(id);
   }, [hydrated, network, target, draft]);
 
@@ -160,7 +164,10 @@ function ComposerFor({
   // so the last keystrokes only survive if they are flushed here.
   useEffect(() => {
     return () => {
-      if (hydratedRef.current) void ipc.setDraft(network, target, draftRef.current);
+      if (hydratedRef.current) {
+        void ipc.setDraft(network, target, draftRef.current);
+        useAppStore.getState().setDraftText(network, target, draftRef.current);
+      }
       if (typingSentAt.current !== 0) void ipc.setTyping(network, target, false);
     };
   }, [network, target]);
@@ -401,7 +408,7 @@ function ComposerFor({
   const hints = matchCommands(value);
 
   return (
-    <div className="relative px-3 pb-2" data-ui="composer">
+    <div className="relative px-6 pt-2.5 pb-3.5" data-ui="composer">
       {hints && <CommandHint commands={hints} />}
 
       {replying && (
@@ -435,7 +442,7 @@ function ComposerFor({
       {colourOpen && <ColourPicker onPick={pickColour} onClose={() => setColourOpen(false)} />}
 
       <div
-        className="composer-field flex items-end gap-2 rounded-[var(--radius-md)] border px-3 py-2 transition-[box-shadow]"
+        className="composer-field flex min-h-[42px] items-end gap-1 rounded-[var(--radius-md)] border py-2 pr-2 pl-3.5 transition-[box-shadow]"
         style={{ background: "var(--surface-raised)", borderColor: "var(--border-default)" }}
       >
         {classic?.prompt != null && (
@@ -444,7 +451,7 @@ function ComposerFor({
           <span
             aria-hidden
             data-ui="composer-prompt"
-            className="shrink-0 font-[family-name:var(--font-mono)] text-[13px] leading-[1.5] whitespace-nowrap"
+            className="mr-1 shrink-0 py-0.5 font-[family-name:var(--font-mono)] text-[13px] leading-[1.5] whitespace-nowrap"
           >
             <ClassicText segments={classic.prompt} target={target} />
           </span>
@@ -458,11 +465,11 @@ function ComposerFor({
           spellCheck
           placeholder={classic?.prompt != null ? undefined : `Message ${target}`}
           aria-label={`Message ${target}`}
-          className="selectable flex-1 resize-none bg-transparent text-[13px] leading-[1.5] outline-none"
+          className="selectable flex-1 resize-none bg-transparent py-0.5 text-[13px] leading-[1.5] outline-none placeholder:text-[var(--text-muted)]"
           style={{ color: "var(--text-primary)" }}
         />
         <span
-          className="relative shrink-0 pb-0.5"
+          className="relative flex shrink-0"
           onBlur={(event) => {
             if (!event.currentTarget.contains(event.relatedTarget)) setEmojiOpen(false);
           }}
@@ -473,9 +480,9 @@ function ComposerFor({
             aria-expanded={emojiOpen}
             aria-label="Insert emoji"
             onClick={toggleEmojiPicker}
-            className="rounded-[var(--radius-sm)] px-1 py-0.5 text-[16px] leading-none hover:bg-[var(--surface-hover)]"
+            className="flex size-6 items-center justify-center rounded-[var(--radius-sm)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
           >
-            <span aria-hidden="true">😀</span>
+            <Icon name="smile" size={14} />
           </button>
           {emojiOpen && (
             <span className="absolute bottom-full right-0 z-10 mb-1 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-overlay)] shadow-[var(--shadow-overlay)]">
@@ -490,10 +497,9 @@ function ComposerFor({
           onClick={() => void send()}
           disabled={value.trim() === ""}
           aria-label="Send"
-          className="shrink-0 pb-0.5 text-[14px] disabled:opacity-[var(--disabled-opacity)]"
-          style={{ color: "var(--accent)" }}
+          className="flex size-6 shrink-0 items-center justify-center rounded-[var(--radius-sm)] text-[var(--accent)] hover:bg-[var(--surface-hover)] disabled:opacity-[var(--disabled-opacity)] disabled:hover:bg-transparent"
         >
-          ➤
+          <Icon name="send" size={14} />
         </button>
       </div>
 

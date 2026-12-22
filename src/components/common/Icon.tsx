@@ -12,7 +12,7 @@ const PATHS = {
   // that makes one and the line it becomes carry the same glyph.
   paperclip: "M11.5 6.5 6.75 11.25a2 2 0 0 1-2.83-2.83l5.4-5.4a3 3 0 0 1 4.24 4.24l-5.4 5.4",
   draft: "M3 13l.7-3.1L10.9 2.7l2.4 2.4-7.2 7.2zM9.8 3.8l2.4 2.4",
-  pin: "M5 2.5h6M6 2.5v4l-2 2h8l-2-2v-4M8 8.5v5",
+  pin: "M6 2h4l-.5 4 2 2h-7l2-2zM8 8v6",
   // A hub and eight spokes.
   settings:
     "M8 5.6a2.4 2.4 0 1 0 0 4.8 2.4 2.4 0 0 0 0-4.8M8 2.4v1.3M8 12.3v1.3M13.6 8h-1.3M3.7 8H2.4M11.95 4.05l-.92.92M4.97 11.03l-.92.92M11.95 11.95l-.92-.92M4.97 4.97l-.92-.92",
@@ -25,12 +25,20 @@ const PATHS = {
   // A muted conversation, as the bell with the stroke every mute control has
   // drawn since the first one.
   bellOff:
-    "M11.3 9.1V6a3.3 3.3 0 0 0-5-2.8M4.7 5.4V6v2.5l-1 2.1h6.6M6.7 12.9a1.4 1.4 0 0 0 2.6 0M3 3l10 10",
+    "M4 11V7a4 4 0 0 1 6.5-3M12 7v4l1 1H5M7 13.5a1.2 1.2 0 0 0 2 0M2 2l12 12",
+  search: "M2.5 7a4.5 4.5 0 1 0 9 0a4.5 4.5 0 1 0-9 0M10.5 10.5 14 14",
+  chevronRight: "m6 4 4 4-4 4",
+  arrowRight: "M3 8h10M9 4l4 4-4 4",
+  more: "M4 8h.01M8 8h.01M12 8h.01",
+  send: "M2 8l12-5-5 12-2-5z",
+  smile: "M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0-11 0M5.8 9.6a2.7 2.7 0 0 0 4.4 0M6.2 6.4h.01M9.8 6.4h.01",
   // Transfers, as an arrow into a tray: a file arriving on this machine.
   tray: "M8 2.6v6.5M5.3 6.4 8 9.1l2.7-2.7M3.2 10.6v2.4h9.6v-2.4",
   // Networks, as the globe: the servers this client dials are somewhere else.
   globe:
     "M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11M2.5 8h11M8 2.5c1.5 1.7 2.3 3.5 2.3 5.5S9.5 11.8 8 13.5C6.5 11.8 5.7 10 5.7 8S6.5 4.2 8 2.5",
+  // Somebody in a call, as the loudspeaker they are heard through.
+  voice: "M3 6h2.5L9 3v10L5.5 10H3zM11.5 5.5a3.5 3.5 0 0 1 0 5",
   // Calls: the handset, the microphone with and without its stroke, hold as
   // pause, and the handset put down.
   phone:

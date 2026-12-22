@@ -1,11 +1,11 @@
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { Member } from "@/types";
 import { MemberRow } from "./MemberRow";
+import { SectionHeading } from "./Section";
 import { GROUP_LABEL, filterMembers, groupMembers, toRows } from "./members";
 
-const HEADER_HEIGHT = 34;
-const MEMBERS_HEADER_HEIGHT = 44;
+const HEADER_HEIGHT = 36;
 const ROW_HEIGHT = 26;
 
 interface MemberListProps {
@@ -41,16 +41,12 @@ export function MemberList({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) =>
-      rows[index]?.kind === "header"
-        ? rows[index].group === "members"
-          ? MEMBERS_HEADER_HEIGHT
-          : HEADER_HEIGHT
-        : ROW_HEIGHT,
+      rows[index]?.kind === "header" ? HEADER_HEIGHT : ROW_HEIGHT,
     overscan: 12,
   });
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 pt-2 pb-3">
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
       {rows.length === 0 ? (
         <p className="px-1 py-4 text-[var(--text-muted)]">
           {filter === "" ? "No members" : `Nobody matching ${filter}`}
@@ -67,56 +63,31 @@ export function MemberList({
                 style={{ height: item.size, transform: `translateY(${item.start}px)` }}
               >
                 {row.kind === "header" ? (
-                  <div
-                    data-ui="member-group-header"
-                    data-group={row.group}
-                    className={`flex h-full px-2 pb-1 font-[family-name:var(--font-ui)] text-[11px] whitespace-nowrap text-[var(--text-muted)] ${
-                      row.group === "members"
-                        ? "flex-col items-start justify-end gap-0.5"
-                        : "items-end"
-                    }`}
+                  <SectionHeading
+                    title={GROUP_LABEL[row.group]}
+                    count={row.count}
+                    group={row.group}
                   >
-                    {/* The count in a span of its own, separator and all, so a
-                        theme's ui.css can set it as irssi did, `-- ops (2)`,
-                        without the words changing. */}
-                    <h3 className="tracking-wide uppercase">
-                      {GROUP_LABEL[row.group]}
-                      <span data-ui="member-count">
-                        <span data-ui="member-count-separator"> · </span>
-                        {row.count}
-                      </span>
-                    </h3>
                     {row.group === "members" && (
-                      <span className="flex items-center gap-1 text-[10px] tracking-normal normal-case">
-                        <button
-                          type="button"
-                          aria-pressed={order === "recent"}
+                      <span className="flex items-center gap-1">
+                        <OrderButton
+                          selected={order === "recent"}
+                          label="Sort members by who spoke last"
                           onClick={() => setOrder("recent")}
-                          className={
-                            order === "recent"
-                              ? "text-[var(--text-primary)]"
-                              : "hover:text-[var(--text-primary)]"
-                          }
                         >
                           recent
-                        </button>
-                        <span aria-hidden className="text-[var(--text-faint)]">·</span>
-                        <button
-                          type="button"
-                          aria-label="Sort members A to Z"
-                          aria-pressed={order === "alphabetical"}
+                        </OrderButton>
+                        <span aria-hidden>·</span>
+                        <OrderButton
+                          selected={order === "alphabetical"}
+                          label="Sort members A to Z"
                           onClick={() => setOrder("alphabetical")}
-                          className={
-                            order === "alphabetical"
-                              ? "text-[var(--text-primary)]"
-                              : "hover:text-[var(--text-primary)]"
-                          }
                         >
                           a–z
-                        </button>
+                        </OrderButton>
                       </span>
                     )}
-                  </div>
+                  </SectionHeading>
                 ) : (
                   <MemberRow
                     member={row.member}
@@ -130,5 +101,29 @@ export function MemberList({
         </div>
       )}
     </div>
+  );
+}
+
+function OrderButton({
+  selected,
+  label,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={selected}
+      onClick={onClick}
+      className={selected ? "text-[var(--text-primary)]" : "hover:text-[var(--text-primary)]"}
+    >
+      {children}
+    </button>
   );
 }

@@ -126,3 +126,6 @@ Why things are the way they are: [docs/design/](docs/design/).
 ## License
 
 MIT
+
+The bundled fonts, Inter and JetBrains Mono, are under the SIL Open Font License;
+its text is beside them in [public/fonts/](public/fonts/).

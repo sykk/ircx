@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import { Icon } from "@/components/common/Icon";
 import { longAgo, shortAgo } from "@/lib/ago";
 import { nickColor } from "@/lib/nickColor";
-import type { Member } from "@/types";
-import type { Activity, Composition, Joined } from "./people";
+import type { Call, Member } from "@/types";
+import type { Activity, Joined } from "./people";
+import { SectionHeading, Sigil } from "./Section";
 
 const REASON_WORDS: Record<Activity["reason"], string> = {
   replied: "replied to you",
@@ -11,20 +13,18 @@ const REASON_WORDS: Record<Activity["reason"], string> = {
 };
 
 interface PeopleViewProps {
-  channel: string;
   members: readonly Member[];
-  composition: Composition;
   activity: readonly Activity[];
-  talking: number;
   operators: readonly Member[];
   joined: readonly Joined[];
   joinedCount: number;
+  /** The reader's own call, when it is with somebody in this channel. */
+  call: { call: Call; peer: Member; self: Member | undefined } | undefined;
   now: number;
   onSelect: (member: Member) => void;
   onMenu: (member: Member, x: number, y: number) => void;
-  /** Starts a search with what was typed, which the full list answers. */
-  onSearch: (text: string) => void;
   onBrowse: () => void;
+  onShowCall: (call: Call) => void;
 }
 
 /**
@@ -34,187 +34,141 @@ interface PeopleViewProps {
  * "Browse everyone" is the route to the rest.
  */
 export function PeopleView({
-  channel,
   members,
-  composition,
   activity,
-  talking,
   operators,
   joined,
   joinedCount,
+  call,
   now,
   onSelect,
   onMenu,
-  onSearch,
   onBrowse,
+  onShowCall,
 }: PeopleViewProps) {
+  const named = new Set(
+    [
+      ...activity.map((entry) => entry.member),
+      ...operators,
+      ...joined.map((entry) => entry.member),
+      ...(call ? [call.peer, ...(call.self ? [call.self] : [])] : []),
+    ].map((member) => member.nick),
+  );
+  const rest = members.length - named.size;
+
   return (
-    <div data-ui="people" className="min-h-0 flex-1 overflow-y-auto px-2 pt-1 pb-3">
-      <Summary
-        channel={channel}
-        total={members.length}
-        composition={composition}
-        talking={talking}
-      />
-
-      <div className="px-1 pb-2">
-        <input
-          type="search"
-          value=""
-          aria-label={`Search ${channel} members`}
-          placeholder="Search people"
-          onChange={(event) => onSearch(event.target.value)}
-          className="h-7 w-full rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-transparent px-2 font-[family-name:var(--font-ui)] text-[12px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-        />
-      </div>
-
-      {/* A channel call's "In the call" section goes here, above the
-          conversation, when calls reach channels. */}
-      {activity.length > 0 && (
-        <Section title="In this conversation" count={talking}>
-          {activity.map((entry) => (
-            <PersonRow
-              key={entry.member.nick}
-              member={entry.member}
-              detail={REASON_WORDS[entry.reason]}
-              strong={entry.reason !== "talking"}
-              at={entry.at}
-              now={now}
+    <div data-ui="people" className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+      {/* "Your call", not "the call": a 1:1 call is between two people and has
+          nothing to do with the channel they are both in. */}
+      {call && (
+        <section>
+          <SectionHeading title={`In your call · ${call.self ? 2 : 1}`}>
+            <button
+              type="button"
+              onClick={() => onShowCall(call.call)}
+              className="h-5 rounded-[var(--radius-sm)] px-1.5 text-[var(--state-connected)] hover:bg-[var(--surface-hover)]"
+            >
+              Go to call
+            </button>
+          </SectionHeading>
+          <div role="list">
+            <CallRow
+              member={call.peer}
+              said={call.call.state === "onHold" ? "on hold" : "in your call"}
+              icon={call.call.state === "onHold" ? "pause" : "voice"}
               onSelect={onSelect}
               onMenu={onMenu}
             />
-          ))}
-        </Section>
+            {call.self && (
+              <CallRow
+                member={call.self}
+                said={call.call.muted ? "you, muted" : "you"}
+                icon={call.call.muted ? "micOff" : "mic"}
+                onSelect={onSelect}
+                onMenu={onMenu}
+              />
+            )}
+          </div>
+        </section>
       )}
 
-      {operators.length > 0 && (
-        <Section title="Operators" count={operators.length}>
-          <p className="flex flex-wrap gap-x-2 gap-y-0.5 px-2 py-0.5">
-            {operators.map((member) => (
-              <NameButton
-                key={member.nick}
-                member={member}
+      {activity.length > 0 && (
+        <section>
+          <SectionHeading title="In this conversation" />
+          <div role="list">
+            {activity.map((entry) => (
+              <ActivityRow
+                key={entry.member.nick}
+                entry={entry}
+                now={now}
                 onSelect={onSelect}
                 onMenu={onMenu}
               />
             ))}
-          </p>
-        </Section>
+          </div>
+        </section>
       )}
 
-      {joined.length > 0 && (
-        <Section title="Joined in the last hour" count={joinedCount}>
-          {joined.map((entry) => (
-            <PersonRow
-              key={entry.member.nick}
-              member={entry.member}
-              detail={null}
-              strong={false}
-              at={entry.at}
-              now={now}
-              onSelect={onSelect}
-              onMenu={onMenu}
-            />
-          ))}
-        </Section>
+      {operators.length > 0 && (
+        <section>
+          <SectionHeading title="Operators" count={operators.length} group="operators" />
+          <div role="list" className="flex flex-wrap gap-0.5 px-0.5">
+            {operators.map((member) => (
+              <PersonButton
+                key={member.nick}
+                member={member}
+                label={`${member.nick}${member.away !== null ? ", away" : ""}`}
+                onSelect={onSelect}
+                onMenu={onMenu}
+                className="inline-flex h-6 max-w-full px-1.5"
+              >
+                <Name member={member} />
+                {member.away !== null && <Away />}
+              </PersonButton>
+            ))}
+          </div>
+        </section>
       )}
 
-      <Section title="Members" count={members.length}>
+      <section>
+        <SectionHeading title="Members" count={members.length - operators.length} group="members" />
         <button
           type="button"
           onClick={onBrowse}
-          className="w-full rounded-[var(--radius-sm)] px-2 py-1 text-left font-[family-name:var(--font-ui)] text-[12px] text-[var(--text-secondary)] hover:bg-[var(--surface-hover)] hover:text-[var(--text-primary)]"
+          className="flex h-9 w-full items-center gap-2 rounded-[var(--radius-sm)] bg-[var(--surface-raised)] px-2.5 text-left text-[var(--text-secondary)] hover:bg-[var(--surface-hover)]"
         >
-          Browse everyone, A to Z
+          <span className="min-w-0 flex-1 truncate">Browse everyone, A to Z</span>
+          <Icon name="chevronRight" size={12} />
         </button>
-      </Section>
-    </div>
-  );
-}
+      </section>
 
-/** How many, what they are, and how many are talking. */
-function Summary({
-  channel,
-  total,
-  composition,
-  talking,
-}: {
-  channel: string;
-  total: number;
-  composition: Composition;
-  talking: number;
-}) {
-  const parts: { key: keyof Composition; one: string; many: string; color: string }[] = [
-    { key: "ops", one: "op", many: "ops", color: "var(--accent)" },
-    { key: "voiced", one: "voiced", many: "voiced", color: "var(--accent-muted)" },
-    { key: "members", one: "member", many: "members", color: "var(--text-faint)" },
-    { key: "away", one: "away", many: "away", color: "var(--border-default)" },
-  ];
-  const shown = parts.filter((part) => composition[part.key] > 0);
-  const counted = (part: (typeof parts)[number]) =>
-    `${composition[part.key]} ${composition[part.key] === 1 ? part.one : part.many}`;
-  const said = shown.map(counted).join(", ");
-
-  return (
-    <div data-ui="people-summary" className="px-1 pt-1 pb-2 font-[family-name:var(--font-ui)]">
-      <p className="flex items-baseline gap-2 text-[12px] text-[var(--text-secondary)]">
-        <span className="min-w-0 truncate">
-          <span className="font-semibold text-[var(--text-primary)] tabular-nums">{total}</span>{" "}
-          {total === 1 ? "person" : "people"} in {channel}
-        </span>
-        {talking > 0 && (
-          <span className="ml-auto shrink-0 text-[11px] text-[var(--text-muted)] tabular-nums">
-            {talking} talking
-          </span>
-        )}
-      </p>
-      {total > 0 && (
-        <>
-          <div
-            role="img"
-            aria-label={said}
-            className="mt-1.5 flex h-1.5 overflow-hidden rounded-full"
-          >
-            {shown.map((part) => (
-              <span
-                key={part.key}
-                style={{ flexGrow: composition[part.key], background: part.color }}
-              />
+      {joined.length > 0 && (
+        <section>
+          <SectionHeading title="Joined in the last hour" count={joinedCount} />
+          <div role="list">
+            {joined.map(({ member, at }) => (
+              <PersonButton
+                key={member.nick}
+                member={member}
+                label={`${member.nick}, joined ${longAgo(at, now)}`}
+                onSelect={onSelect}
+                onMenu={onMenu}
+                className="flex h-[26px] w-full px-2"
+              >
+                <Name member={member} />
+                <When at={at} now={now} />
+              </PersonButton>
             ))}
           </div>
-          <p aria-hidden className="mt-1 flex flex-wrap gap-x-2 text-[10px] text-[var(--text-muted)]">
-            {shown.map((part) => (
-              <span key={part.key} className="flex items-center gap-1 tabular-nums">
-                <span className="size-1.5 rounded-full" style={{ background: part.color }} />
-                {counted(part)}
-              </span>
-            ))}
-          </p>
-        </>
+        </section>
+      )}
+
+      {rest > 0 && (
+        <p className="mx-1 mt-2 text-[10.5px] leading-normal text-[var(--text-muted)]">
+          The other {rest} {rest === 1 ? "is" : "are"} a search or a click away.
+        </p>
       )}
     </div>
-  );
-}
-
-/** A heading in the shape the A to Z list's have, so a theme styling one
- * styles both. */
-function Section({ title, count, children }: { title: string; count: number; children: ReactNode }) {
-  return (
-    <section className="pt-2">
-      <div
-        data-ui="member-group-header"
-        className="flex items-end px-2 pb-1 font-[family-name:var(--font-ui)] text-[11px] whitespace-nowrap text-[var(--text-muted)]"
-      >
-        <h3 className="tracking-wide uppercase">
-          {title}
-          <span data-ui="member-count">
-            <span data-ui="member-count-separator"> · </span>
-            {count}
-          </span>
-        </h3>
-      </div>
-      <div role="list">{children}</div>
-    </section>
   );
 }
 
@@ -240,99 +194,134 @@ function personHandlers(
   };
 }
 
-function PersonRow({
+/** One person, as a button on the column: hover, focus, details and actions
+ * are the same wherever a name is listed. */
+function PersonButton({
   member,
-  detail,
-  strong,
-  at,
-  now,
+  label,
+  className,
+  children,
   onSelect,
   onMenu,
 }: {
   member: Member;
-  detail: string | null;
-  strong: boolean;
-  at: string;
-  now: number;
+  label: string;
+  className: string;
+  children: ReactNode;
   onSelect: (member: Member) => void;
   onMenu: (member: Member, x: number, y: number) => void;
 }) {
-  const sigil = member.prefixes[0];
-  const when = longAgo(at, now);
   return (
     <button
       type="button"
       role="listitem"
       aria-haspopup="menu"
-      aria-label={`${member.nick}${detail ? `, ${detail}` : ""}, ${when}${member.away !== null ? ", away" : ""}`}
+      aria-label={label}
       data-member={member.nick}
       {...personHandlers(member, onSelect, onMenu)}
-      className="flex h-[26px] w-full items-center gap-1.5 rounded-[var(--radius-sm)] px-2 text-left hover:bg-[var(--surface-hover)] focus-visible:bg-[var(--surface-hover)] focus-visible:outline-none"
+      className={`items-center gap-2 rounded-[var(--radius-sm)] text-left hover:bg-[var(--surface-hover)] focus-visible:bg-[var(--surface-hover)] ${className}`}
     >
-      <span
-        aria-hidden
-        data-ui="member-sigil"
-        data-sigil={sigil ?? ""}
-        className="w-3 shrink-0 font-mono text-[var(--text-muted)]"
-      >
-        {sigil ?? ""}
-      </span>
-      <span title={member.nick} className="min-w-0 truncate" style={{ color: nickColor(member.nick) }}>
-        {member.nick}
-      </span>
-      {detail && (
-        <span
-          className={`min-w-0 truncate font-[family-name:var(--font-ui)] text-[11px] ${
-            strong ? "text-[var(--text-secondary)]" : "text-[var(--text-muted)]"
-          }`}
-        >
-          {detail}
-        </span>
-      )}
-      <span
-        aria-hidden
-        title={new Date(at).toLocaleString()}
-        className="ml-auto shrink-0 font-[family-name:var(--font-ui)] text-[10px] text-[var(--text-faint)] tabular-nums"
-      >
-        {shortAgo(at, now)}
-      </span>
+      {children}
     </button>
   );
 }
 
-/** One name in the operators' row: the colour, and "away" written beside it
- * rather than a mark that has to be learned. */
-function NameButton({
+/** Somebody in the conversation: who, and under the name, why they are here. */
+function ActivityRow({
+  entry: { member, reason, at },
+  now,
+  onSelect,
+  onMenu,
+}: {
+  entry: Activity;
+  now: number;
+  onSelect: (member: Member) => void;
+  onMenu: (member: Member, x: number, y: number) => void;
+}) {
+  const why = REASON_WORDS[reason];
+  return (
+    <PersonButton
+      member={member}
+      label={`${member.nick}, ${why}, ${longAgo(at, now)}${member.away !== null ? ", away" : ""}`}
+      onSelect={onSelect}
+      onMenu={onMenu}
+      className="flex h-10 w-full px-2"
+    >
+      <span className="flex min-w-0 flex-1 flex-col gap-px">
+        <span className="truncate text-[12.5px] leading-[1.25]">
+          <Sigil sigil={member.prefixes[0]} />
+          <Name member={member} />
+        </span>
+        <span
+          className="truncate text-[10.5px] leading-[1.25]"
+          style={{ color: reason === "talking" ? "var(--text-muted)" : "var(--accent)" }}
+        >
+          {why}
+        </span>
+      </span>
+      <When at={at} now={now} />
+    </PersonButton>
+  );
+}
+
+/** Somebody in the reader's call. */
+function CallRow({
   member,
+  said,
+  icon,
   onSelect,
   onMenu,
 }: {
   member: Member;
+  said: string;
+  icon: "voice" | "pause" | "mic" | "micOff";
   onSelect: (member: Member) => void;
   onMenu: (member: Member, x: number, y: number) => void;
 }) {
-  const away = member.away !== null;
   return (
-    <button
-      type="button"
-      role="listitem"
-      aria-haspopup="menu"
-      aria-label={`${member.nick}${away ? ", away" : ""}`}
-      data-member={member.nick}
-      {...personHandlers(member, onSelect, onMenu)}
-      className="inline-flex max-w-full items-baseline gap-1 rounded-[var(--radius-sm)] hover:bg-[var(--surface-hover)] focus-visible:bg-[var(--surface-hover)] focus-visible:outline-none"
+    <PersonButton
+      member={member}
+      label={`${member.nick}, ${said}`}
+      onSelect={onSelect}
+      onMenu={onMenu}
+      className="flex h-7 w-full px-2"
     >
-      <span
-        className="truncate"
-        style={{ color: nickColor(member.nick), opacity: away ? 0.6 : undefined }}
-      >
-        {member.nick}
+      <span className="min-w-0 truncate">
+        <Sigil sigil={member.prefixes[0]} />
+        <Name member={member} />
       </span>
-      {away && (
-        <span className="font-[family-name:var(--font-ui)] text-[10px] text-[var(--text-faint)]">
-          away
-        </span>
-      )}
-    </button>
+      <span className="ml-auto shrink-0 text-[var(--text-muted)]" title={said}>
+        <Icon name={icon} size={12} />
+      </span>
+    </PersonButton>
+  );
+}
+
+function Name({ member }: { member: Member }) {
+  return (
+    <span
+      title={member.nick}
+      className={`min-w-0 truncate ${member.away !== null ? "pr-0.5 italic" : ""}`}
+      style={{ color: nickColor(member.nick) }}
+    >
+      {member.nick}
+    </span>
+  );
+}
+
+/** Written out rather than a mark that has to be learned. */
+export function Away() {
+  return <span className="shrink-0 text-[10px] text-[var(--text-muted)]">away</span>;
+}
+
+function When({ at, now }: { at: string; now: number }) {
+  return (
+    <span
+      aria-hidden
+      title={new Date(at).toLocaleString()}
+      className="ml-auto shrink-0 font-mono text-[10px] text-[var(--text-muted)]"
+    >
+      {shortAgo(at, now)}
+    </span>
   );
 }

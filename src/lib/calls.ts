@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ipc } from "@/lib/ipc";
-import { sameTarget } from "@/store/keys";
+import { callKey, sameTarget } from "@/store/keys";
+import type { AppState } from "@/store/types";
 import type { Call, CallState, Network } from "@/types";
 
 /** A call that has not ended. */
@@ -51,6 +52,33 @@ export function callToShow(
   return newest !== undefined && isMissed(newest) ? newest : undefined;
 }
 
+/** The call the reader is in on one network, talking or on hold. */
+export function connectedCallOn(
+  calls: Record<string, Call>,
+  network: string,
+): Call | undefined {
+  const connected = Object.values(calls).filter(
+    (call) => call.network === network && (call.state === "active" || call.state === "onHold"),
+  );
+  return connected.find((call) => call.state === "active") ?? connected[0];
+}
+
+/** Whether a call's own panel is on screen: its conversation is in a pane, and
+ * the reader has not closed the panel there. A call that is ringing cannot be
+ * closed, only answered. */
+export function isPanelShown(
+  s: Pick<AppState, "views" | "viewOrder" | "callPanelClosed">,
+  call: Call,
+): boolean {
+  if (call.state !== "incoming" && s.callPanelClosed === callKey(call.network, call.id)) {
+    return false;
+  }
+  return s.viewOrder.some((id) => {
+    const view = s.views[id];
+    return view?.network === call.network && sameTarget(view.target, call.peer);
+  });
+}
+
 /** Every live call, the one ringing here first. */
 export function liveCalls(calls: Record<string, Call>): Call[] {
   return Object.values(calls)
@@ -68,13 +96,13 @@ export function canCarryCalls(network: Network | undefined): boolean {
   );
 }
 
-/** `4:12`, or `1:04:12` past the hour. */
+/** `04:12`, or `1:04:12` past the hour. */
 export function clock(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(s / 3600);
-  const minutes = Math.floor(s / 60) % 60;
+  const minutes = String(Math.floor(s / 60) % 60).padStart(2, "0");
   const rest = String(s % 60).padStart(2, "0");
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, "0")}:${rest}` : `${minutes}:${rest}`;
+  return hours > 0 ? `${hours}:${minutes}:${rest}` : `${minutes}:${rest}`;
 }
 
 /** How long a call has been connected, ticking each second; `null` before it

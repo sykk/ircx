@@ -16,34 +16,6 @@ function svgProps(size: number) {
   };
 }
 
-export function MembersIcon({ size = 14 }: IconProps) {
-  return (
-    <svg {...svgProps(size)}>
-      <circle cx="6" cy="6" r="2.4" />
-      <path d="M1.5 13c0-2.1 2-3.3 4.5-3.3S10.5 10.9 10.5 13" />
-      <path d="M11 4.2a2.2 2.2 0 0 1 0 4.1M12.2 9.9c1.5.4 2.3 1.5 2.3 3.1" />
-    </svg>
-  );
-}
-
-export function SearchIcon({ size = 14 }: IconProps) {
-  return (
-    <svg {...svgProps(size)}>
-      <circle cx="7" cy="7" r="4.2" />
-      <path d="M10.2 10.2 14 14" />
-    </svg>
-  );
-}
-
-export function ClearIcon({ size = 14 }: IconProps) {
-  return (
-    <svg {...svgProps(size)}>
-      <path d="m3 11 7.8-7.8 2 2L5 13H3z" />
-      <path d="M7.8 6.2 9.8 8.2M8.5 13h4M10.5 10.8h2" />
-    </svg>
-  );
-}
-
 export function CatchUpIcon({ size = 14 }: IconProps) {
   return (
     <svg {...svgProps(size)}>

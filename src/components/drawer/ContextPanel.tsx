@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import { ContextMenu, type ContextMenuState } from "@/components/common/ContextMenu";
-import { IconButton } from "@/components/common/IconButton";
 import { useAnnounce } from "@/hooks/useAnnounce";
+import { connectedCallOn } from "@/lib/calls";
 import { ipc } from "@/lib/ipc";
 import { sendFileTo } from "@/lib/transfers";
 import { useAppStore } from "@/store";
@@ -12,6 +12,7 @@ import type { ChatMessage, Member } from "@/types";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { MemberList } from "./MemberList";
 import { PeopleView } from "./PeopleView";
+import { RosterHeader } from "./RosterHeader";
 import { UserInspector } from "./UserInspector";
 import { actionsFor, rankOf, recentSpeakers } from "./members";
 import { activityIn, compositionOf, joinedRecently, operatorsOf } from "./people";
@@ -22,10 +23,9 @@ const NO_MESSAGES: ChatMessage[] = [];
 /** The same, for a network nobody on it is ignored on. */
 const NOBODY: string[] = [];
 
-/** The column until somebody drags it: room for a name, why it is listed and
- * when on one row, which the people view, the full list and the inspector
- * share so moving between them does not move the conversation. */
-const ROSTER_WIDTH = "15rem";
+/** The column until somebody drags it, which the people view, the full list and
+ * the inspector share so moving between them does not move the conversation. */
+const ROSTER_WIDTH = "300px";
 
 /** The member list for one pane, drawn inside that pane. */
 export function ContextPanel({ view }: { view: ViewId | null }) {
@@ -82,7 +82,9 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
   // next channel opens on its people again.
   const [browsingIn, setBrowsingIn] = useState<string | null>(null);
   const browsing = key !== null && browsingIn === key;
-  const people = selected === undefined && filter === undefined && !browsing;
+  // A search opened and still empty has narrowed nothing.
+  const looking = filter !== undefined && filter !== "";
+  const people = selected === undefined && !looking && !browsing;
 
   const activity = useMemo(
     () =>
@@ -101,6 +103,16 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
     currentNick === null
       ? undefined
       : members.find((m) => sameTarget(m.nick, currentNick));
+
+  const showCall = useAppStore((s) => s.showCall);
+  const running = useAppStore((s) =>
+    channel === undefined || !s.features.calls ? undefined : connectedCallOn(s.calls, channel.network),
+  );
+  const call = useMemo(() => {
+    if (running === undefined) return undefined;
+    const peer = members.find((m) => sameTarget(m.nick, running.peer));
+    return peer && { call: running, peer, self };
+  }, [running, members, self]);
 
   const openMemberMenu = useCallback(
     (member: Member, x: number, y: number) => {
@@ -198,7 +210,7 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
   if (channel === undefined) return null;
 
   return (
-    <div className="flex h-full min-h-0">
+    <div className="relative flex h-full min-h-0">
       <RosterHandle roster={ref} width={dragged} />
       <aside
         ref={ref}
@@ -228,27 +240,20 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
           event.preventDefault();
           narrow(event.key);
         }}
-        /* Below 440px of pane the roster gives way and the conversation has the width. */
-        className="flex h-full min-h-0 shrink-0 flex-col font-mono @max-[440px]:hidden"
+        /* Below 500px of pane the roster gives way and the conversation has the width. */
+        className="flex h-full min-h-0 shrink-0 flex-col border-l border-[var(--border-subtle)] bg-[var(--surface-sidebar)] text-[12px] text-[var(--text-secondary)] @max-[500px]:hidden"
         style={{
           width: dragged === null ? ROSTER_WIDTH : `${dragged}px`,
         }}
       >
-        <div
-          data-ui="members-header"
-          aria-hidden="true"
-          className="h-10 shrink-0"
-        />
-
-        {filter !== undefined && selected === undefined && (
-          <MemberFilter
-            value={filter}
+        {selected === undefined && (
+          <RosterHeader
             channel={channel.name}
-            onChange={narrow}
-            onClear={() => {
-              narrow(null);
-              ref.current?.focus();
-            }}
+            total={members.length}
+            composition={composition}
+            talking={activity.talking}
+            filter={filter}
+            onFilter={narrow}
           />
         )}
 
@@ -261,8 +266,8 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
           </p>
         )}
 
-        {browsing && filter === undefined && selected === undefined && (
-          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2 font-[family-name:var(--font-ui)] text-[12px]">
+        {browsing && !looking && selected === undefined && (
+          <div className="flex h-9 shrink-0 items-center gap-1 border-b border-[var(--border-subtle)] px-2">
             <button
               type="button"
               onClick={() => {
@@ -279,21 +284,19 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
 
         {people ? (
           <PeopleView
-            channel={channel.name}
             members={members}
-            composition={composition}
             activity={activity.listed}
-            talking={activity.talking}
             operators={operators}
             joined={joined.listed}
             joinedCount={joined.count}
+            call={call}
+            onShowCall={showCall}
             now={now}
             onSelect={(member) => {
               setSelectedNick(member.nick);
               ref.current?.focus();
             }}
             onMenu={openMemberMenu}
-            onSearch={(text) => narrow(text)}
             onBrowse={() => {
               setBrowsingIn(key);
               // The button that asked is gone with the view, and Escape is
@@ -308,7 +311,7 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
             onSelect={(member) => setSelectedNick(member.nick)}
             onMenu={openMemberMenu}
             filter={filter ?? ""}
-            initialOrder={browsing && filter === undefined ? "alphabetical" : "recent"}
+            initialOrder={browsing && !looking ? "alphabetical" : "recent"}
           />
         ) : (
           <UserInspector
@@ -319,37 +322,6 @@ export function ContextPanel({ view }: { view: ViewId | null }) {
         )}
       </aside>
       {menu !== null && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
-    </div>
-  );
-}
-
-/** What the roster is narrowed to, in the band above it. */
-function MemberFilter({
-  value,
-  channel,
-  onChange,
-  onClear,
-}: {
-  value: string;
-  channel: string;
-  onChange: (text: string) => void;
-  onClear: () => void;
-}) {
-  const ref = useRef<HTMLInputElement>(null);
-  useEffect(() => ref.current?.focus(), []);
-
-  return (
-    <div className="flex h-11 shrink-0 items-center gap-1 border-b border-[var(--border-default)] px-2">
-      <input
-        ref={ref}
-        type="text"
-        value={value}
-        aria-label={`Filter ${channel} members`}
-        placeholder="Filter"
-        onChange={(event) => onChange(event.target.value)}
-        className="min-w-0 flex-1 bg-transparent font-mono text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-      />
-      <IconButton icon="close" label="Clear filter" onClick={onClear} />
     </div>
   );
 }
@@ -376,7 +348,7 @@ function RosterHandle({
       aria-valuemin={128}
       aria-valuemax={400}
       tabIndex={0}
-      className="w-1 shrink-0 cursor-col-resize hover:bg-[var(--accent-muted)] @max-[440px]:hidden"
+      className="absolute inset-y-0 left-0 z-10 w-1 -translate-x-1/2 cursor-col-resize hover:bg-[var(--accent-muted)] @max-[500px]:hidden"
       onPointerDown={(event) => {
         event.currentTarget.setPointerCapture(event.pointerId);
         from.current = { x: event.clientX, width: drawn() };

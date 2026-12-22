@@ -7,7 +7,7 @@ import { rankOf } from "./members";
 export const PEOPLE_WINDOW_MS = 60 * 60 * 1000;
 
 /** How many people "In this conversation" names before it stops. */
-const ACTIVITY_LIMIT = 8;
+const ACTIVITY_LIMIT = 6;
 /** The same, for who joined. */
 const JOINED_LIMIT = 5;
 

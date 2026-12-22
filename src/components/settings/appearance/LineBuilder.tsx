@@ -301,6 +301,7 @@ function EventLine({
       <div className="rounded-[var(--radius-sm)] bg-[var(--surface-base)] px-2 py-1.5 text-[12px] text-[var(--text-secondary)]">
         <ClassicLine
           classic={classic}
+          event={event}
           segments={classic.formats[event]}
           fields={{ ...fields, time: formatClock(now, clock) ?? "" }}
           /* What these say is a message's body, which is what the timeline

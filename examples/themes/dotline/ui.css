@@ -1,0 +1,65 @@
+/* Dotline: the trail of dots fades in, as syntax.theme drew it in three
+ * greys, status-bar items are framed -- like this --, and the member list's
+ * groups are headed ·· operators (1). */
+
+/* Every {prefix:…} in Dotline is the dot trail, so the fade is set on the role. */
+[data-theme="dotline"] [data-role="prefix"] {
+  background: linear-gradient(90deg, var(--classic-bracket), var(--classic-event));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent !important;
+}
+
+[data-theme="dotline"] [data-ui="statusbar"] {
+  --surface-sidebar: var(--classic-bar);
+  --text-muted: var(--classic-bar-text);
+}
+/* The item is a flex box, which drops a space at the edge of generated
+ * content, so the gap is a margin. */
+[data-theme="dotline"] [data-ui="status-item"]::before {
+  content: "--";
+  margin-right: 1ch;
+  color: var(--classic-dim);
+}
+[data-theme="dotline"] [data-ui="status-item"]::after {
+  content: "--";
+  margin-left: 1ch;
+  color: var(--classic-dim);
+}
+
+[data-theme="dotline"] [data-ui="topic-banner"] {
+  --text-secondary: var(--text-muted);
+}
+
+[data-theme="dotline"] [data-ui="member-group-header"] h3 {
+  text-transform: lowercase;
+  letter-spacing: 0;
+  font-weight: 400;
+  color: var(--text-secondary);
+}
+[data-theme="dotline"] [data-ui="member-group-header"] h3::before {
+  content: "··";
+  margin-right: 1ch;
+  background: linear-gradient(90deg, var(--classic-bracket), var(--classic-event));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+[data-theme="dotline"] [data-ui="member-count"] {
+  margin-left: 0;
+  padding-left: 1ch;
+  color: var(--classic-dim);
+}
+[data-theme="dotline"] [data-ui="member-count"]::before {
+  content: "(";
+}
+[data-theme="dotline"] [data-ui="member-count"]::after {
+  content: ")";
+}
+
+[data-theme="dotline"] :is([data-ui="channel-header-row"], [data-ui="query-header-row"], [data-ui="topic-banner"], [data-ui="composer"]) {
+  padding-left: 12px;
+}
+[data-theme="dotline"] [data-ui="composer"] {
+  padding-right: 12px;
+}

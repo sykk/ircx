@@ -75,15 +75,6 @@ resources.
 Neon accent palette with fade-in messages, a pulsing typing indicator, and a
 short palette entrance animation. Copy from `examples/themes/cyberpunk/`.
 
-## inkwell
-
-A modern theme that differs from Reading room in more than colour: sepia ink
-on a dark desk, Georgia for what people say, names in small capitals, a
-12-hour clock, the conversation in a narrow centred column with a hairline
-spine, square corners, dashed rules and wide spacing. Its `theme.json` sets
-`timeline` and `faces`; its `ui.css` sets the names, topic and links. Copy from
-`examples/themes/inkwell/`.
-
 ## solarized
 
 A classic theme after WeeChat on Solarized dark: nicknames right-aligned in a
@@ -91,6 +82,23 @@ A classic theme after WeeChat on Solarized dark: nicknames right-aligned in a
 dashed unread marker, a `#chan›` prompt, light bars over the dark buffer and a
 nicklist set as `operators [2]`. Every line format is its own, in
 `theme.json`'s `classic.formats`. Copy from `examples/themes/solarized/`.
+
+## dotline
+
+A classic theme after irssi's syntax theme: quiet greys and one cyan, dim
+times, `<@nick>` in grey brackets, and every event led by a trail of dots that
+fades in, as `··· (join!#ircx) (mira = mira@ircx/dev)`. Status-bar items are
+framed `-- like this --`. The fade is the one thing a format cannot say: its
+`ui.css` draws it on `[data-role="prefix"]`. Copy from `examples/themes/dotline/`.
+
+## segments
+
+A classic theme after termi's powerline look: the time, the prompt and each
+status-bar item are filled segments ending in an arrow, and every event line
+leads with an uppercase tag in the nick column, `JOIN`, `QUIT`, `RENAME`, each
+in a colour of its own. Its `ui.css` tells the tags apart with `data-event`
+and takes their colours from `--success`, `--warning` and the other tokens.
+Copy from `examples/themes/segments/`.
 
 ## Classic themes
 
@@ -128,6 +136,13 @@ optional, and a format left out takes the built-in one:
   `{target}`, the conversation: `"[{target}]"` draws `[#ircx]`. Empty by default.
 - **`brackets`**, `true` or `false`, sets each status-bar item in `[ ]`. The
   items and what they say do not change.
+
+Each line carries `data-event` with the line it is (`join`, `quit`,
+`message`, `day` and so on), and each `{role:text}` is a span with `data-role`
+naming its role, so a `ui.css` can draw a join's `{event:…}` apart from a
+quit's. The time is `[data-part="time"]`. The role and field spans set their
+colour inline, so a rule that recolours them needs `!important`; Segments
+shows the way.
 
 Links on a classic line are written out whole, in `--accent`, with
 ` [preview]` after an image. There is no card under the line: the image is

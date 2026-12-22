@@ -1,0 +1,35 @@
+{
+  "name": "Dotline",
+  "author": "ircx",
+  "version": "1.0.0",
+  "appearance": "dark",
+  "kind": "classic",
+  "timeline": {
+    "clock": "24h"
+  },
+  "faces": {
+    "prose": "mono",
+    "mono": "jetbrains"
+  },
+  "classic": {
+    "nick": "inline",
+    "wrap": "hang-text",
+    "marker": "dashes",
+    "prompt": "{prefix:··} {target} {prefix:··}",
+    "brackets": true,
+    "formats": {
+      "message": "{time} <{mode}{nick}> {text}",
+      "action": "{time} {event:*} {nick} {text}",
+      "notice": "{time} {dim:-}{nick}{dim:-} {text}",
+      "join": "{time} {prefix:···} ({event:join}{dim:!}{channel}) ({nick} {dim:=} {userhost})",
+      "part": "{time} {prefix:···} ({event:part}{dim:!}{channel}) ({nick} {dim:=} {userhost}) ({reason})",
+      "quit": "{time} {prefix:···} ({event:quit}) ({nick} {dim:=} {userhost}) ({reason})",
+      "nick": "{time} {prefix:···} ({event:nick}) ({nick} {dim:→} {newnick})",
+      "topic": "{time} {prefix:···} ({event:topic}{dim:!}{channel}) ({nick}) {text}",
+      "mode": "{time} {prefix:···} ({event:mode}{dim:!}{channel}) ({modes} {dim:by} {nick})",
+      "kick": "{time} {prefix:···} ({event:kick}{dim:!}{channel}) ({target} {dim:by} {nick}) ({reason})",
+      "day": "{prefix:···} ({event:day}{dim:!}{date})",
+      "digest": "{time} {prefix:···} {text}"
+    }
+  }
+}

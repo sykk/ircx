@@ -1,0 +1,38 @@
+{
+  "name": "Segments",
+  "author": "ircx",
+  "version": "1.0.0",
+  "appearance": "dark",
+  "kind": "classic",
+  "timeline": {
+    "clock": "24h"
+  },
+  "faces": {
+    "prose": "mono",
+    "mono": "jetbrains"
+  },
+  "classic": {
+    "nick": {
+      "column": 12,
+      "separator": "▏"
+    },
+    "wrap": "hang-text",
+    "marker": "label",
+    "prompt": "{target}",
+    "brackets": true,
+    "formats": {
+      "message": "{time} {mode}{nick} {text}",
+      "action": "{time} {event:•} {nick} {text}",
+      "notice": "{time} {event:-}{nick}{event:-} {text}",
+      "join": "{time} {event:JOIN} {nick} ({userhost}) joined {channel}",
+      "part": "{time} {event:PART} {nick} ({userhost}) left {channel} ({reason})",
+      "quit": "{time} {event:QUIT} {nick} ({userhost}) quit ({reason})",
+      "nick": "{time} {event:RENAME} {nick} {dim:→} {newnick}",
+      "topic": "{time} {event:TOPIC} {nick} set the topic of {channel} to “{text}”",
+      "mode": "{time} {event:MODE} {modes} on {channel} by {nick}",
+      "kick": "{time} {event:KICK} {target} was kicked from {channel} by {nick} ({reason})",
+      "day": "{event:DAY} {date}",
+      "digest": "{time} {event:PEOPLE} {text}"
+    }
+  }
+}

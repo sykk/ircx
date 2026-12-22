@@ -1,0 +1,85 @@
+/* Dotline: a classic theme after irssi's syntax theme. Quiet greys, one cyan,
+ * and a trail of dots in front of every event. */
+
+:root {
+  --surface-base: #101112;
+  --surface-sidebar: #0b0c0c;
+  --surface-raised: #17191a;
+  --surface-overlay: #1b1d1e;
+  --surface-hover: #181a1b;
+  --surface-active: #1e2122;
+  --border-subtle: #1a1c1d;
+  --border-default: #26292a;
+  --border-strong: #3a3e40;
+  --text-primary: #e4e4e4;
+  --text-secondary: #c4c4c4;
+  --text-muted: #9a9a9a;
+  --text-faint: #858585;
+  --text-inverse: #101112;
+  --accent: #4fb8c9;
+  --accent-hover: #74c9d7;
+  --accent-muted: #4fb8c933;
+  --success: #7cc48a;
+  --warning: #d9b25e;
+  --danger: #ef7f78;
+  --state-connected: #7cc48a;
+  --state-connecting: #d9b25e;
+  --state-disconnected: #858585;
+  --state-error: #ef7f78;
+  --badge-bg: #1e2122;
+  --badge-text: #c4c4c4;
+  --badge-highlight-bg: #4fb8c9;
+  --badge-highlight-text: #101112;
+  --divider-unread: #858585;
+  --mention-bg: #4fb8c91a;
+  /* Solved for 5:1 against --surface-active at ten hues across the cool band,
+   * kept low in saturation so the cyan stays the one colour that stands out. */
+  --nick-1: #4f9ba4;
+  --nick-2: #6496b4;
+  --nick-3: #7790be;
+  --nick-4: #878bc5;
+  --nick-5: #9387c5;
+  --nick-6: #a283c3;
+  --nick-7: #b07ec1;
+  --nick-8: #be77bb;
+  --nick-9: #be79a9;
+  --nick-10: #c07c98;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --disabled-opacity: 0.55;
+  --pending-opacity: 0.6;
+  --timeline-row-pad-y: 0px;
+  --timeline-block-gap: 1px;
+  --timeline-body-leading: 1.5;
+  --timeline-rail-pad: 12px;
+  --timeline-spine-width: 2px;
+  --timeline-spine-gap: 18px;
+  --timeline-rule-gap: 8px;
+  --timeline-measure: 1600px;
+  --timeline-actions-col: 60px;
+  --timeline-actions-gap: 16px;
+  --timeline-quote-width: 1px;
+  --timeline-group-gap: 0px;
+  --timeline-digest-gap: 0px;
+  --timeline-rule-style: dotted;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 0px;
+  --scrollbar-size: 8px;
+  --scrollbar-thumb-inset: 0px;
+  --scrim: rgb(0 0 0 / 0.7);
+  --shadow-overlay: 0 0 0 1px #26292a;
+  --font-smoothing: antialiased;
+  /* The dots fade from --classic-bracket up to --classic-event; ui.css draws
+   * the fade, and --classic-prefix is what they are without it. */
+  --classic-prefix: #8a8a8a;
+  --classic-event: #ffffff;
+  --classic-dim: #858585;
+  --classic-bracket: #6b6b6b;
+  --classic-host: #4fb8c9;
+  --classic-channel: #4fb8c9;
+  --member-op: #4fb8c9;
+  --member-voice: #ffffff;
+  --classic-bar: #1a1b1c;
+  --classic-bar-text: #c4c4c4;
+}

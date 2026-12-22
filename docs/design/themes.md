@@ -149,6 +149,12 @@ anything else by name, the way a bad token is refused. A missing format
 falls back to the built-in one for that event, so a theme only writes the lines
 it wants to change.
 
+A theme that needs more than a colour per role, such as a filled tag for a
+join and a different one for a quit, does it in `ui.css`, not in the format.
+Each line carries `data-event` and each role span `data-role`, so the format
+stays text while the stylesheet tells the pieces apart. Segments, an example
+theme, draws its event tags that way.
+
 Formats cover only events the timeline already draws. A new event kind gets a
 built-in format first and becomes themeable second, so a theme never decides
 whether something is shown.

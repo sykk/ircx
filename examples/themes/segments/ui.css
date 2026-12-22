@@ -1,0 +1,77 @@
+/* Segments: the time, the prompt and the status-bar items are filled segments
+ * that end in an arrow, as a powerline prompt draws them, and every event
+ * line leads with a tag in a colour of its own.
+ *
+ * The role and field spans carry their colour inline, so a rule that recolours
+ * their text needs !important. */
+
+[data-theme="segments"] {
+  --segment-arrow: polygon(0 0, calc(100% - 0.6em) 0, 100% 50%, calc(100% - 0.6em) 100%, 0 100%);
+}
+
+/* The time. */
+[data-theme="segments"] :is([data-ui="classic-block"], [data-ui="classic-system"]) [data-part="time"] {
+  background: var(--classic-bar);
+  color: var(--classic-bar-text) !important;
+  padding: 0.05em 1.1em 0.05em 0.6em;
+  clip-path: var(--segment-arrow);
+}
+
+/* The event tags. Message lines keep {event:…} as plain coloured text. Each
+ * event sets --tag below; a part, and anything else, stays grey. */
+[data-theme="segments"] [data-event]:not([data-event="message"], [data-event="action"], [data-event="notice"]) [data-role="event"] {
+  background: color-mix(in srgb, var(--tag, var(--text-muted)) 24%, var(--surface-base));
+  color: var(--tag, var(--text-muted)) !important;
+  padding: 0.05em 0.6em;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+[data-theme="segments"] [data-event="join"] [data-role="event"] { --tag: var(--success); }
+[data-theme="segments"] [data-event="quit"] [data-role="event"] { --tag: var(--warning); }
+[data-theme="segments"] [data-event="kick"] [data-role="event"] { --tag: var(--danger); }
+[data-theme="segments"] [data-event="nick"] [data-role="event"] { --tag: var(--nick-5); }
+[data-theme="segments"] [data-event="mode"] [data-role="event"] { --tag: var(--nick-1); }
+[data-theme="segments"] [data-event="topic"] [data-role="event"] { --tag: var(--accent); }
+[data-theme="segments"] [data-event="day"] [data-role="event"] { --tag: var(--text-primary); }
+
+/* The status bar: dark, with each item a segment. */
+[data-theme="segments"] [data-ui="statusbar"] {
+  --text-muted: var(--text-secondary);
+}
+[data-theme="segments"] [data-ui="status-item"] {
+  background: var(--classic-bar);
+  color: var(--classic-bar-text);
+  padding: 1px 1.2em 1px 0.7em;
+  clip-path: var(--segment-arrow);
+}
+[data-theme="segments"] [data-ui="status-item"]::before,
+[data-theme="segments"] [data-ui="status-item"]::after {
+  content: none;
+}
+
+/* The prompt. */
+[data-theme="segments"] [data-ui="composer-prompt"] {
+  background: var(--classic-bar);
+  padding: 0 1.2em 0 0.6em;
+  clip-path: var(--segment-arrow);
+  --classic-channel: var(--classic-bar-text);
+}
+
+/* The member list's groups as tags: OPERATORS 1. */
+[data-theme="segments"] [data-ui="member-group-header"] h3 > span:first-child {
+  background: var(--surface-overlay);
+  color: var(--text-primary);
+  padding: 0 0.6em;
+  border-radius: var(--radius-sm);
+}
+[data-theme="segments"] [data-ui="member-count"] {
+  margin-left: 0;
+  padding-left: 1ch;
+}
+
+[data-theme="segments"] :is([data-ui="channel-header-row"], [data-ui="query-header-row"], [data-ui="topic-banner"], [data-ui="composer"]) {
+  padding-left: 12px;
+}
+[data-theme="segments"] [data-ui="composer"] {
+  padding-right: 12px;
+}

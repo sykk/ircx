@@ -1,0 +1,86 @@
+/* Segments: a classic theme after termi's powerline look. Filled segments for
+ * the time, the status bar and the prompt, and an uppercase tag for every
+ * event. */
+
+:root {
+  --surface-base: #161616;
+  --surface-sidebar: #111111;
+  --surface-raised: #1c1c1c;
+  --surface-overlay: #222222;
+  --surface-hover: #1f1f1f;
+  --surface-active: #0a3a50;
+  --border-subtle: #222222;
+  --border-default: #2e2e2e;
+  --border-strong: #444444;
+  --text-primary: #eeeeee;
+  --text-secondary: #d0d0d0;
+  --text-muted: #a8a8a8;
+  --text-faint: #8f8f8f;
+  --text-inverse: #161616;
+  --accent: #5fafd7;
+  --accent-hover: #87c3e3;
+  --accent-muted: #5fafd733;
+  --success: #87d787;
+  --warning: #ff8700;
+  --danger: #ff5f5f;
+  --state-connected: #87d787;
+  --state-connecting: #ffaf00;
+  --state-disconnected: #8f8f8f;
+  --state-error: #ff5f5f;
+  --badge-bg: #2e2e2e;
+  --badge-text: #d0d0d0;
+  --badge-highlight-bg: #5fafd7;
+  --badge-highlight-text: #161616;
+  --divider-unread: #ff8700;
+  --mention-bg: #005f8740;
+  /* Solved for 5:1 against --surface-active at ten hues across the cool band. */
+  --nick-1: #24b9ca;
+  --nick-2: #5cb0e2;
+  --nick-3: #86a8ea;
+  --nick-4: #9ba1ed;
+  --nick-5: #ae9dee;
+  --nick-6: #bf95ec;
+  --nick-7: #d48ceb;
+  --nick-8: #e981e6;
+  --nick-9: #ea86cb;
+  --nick-10: #ea8ab2;
+  --radius-sm: 2px;
+  --radius-md: 2px;
+  --radius-lg: 3px;
+  --disabled-opacity: 0.55;
+  --pending-opacity: 0.6;
+  --timeline-row-pad-y: 0px;
+  --timeline-block-gap: 2px;
+  --timeline-body-leading: 1.6;
+  --timeline-rail-pad: 12px;
+  --timeline-spine-width: 2px;
+  --timeline-spine-gap: 18px;
+  --timeline-rule-gap: 8px;
+  --timeline-measure: 1600px;
+  --timeline-actions-col: 60px;
+  --timeline-actions-gap: 16px;
+  --timeline-quote-width: 2px;
+  --timeline-group-gap: 0px;
+  --timeline-digest-gap: 0px;
+  --timeline-rule-style: solid;
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 0px;
+  --scrollbar-size: 8px;
+  --scrollbar-thumb-inset: 0px;
+  --scrim: rgb(0 0 0 / 0.7);
+  --shadow-overlay: 0 8px 24px -8px rgb(0 0 0 / 0.7);
+  --font-smoothing: antialiased;
+  --classic-prefix: #5fafd7;
+  /* The event tags take their colours in ui.css from --success, --warning and
+   * the rest, one per event; this is the action's bullet and a notice's dashes. */
+  --classic-event: #ffaf5f;
+  --classic-dim: #a8a8a8;
+  --classic-bracket: #8f8f8f;
+  --classic-host: #8f8f8f;
+  --classic-channel: #5fafd7;
+  --member-op: #ffaf00;
+  --member-voice: #87d787;
+  /* The segment colour: the time, the status-bar items and the prompt. */
+  --classic-bar: #005f87;
+  --classic-bar-text: #e8f4fa;
+}

@@ -197,9 +197,13 @@ export function ClassicLine({
   after,
   below,
   classic,
+  event,
 }: {
   segments: Segment[];
   fields: Fields;
+  /** Which line this is, as `data-event` on it, so a theme's ui.css can tell a
+   * join from a quit when both use the same role. */
+  event?: ClassicEvent | undefined;
   /** What `{text}` draws, where it is more than plain text: a message's body,
    * with its links, formatting and highlight. */
   body?: ReactNode;
@@ -235,7 +239,7 @@ export function ClassicLine({
         return <Literal key={key} text={text} />;
       if (segment.kind === "role")
         return (
-          <span key={key} style={{ color: ROLE_COLOR[segment.role] }}>
+          <span key={key} data-role={segment.role} style={{ color: ROLE_COLOR[segment.role] }}>
             {text}
           </span>
         );
@@ -308,6 +312,7 @@ export function ClassicLine({
     const { column, separator } = classic.nick;
     return (
       <div
+        data-event={event}
         style={{
           ...grid,
           gridTemplateColumns: `${leads ? "max-content " : ""}${column}ch${separator === "" ? "" : " max-content"} minmax(0, 1fr)`,
@@ -330,7 +335,7 @@ export function ClassicLine({
   if (classic.wrap === "none" || (classic.wrap === "hang-time" && !leads)) {
     return (
       <>
-        <div className="break-words">
+        <div data-event={event} className="break-words">
           {draw("time", time)} {draw("head", head)} {draw("rest", rest)}
         </div>
         {below}
@@ -343,7 +348,7 @@ export function ClassicLine({
       ? [draw("time", time), [...draw("head", head), " ", ...draw("rest", rest)]]
       : [[...draw("time", time), " ", ...draw("head", head)], draw("rest", rest)];
   return (
-    <div style={{ ...grid, gridTemplateColumns: "max-content minmax(0, 1fr)" }}>
+    <div data-event={event} style={{ ...grid, gridTemplateColumns: "max-content minmax(0, 1fr)" }}>
       <span className="whitespace-nowrap">{lead}</span>
       <span className="min-w-0 break-words">{tail}</span>
       {under}
@@ -393,6 +398,7 @@ export function ClassicBlock({
             classicLine={(body, below, after) => (
               <ClassicLine
                 classic={classic}
+                event={event}
                 segments={classic.formats[event]}
                 body={body}
                 after={after}
@@ -415,12 +421,15 @@ export function ClassicBlock({
 
 function SystemLine({
   message,
+  event,
   segments,
   fields,
   classic,
   laidOut = false,
 }: {
   message: ChatMessage;
+  /** None for server and client output, which has no format of its own. */
+  event?: ClassicEvent | undefined;
   segments: Segment[];
   fields: Fields;
   classic: ClassicTheme;
@@ -438,7 +447,7 @@ function SystemLine({
             : "var(--text-secondary)",
       }}
     >
-      <ClassicLine classic={classic} segments={segments} fields={fields} />
+      <ClassicLine classic={classic} event={event} segments={segments} fields={fields} />
       {transfer !== undefined && <TransferControls transfer={transfer} />}
     </div>
   );
@@ -490,6 +499,7 @@ export function ClassicSystem({
         >
           <ClassicLine
             classic={classic}
+            event="digest"
             segments={classic.formats.digest}
             fields={{ time, text: describePresence(presence, ownNick) }}
           />
@@ -502,6 +512,7 @@ export function ClassicSystem({
               key={each.id}
               message={each}
               classic={classic}
+              event={SYSTEM_EVENT[each.kind]}
               segments={classic.formats[SYSTEM_EVENT[each.kind]!]}
               fields={{
                 ...systemFields(each),
@@ -528,6 +539,7 @@ export function ClassicSystem({
           key={message.id}
           message={message}
           classic={classic}
+          event={event}
           segments={classic.formats[event]}
           fields={{ ...systemFields(message), time }}
         />
@@ -570,6 +582,7 @@ export function ClassicDay({
     >
       <ClassicLine
         classic={classic}
+        event="day"
         segments={classic.formats.day}
         fields={{ date: new Date(at).toDateString() }}
       />
@@ -585,7 +598,7 @@ export function ClassicText({ segments, target }: { segments: Segment[]; target:
         if (segment.kind === "literal") return <Literal key={index} text={segment.text} />;
         if (segment.kind === "role")
           return (
-            <span key={index} style={{ color: ROLE_COLOR[segment.role] }}>
+            <span key={index} data-role={segment.role} style={{ color: ROLE_COLOR[segment.role] }}>
               {segment.text}
             </span>
           );

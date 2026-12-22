@@ -21,6 +21,11 @@ const OTHERS: usize = 4;
 /// How long a link may take to connect.
 const LINK_FOR: Duration = Duration::from_secs(20);
 
+/// How long someone who turned up in the room may take to offer. Two who
+/// join at once may each miss the other's key and wait for the other's
+/// offer; past this, this end offers, and a glare keeps the lower id.
+const MEET_WITHIN: Duration = Duration::from_secs(5);
+
 pub(crate) struct RoomRecord {
     /// What the media goes by.
     id: String,
@@ -31,6 +36,9 @@ pub(crate) struct RoomRecord {
     muted_before_deafened: bool,
     camera: bool,
     links: Vec<Link>,
+    /// People in the room with no link yet, by folded nick: their nick, and
+    /// when this end offers if they have not.
+    waiting: Vec<(String, String, Instant)>,
 }
 
 struct Link {
@@ -220,6 +228,7 @@ impl SessionState {
             muted_before_deafened: false,
             camera: false,
             links: Vec::new(),
+            waiting: Vec::new(),
         };
         for nick in present {
             let link = new_link(&nick, self.fold(&nick), true);
@@ -384,6 +393,24 @@ impl SessionState {
         for link in due {
             self.link_lost(&link);
         }
+        let mut offers = Vec::new();
+        if let Some(room) = self.room.as_mut() {
+            let (due, waiting): (Vec<_>, Vec<_>) =
+                room.waiting.drain(..).partition(|(_, _, at)| *at <= now);
+            room.waiting = waiting;
+            for (folded, nick, _) in due {
+                if room.links.len() < OTHERS {
+                    let link = new_link(&nick, folded, true);
+                    offers.push(Action::RoomPeer {
+                        room: room.id.clone(),
+                        link: link.id.clone(),
+                        remote: None,
+                    });
+                    room.links.push(link);
+                }
+            }
+        }
+        self.actions.extend(offers);
         self.refresh_voice_rooms();
     }
 
@@ -517,6 +544,27 @@ impl SessionState {
             .collect();
         for link in gone {
             self.drop_link(&link);
+        }
+        let now = Instant::now();
+        let unlinked: Vec<(String, String)> = self
+            .room
+            .as_ref()
+            .map(|room| {
+                self.in_room(&room.key)
+                    .into_iter()
+                    .map(|nick| (self.fold(&nick), nick))
+                    .filter(|(folded, _)| !room.links.iter().any(|link| &link.folded == folded))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(room) = self.room.as_mut() {
+            room.waiting
+                .retain(|(folded, _, _)| unlinked.iter().any(|(f, _)| f == folded));
+            for (folded, nick) in unlinked {
+                if !room.waiting.iter().any(|(f, _, _)| *f == folded) {
+                    room.waiting.push((folded, nick, now + MEET_WITHIN));
+                }
+            }
         }
     }
 
@@ -993,6 +1041,26 @@ mod tests {
             let actions = session.on_line(":bob!u@h PART #dev");
             assert_eq!(gone(&actions).len(), 1);
             assert!(room(&session).people.is_empty());
+        }
+
+        #[test]
+        fn someone_who_turns_up_without_offering_is_offered_to() {
+            let mut session = opted_in(&[]);
+            in_room(&mut session);
+            session.on_line(&format!(":ergo.test 761 * Ann {ROOM_KEY} * #dev"));
+            let soon = session.expire_calls(Instant::now() + Duration::from_secs(1));
+            assert!(links(&soon).is_empty(), "Ann may still be offering");
+
+            let meet = meet("Ann", "m1", "#dev");
+            assert_eq!(links(&session.on_line(&meet)).len(), 1);
+            let later = session.expire_calls(Instant::now() + MEET_WITHIN + Duration::from_secs(1));
+            assert!(links(&later).is_empty(), "Ann's offer made the link");
+
+            session.on_line(&format!(":ergo.test 761 * bob {ROOM_KEY} * #dev"));
+            let later = session.expire_calls(Instant::now() + MEET_WITHIN + Duration::from_secs(1));
+            let made = links(&later);
+            assert_eq!(made.len(), 1);
+            assert!(made[0].1.is_none(), "bob never offered, so this end does");
         }
 
         #[test]

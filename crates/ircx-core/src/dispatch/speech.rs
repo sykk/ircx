@@ -7,6 +7,8 @@ impl SessionState {
     /// lands where the user is looking and scrolls like everything else there.
     pub(super) fn cmd_help(&mut self, target: &str) -> CommandOutcome {
         self.note_block(target, HELP);
+        #[cfg(feature = "calls")]
+        self.note_block(target, CALL_HELP);
         CommandOutcome::Handled
     }
 

@@ -151,6 +151,11 @@ pub enum Action {
     EndCall {
         id: String,
     },
+    #[cfg(feature = "calls")]
+    MuteCall {
+        id: String,
+        muted: bool,
+    },
     /// Close the connection and stop retrying.
     Close,
 }

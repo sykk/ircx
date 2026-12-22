@@ -9,8 +9,8 @@
 use std::time::{Duration, Instant};
 
 use ircx_ipc::{
-    Call, CallDirection, CallEndReason, CallMedia, CallState, IrcxEvent, MessageKind,
-    MessageSource, Sender,
+    Call, CallDirection, CallEndReason, CallMedia, CallState, CommandOutcome, IrcxEvent,
+    MessageKind, MessageSource, Sender,
 };
 use ircx_proto::{Message, MessageBuilder};
 use uuid::Uuid;
@@ -79,9 +79,12 @@ impl SessionState {
 
     /// Rings somebody. A call already running is put on hold.
     pub fn start_call(&mut self, nick: &str, video: bool) -> (Result<Call, String>, Vec<Action>) {
-        if let Err(why) = self.can_call(nick) {
-            return (Err(why), self.drain());
-        }
+        let rung = self.ring(nick, video);
+        (rung, self.drain())
+    }
+
+    fn ring(&mut self, nick: &str, video: bool) -> Result<Call, String> {
+        self.can_call(nick)?;
         self.hold_others(None);
 
         let id = Uuid::new_v4().simple().to_string();
@@ -117,7 +120,7 @@ impl SessionState {
             connecting: false,
         });
         self.emit_call(self.calls.len() - 1);
-        (Ok(call), self.drain())
+        Ok(call)
     }
 
     fn can_call(&self, nick: &str) -> Result<(), String> {
@@ -149,14 +152,16 @@ impl SessionState {
 
     /// Answers an incoming call. A call already running is put on hold.
     pub fn accept_call(&mut self, id: &str, video: bool) -> (Result<(), String>, Vec<Action>) {
+        let answered = self.answer(id, video);
+        (answered, self.drain())
+    }
+
+    fn answer(&mut self, id: &str, video: bool) -> Result<(), String> {
         let Some(at) = self.call_at(id) else {
-            return (
-                Err("That call is no longer there to answer".into()),
-                self.drain(),
-            );
+            return Err("That call is no longer there to answer".into());
         };
         if self.calls[at].call.state != CallState::Incoming {
-            return (Err("That call is no longer ringing".into()), self.drain());
+            return Err("That call is no longer ringing".into());
         }
         self.hold_others(Some(at));
 
@@ -171,10 +176,15 @@ impl SessionState {
             remote: None,
         });
         self.emit_call(at);
-        (Ok(()), self.drain())
+        Ok(())
     }
 
     pub fn decline_call(&mut self, id: &str) -> Vec<Action> {
+        self.decline(id);
+        self.drain()
+    }
+
+    fn decline(&mut self, id: &str) {
         if let Some(at) = self.call_at(id) {
             if self.calls[at].call.state == CallState::Incoming {
                 let peer = self.calls[at].call.peer.clone();
@@ -182,19 +192,38 @@ impl SessionState {
                 self.end_call(at, CallEndReason::Declined, false);
             }
         }
-        self.drain()
     }
 
     /// Ends a call from this side, whatever state it is in.
     pub fn hang_up(&mut self, id: &str) -> Vec<Action> {
+        self.end_here(id);
+        self.drain()
+    }
+
+    fn end_here(&mut self, id: &str) {
         match self.call_at(id) {
-            Some(at) if self.calls[at].call.state == CallState::Incoming => self.decline_call(id),
-            Some(at) => {
-                self.end_call(at, CallEndReason::HungUp, true);
-                self.drain()
-            }
-            None => self.drain(),
+            Some(at) if self.calls[at].call.state == CallState::Incoming => self.decline(id),
+            Some(at) => self.end_call(at, CallEndReason::HungUp, true),
+            None => {}
         }
+    }
+
+    /// Mutes this side's microphone in a call, or unmutes it.
+    pub fn set_call_muted(&mut self, id: &str, muted: bool) -> Vec<Action> {
+        if let Some(at) = self.call_at(id) {
+            let record = &mut self.calls[at];
+            if record.call.muted != muted {
+                record.call.muted = muted;
+                if record.prepared {
+                    self.actions.push(Action::MuteCall {
+                        id: id.to_string(),
+                        muted,
+                    });
+                }
+                self.emit_call(at);
+            }
+        }
+        self.drain()
     }
 
     /// Puts a connected call on hold, or takes it off. Taking one off holds
@@ -255,14 +284,16 @@ impl SessionState {
         self.drain()
     }
 
-    /// The media found no way to the other end, or lost it.
-    pub fn call_failed(&mut self, id: &str) -> Vec<Action> {
+    /// The media found no way to the other end, or lost it. `problem` is a
+    /// sentence for the user when the trouble was on this side, such as a
+    /// microphone that would not open.
+    pub fn call_failed(&mut self, id: &str, problem: Option<String>) -> Vec<Action> {
         if let Some(at) = self.call_at(id) {
             let reason = match self.calls[at].connected_at {
-                Some(_) => CallEndReason::HungUp,
+                Some(_) => CallEndReason::Disconnected,
                 None => CallEndReason::Unreachable,
             };
-            self.end_call(at, reason, true);
+            self.end_call_noting(at, reason, true, problem);
         }
         self.drain()
     }
@@ -440,6 +471,68 @@ impl SessionState {
         }
     }
 
+    /// `/call [nick] [video]`: rings the nick, or the person this query is
+    /// with.
+    pub(crate) fn cmd_call(&mut self, target: &str, args: &str) -> CommandOutcome {
+        let mut words = args.split_whitespace();
+        let (nick, video) = match (words.next(), words.next(), words.next()) {
+            (None, _, _) => (target, false),
+            (Some("video"), None, _) => (target, true),
+            (Some(nick), None, _) => (nick, false),
+            (Some(nick), Some("video"), None) => (nick, true),
+            _ => return CommandOutcome::Rejected("/call [nick] [video]".into()),
+        };
+        match self.ring(nick, video) {
+            Ok(_) => CommandOutcome::Handled,
+            Err(why) => CommandOutcome::Rejected(why),
+        }
+    }
+
+    /// `/answer [video]`: answers the call ringing in this query, or the only
+    /// one ringing.
+    pub(crate) fn cmd_answer(&mut self, target: &str, args: &str) -> CommandOutcome {
+        let video = match args {
+            "" => false,
+            "video" => true,
+            _ => return CommandOutcome::Rejected("/answer [video]".into()),
+        };
+        let Some(id) = self.call_here(target, |state| state == CallState::Incoming) else {
+            return CommandOutcome::Rejected("No call is ringing".into());
+        };
+        match self.answer(&id, video) {
+            Ok(()) => CommandOutcome::Handled,
+            Err(why) => CommandOutcome::Rejected(why),
+        }
+    }
+
+    /// `/hangup`: ends the call in this query, or the only call there is.
+    pub(crate) fn cmd_hangup(&mut self, target: &str) -> CommandOutcome {
+        let Some(id) = self.call_here(target, |_| true) else {
+            return CommandOutcome::Rejected("There is no call to hang up".into());
+        };
+        self.end_here(&id);
+        CommandOutcome::Handled
+    }
+
+    /// The live call with whoever `target` is, or else the only live call in
+    /// a state `wanted` takes.
+    fn call_here(&self, target: &str, wanted: impl Fn(CallState) -> bool) -> Option<String> {
+        let peer = self.fold(target);
+        let live = || {
+            self.calls
+                .iter()
+                .filter(|record| record.live() && wanted(record.call.state))
+        };
+        if let Some(record) = live().find(|record| record.peer == peer) {
+            return Some(record.call.id.clone());
+        }
+        let mut all = live();
+        match (all.next(), all.next()) {
+            (Some(only), None) => Some(only.call.id.clone()),
+            _ => None,
+        }
+    }
+
     fn call_at(&self, id: &str) -> Option<usize> {
         self.calls
             .iter()
@@ -473,6 +566,16 @@ impl SessionState {
     }
 
     fn end_call(&mut self, at: usize, reason: CallEndReason, tell_peer: bool) {
+        self.end_call_noting(at, reason, tell_peer, None);
+    }
+
+    fn end_call_noting(
+        &mut self,
+        at: usize,
+        reason: CallEndReason,
+        tell_peer: bool,
+        problem: Option<String>,
+    ) {
         let record = &mut self.calls[at];
         record.call.state = CallState::Ended;
         record.call.ended = Some(reason);
@@ -489,7 +592,10 @@ impl SessionState {
         }
 
         let target = self.canonical(&peer);
-        let text = ended_line(&peer, direction, reason, lasted);
+        let text = match problem {
+            Some(problem) => format!("The call with {peer} ended: {problem}"),
+            None => ended_line(&peer, direction, reason, lasted),
+        };
         let note = self.local_message(&target, MessageKind::Client, text);
         self.append(note);
         self.emit_call(at);
@@ -954,6 +1060,77 @@ mod tests {
         assert_eq!(only(&session).peer, "sable_");
         session.on_line(&from("sable_", "hangup abc"));
         assert_eq!(only(&session).ended, Some(CallEndReason::HungUp));
+    }
+
+    #[test]
+    fn the_composer_rings_answers_and_hangs_up() {
+        let mut session = session();
+        assert!(matches!(
+            session.dispatch("sable", "/call", None),
+            CommandOutcome::Handled
+        ));
+        let call = only(&session);
+        assert_eq!(
+            (call.peer.as_str(), call.media),
+            ("sable", CallMedia::Audio)
+        );
+        assert!(matches!(
+            session.dispatch("sable", "/hangup", None),
+            CommandOutcome::Handled
+        ));
+        assert_eq!(only(&session).ended, Some(CallEndReason::HungUp));
+
+        let mut session = self::session();
+        session.dispatch("#ircx", "/call cinder video", None);
+        assert_eq!(only(&session).media, CallMedia::AudioVideo);
+        assert!(matches!(
+            session.dispatch("#ircx", "/call", None),
+            CommandOutcome::Rejected(_)
+        ));
+
+        let mut session = self::session();
+        assert!(matches!(
+            session.dispatch("#ircx", "/answer", None),
+            CommandOutcome::Rejected(_)
+        ));
+        ring(&mut session, "sable", "abc");
+        // From anywhere, when only one call is ringing.
+        assert!(matches!(
+            session.dispatch("#ircx", "/answer", None),
+            CommandOutcome::Handled
+        ));
+        assert_eq!(only(&session).state, CallState::Connecting);
+    }
+
+    #[test]
+    fn muting_reaches_the_media_once_there_is_some() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        // Not answered yet: nothing to mute but the record.
+        let actions = session.set_call_muted("abc", true);
+        assert!(!actions
+            .iter()
+            .any(|action| matches!(action, Action::MuteCall { .. })));
+        assert!(only(&session).muted);
+        session.accept_call("abc", false).0.unwrap();
+        let actions = session.set_call_muted("abc", false);
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::MuteCall { id, muted: false } if id == "abc"
+        )));
+    }
+
+    #[test]
+    fn a_device_that_will_not_open_says_so() {
+        let mut session = session();
+        ring(&mut session, "sable", "abc");
+        session.accept_call("abc", false).0.unwrap();
+        let actions = session.call_failed("abc", Some("No microphone was found".into()));
+        assert_eq!(
+            notes(&actions),
+            ["The call with sable ended: No microphone was found"]
+        );
+        assert_eq!(signals(&actions), [Signal::Hangup { id: "abc".into() }]);
     }
 
     #[test]

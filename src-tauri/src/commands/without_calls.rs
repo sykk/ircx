@@ -13,3 +13,39 @@ pub async fn call_settings() -> Result<CallSettings, String> {
 pub async fn set_call_settings() -> Result<(), String> {
     Err(NO_CALLS.into())
 }
+
+/// No calls to list, which is not an error.
+#[tauri::command]
+pub async fn list_calls() -> Result<Vec<Call>, String> {
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+pub async fn start_call() -> Result<Call, String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn accept_call() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn decline_call() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn hang_up() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn hold_call() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
+#[tauri::command]
+pub async fn set_call_muted() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}

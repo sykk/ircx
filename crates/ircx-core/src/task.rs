@@ -34,6 +34,8 @@ use crate::session::{Action, PageBack, Restored, SessionConfig, SessionState};
 #[cfg(feature = "dcc")]
 use crate::transfers::{TransferEndpoint, TransferJob};
 
+#[cfg(feature = "calls")]
+mod call;
 mod context;
 mod requests;
 mod strikes;
@@ -295,6 +297,13 @@ pub enum SessionCommand {
     #[cfg(feature = "calls")]
     CallFailed {
         id: String,
+        /// A sentence for the user when the trouble was on this side.
+        problem: Option<String>,
+    },
+    #[cfg(feature = "calls")]
+    SetCallMuted {
+        id: String,
+        muted: bool,
     },
     Disconnect {
         reason: Option<String>,
@@ -470,6 +479,8 @@ async fn run(
         page_backs: Mutex::default(),
         #[cfg(feature = "dcc")]
         transfers: Mutex::default(),
+        #[cfg(feature = "calls")]
+        calls: Mutex::default(),
         requests: Mutex::default(),
     };
 
@@ -860,7 +871,9 @@ async fn apply(
         #[cfg(feature = "calls")]
         SessionCommand::CallConnected { id } => session.call_connected(&id),
         #[cfg(feature = "calls")]
-        SessionCommand::CallFailed { id } => session.call_failed(&id),
+        SessionCommand::CallFailed { id, problem } => session.call_failed(&id, problem),
+        #[cfg(feature = "calls")]
+        SessionCommand::SetCallMuted { id, muted } => session.set_call_muted(&id, muted),
         SessionCommand::RegisterAccount {
             account,
             password,
@@ -979,6 +992,9 @@ struct Context {
     transfers: Mutex<HashMap<String, RunningTransfer>>,
     /// Plugin requests with a task behind them, by id.
     requests: Mutex<HashMap<u64, requests::RunningRequest>>,
+    /// Calls with media behind them, by id: what reaches each call's task.
+    #[cfg(feature = "calls")]
+    calls: Mutex<HashMap<String, mpsc::UnboundedSender<call::CallControl>>>,
 }
 
 #[cfg(feature = "dcc")]
@@ -1189,6 +1205,8 @@ mod tests {
             page_backs: Mutex::default(),
             #[cfg(feature = "dcc")]
             transfers: Mutex::default(),
+            #[cfg(feature = "calls")]
+            calls: Mutex::default(),
             requests: Mutex::default(),
         }
     }

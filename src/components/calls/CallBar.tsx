@@ -75,6 +75,13 @@ function RoomBar({ room }: { room: VoiceRoom }) {
         />
         <RoundButton
           large
+          icon={room.camera ? "video" : "videoOff"}
+          label={room.camera ? "Stop camera" : "Start camera"}
+          tone={room.camera ? "on" : "off"}
+          onClick={() => void run(() => ipc.setRoomCamera(room.network, !room.camera))}
+        />
+        <RoundButton
+          large
           icon={room.deafened ? "headphonesOff" : "headphones"}
           label={room.deafened ? "Undeafen" : "Deafen"}
           tone={room.deafened ? "off" : "plain"}

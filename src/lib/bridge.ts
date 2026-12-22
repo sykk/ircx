@@ -125,7 +125,7 @@ async function readFeatures(): Promise<BuildFeatures> {
 /** The snapshot is the same state the events describe, so it goes in as
  * events: networks first, then the targets that hang off them. */
 async function loadSnapshot(): Promise<void> {
-  const [snapshot, bookmarks, transfers, features] = await Promise.all([
+  const [snapshot, bookmarks, transfers, calls, features] = await Promise.all([
     ipc.getSnapshot(),
     // Answered with nothing rather than failing, for the reason the transfers
     // below are: a conversation is not worth losing over the marks somebody put
@@ -141,6 +141,11 @@ async function loadSnapshot(): Promise<void> {
       console.warn("ircx could not list the transfers in flight", reason);
       return [];
     }),
+    // A call outlives a reload of this window, as a transfer does.
+    ipc.listCalls().catch((reason: unknown) => {
+      console.warn("ircx could not list the calls", reason);
+      return [];
+    }),
     readFeatures(),
   ]);
   const { applyEvent } = useAppStore.getState();
@@ -153,6 +158,7 @@ async function loadSnapshot(): Promise<void> {
   for (const channel of snapshot.channels) applyEvent({ type: "channelUpdated", channel });
   for (const query of snapshot.queries) applyEvent({ type: "queryUpdated", query });
   for (const transfer of transfers) applyEvent({ type: "transferUpdated", transfer });
+  for (const call of calls) applyEvent({ type: "callUpdated", call });
   for (const draft of snapshot.drafts) {
     useAppStore.getState().setDraftPresence(draft.network, draft.target, true);
   }

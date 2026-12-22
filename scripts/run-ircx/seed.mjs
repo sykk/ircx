@@ -188,6 +188,28 @@ export const SEED = `
     drafts: [],
   };
 
+  const call = (network, peer, direction, state) => ({
+    id: "call-" + peer,
+    network,
+    peer,
+    direction,
+    media: "audio",
+    state,
+    ended: null,
+    started: new Date().toISOString(),
+    // Four minutes and twelve seconds in, for a clock that reads as one.
+    connected:
+      state === "active" || state === "onHold"
+        ? new Date(Date.now() - 252000).toISOString()
+        : null,
+    muted: false,
+    camera: false,
+  });
+  const callState = new URLSearchParams(location.search).get("call");
+  const calls = callState
+    ? [call("net1", "sable", callState === "incoming" ? "incoming" : "outgoing", callState)]
+    : [];
+
   const drafts = {};
   const grants = { permissions: [], channels: [], hosts: [] };
 
@@ -204,6 +226,15 @@ export const SEED = `
     // Nothing here offers or accepts a file, so the list is empty — but it has
     // to answer: the window reads it while it is starting.
     list_transfers: () => [],
+    // \`?call=<state>\` starts the window with a call with sable in that state,
+    // so each of the call panel's faces can be walked without a second client.
+    list_calls: () => calls,
+    start_call: ({ network, nick }) => call(network, nick, "outgoing", "calling"),
+    accept_call: () => null,
+    decline_call: () => null,
+    hang_up: () => null,
+    hold_call: () => null,
+    set_call_muted: () => null,
     // Pages backwards the way the archive does. It used to answer nothing at
     // all to a request carrying "before", so no walk could reach a second page
     // and #331 — a pane that stops asking — could not be seen here.

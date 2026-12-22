@@ -275,12 +275,42 @@ export function watchNotification(
   return { title: `${nick} is online`, body: network };
 }
 
+/** Calls already announced, so an update to one that is still ringing does
+ * not raise it again. */
+const announcedCalls = new Set<string>();
+
+/** A call ringing here is worth a notification whether or not the window has
+ * focus: the panel may be in a pane nobody is looking at. Quiet hours hold. */
+export function callNotification(
+  event: Extract<IrcxEvent, { type: "callUpdated" }>,
+  settings: Notifications,
+  now: Date,
+): { title: string; body: string } | null {
+  const call = event.call;
+  if (call.direction !== "incoming" || call.state !== "incoming") return null;
+  if (announcedCalls.has(call.id)) return null;
+  announcedCalls.add(call.id);
+  if (isQuietAt(settings.quietHours, now)) return null;
+  const network = useAppStore.getState().networks[call.network]?.name ?? call.network;
+  return { title: `${call.peer} is calling`, body: network };
+}
+
 /** Raises whatever these events are worth. */
 export function notifyForEvents(events: readonly IrcxEvent[]): void {
   if (!insideTauri()) return;
   const settings = storedNotifications();
 
   for (const event of events) {
+    const ringing =
+      event.type === "callUpdated" ? callNotification(event, settings, new Date()) : null;
+    if (ringing !== null) {
+      try {
+        sendNotification(ringing);
+      } catch (reason) {
+        console.warn("ircx could not raise a notification", reason);
+      }
+      continue;
+    }
     const presence = event.type === "notice" ? watchNotification(event, settings, new Date()) : null;
     if (presence !== null) {
       try {

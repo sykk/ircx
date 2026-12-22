@@ -9,6 +9,7 @@ import {
 } from "react";
 import clsx from "clsx";
 import { Badge } from "@/components/common/Badge";
+import { liveCallWith } from "@/lib/calls";
 import { ipc } from "@/lib/ipc";
 import { sendFileTo } from "@/lib/transfers";
 import { Icon } from "@/components/common/Icon";
@@ -671,6 +672,7 @@ function SidebarRow({
         {row.draft && <DraftMark />}
         {row.pinned && <PinnedMark />}
         {row.query.muted && <MutedMark />}
+        <CallMark network={row.query.network} nick={row.query.nick} />
         {row.query.unread > 0 && <Badge count={row.query.unread} />}
       </button>
     );
@@ -737,6 +739,23 @@ function PinnedMark() {
 }
 
 /** Why a conversation is quiet, where somebody would go looking for it. */
+/** A call with this person, ringing or running. */
+function CallMark({ network, nick }: { network: string; nick: string }) {
+  const call = useAppStore((s) => liveCallWith(s.calls, network, nick));
+  if (call === undefined) return null;
+  const ringing = call.state === "incoming";
+  return (
+    <span
+      className={ringing ? "text-[var(--warning)]" : "text-[var(--accent)]"}
+      title={ringing ? `${nick} is calling` : "In a call"}
+      aria-label={ringing ? `${nick} is calling` : "In a call"}
+      role="img"
+    >
+      <Icon name="phone" size={12} />
+    </span>
+  );
+}
+
 function MutedMark() {
   return (
     <span className="text-[var(--text-faint)]" title="Muted" aria-label="Muted" role="img">

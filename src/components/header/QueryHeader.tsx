@@ -1,5 +1,7 @@
 import { useState, type ReactNode } from "react";
 import clsx from "clsx";
+import { Icon } from "@/components/common/Icon";
+import { callAction, callCommands, canCarryCalls, liveCallWith } from "@/lib/calls";
 import { ipc } from "@/lib/ipc";
 import { sendFileTo } from "@/lib/transfers";
 import { useAppStore } from "@/store";
@@ -19,6 +21,10 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
   // quieter.
   const focused = useAppStore((s) => s.viewOrder.length < 2 || s.activeViewId === view);
   const dcc = useAppStore((s) => s.features.dcc);
+  const calls = useAppStore((s) => s.features.calls);
+  const inCall = useAppStore((s) =>
+    query === undefined ? false : liveCallWith(s.calls, query.network, query.nick) !== undefined,
+  );
   const ignored = useAppStore((s) => (query ? (s.ignored[query.network] ?? EMPTY) : EMPTY));
   const openSearch = useAppStore((s) => s.openSearch);
   const clearBuffer = useAppStore((s) => s.clearBuffer);
@@ -57,7 +63,7 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
     <header className="contents">
       <div
         data-ui="query-header-row"
-        className="col-span-2 row-start-1 flex h-10 items-center gap-2.5 bg-[var(--surface-base)] px-3"
+        className="col-start-1 row-start-1 flex h-10 min-w-0 items-center gap-2.5 bg-[var(--surface-base)] px-3"
       >
         <h1
           className={clsx(
@@ -82,6 +88,18 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
         </span>
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {/* Only where the network carries what a call needs, and not while
+              there is a call with this person already: the panel has it. */}
+          {calls && !inCall && canCarryCalls(network) && (
+            <HeaderButton
+              label={`Call ${query.nick}`}
+              onClick={() =>
+                void callAction(() => callCommands.start(query.network, query.nick)).then(setError)
+              }
+            >
+              <Icon name="phone" size={16} />
+            </HeaderButton>
+          )}
           <HeaderButton label={`Search ${query.nick}`} onClick={() => openSearch()}>
             <SearchIcon size={16} />
           </HeaderButton>
@@ -149,7 +167,7 @@ export function QueryHeader({ view }: { view: ViewId | null }) {
         <p
           role="alert"
           data-ui="query-header-error"
-          className="col-span-2 row-start-2 border-b border-[var(--border-default)] bg-[var(--surface-raised)] px-3 py-1.5 text-[var(--danger)]"
+          className="col-start-1 row-start-2 border-b border-[var(--border-default)] bg-[var(--surface-raised)] px-3 py-1.5 text-[var(--danger)]"
         >
           {error}
         </p>

@@ -120,6 +120,9 @@ export interface AppState {
   inputHistory: Record<TargetKey, string[]>;
   /** Conversations whose persisted composer holds unsent text. */
   drafts: Record<TargetKey, boolean>;
+  /** The newest thing said in each conversation, for the sidebar's preview
+   * line: from the archive at startup, then from what arrives. */
+  lastLines: Record<TargetKey, ChatMessage>;
   bookmarks: Record<TargetKey, string[]>;
   /** Raw protocol log per network, capped; the console pane's raw view. */
   rawLog: Record<string, string[]>;
@@ -185,6 +188,9 @@ export interface AppState {
   sidebarWidth: number;
   /** Fits more network and conversation rows without changing their type. */
   sidebarCompact: boolean;
+  /** Each conversation's last line under its name, which shows channel text in
+   * the sidebar: off for screen sharing. */
+  sidebarPreviews: boolean;
   sidebarFilter: SidebarFilter;
   /** Networks held above the alphabetical remainder, in pin order. */
   pinnedNetworks: string[];

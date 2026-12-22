@@ -12,6 +12,7 @@ import {
   ClockPlaceField,
   CompactRunsField,
   CompactSidebarField,
+  SidebarPreviewsField,
   Control,
   DensityControl,
   IrcFormattingField,
@@ -166,6 +167,7 @@ function FineTune({ modern }: { modern: boolean }) {
         <ScaleStepper />
         <Note>Scales the whole window, the way a browser&rsquo;s zoom does.</Note>
         <CompactSidebarField />
+        <SidebarPreviewsField />
       </Group>
     </>
   );

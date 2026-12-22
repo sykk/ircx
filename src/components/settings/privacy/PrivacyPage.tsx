@@ -3,6 +3,7 @@ import { Group, PrimaryButton, SecondaryButton, SelectField } from "@/components
 import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage";
 import { formatBytes } from "@/lib/bytes";
 import { chooseFile, chooseSavePath, ipc, reasonOr } from "@/lib/ipc";
+import { useAppStore } from "@/store";
 import type { SettingsScope } from "@/components/settings/scope";
 import type { ArchiveScope, ArchiveSummary } from "@/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
@@ -203,6 +204,7 @@ export function PrivacyPage({
     setBusy(true);
     try {
       await ipc.deleteArchive(pending.scope);
+      useAppStore.getState().forgetLastLines(pending.scope);
       succeeded(`${pending.what} deleted. There is no undo, and there was none.`);
       setPending(null);
       read();

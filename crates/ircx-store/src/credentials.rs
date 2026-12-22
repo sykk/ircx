@@ -5,21 +5,13 @@ use crate::StoreError;
 
 const SERVICE: &str = "ircx";
 
-/// Where the upload provider's token is kept.
-pub(crate) const UPLOAD_PROVIDER: &str = "upload-provider";
-
 /// Where the TURN server's password is kept.
 pub(crate) const TURN_PASSWORD: &str = "turn-password";
 
-/// Where a channel's key is kept, under a name no network can take for the
-/// reason `UPLOAD_PROVIDER` cannot be taken.
+/// Where a channel's key is kept, under a name no network can take: network
+/// ids are the keyring's other entries.
 pub(crate) fn channel_key(network: &str, channel: &str) -> String {
     format!("channel-key:{network}:{}", channel.to_lowercase())
-}
-
-/// Where one of a plugin's secret settings is kept.
-pub(crate) fn plugin_secret(plugin: &str, key: &str) -> String {
-    format!("plugin-secret:{plugin}:{key}")
 }
 
 /// The seam that keeps tests off the developer's real keyring.

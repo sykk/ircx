@@ -10,12 +10,9 @@
 //
 //   - Key it off the *Rust* parameter names. `submit_input` takes `input`, not
 //     `text`. A wrong name throws inside the stub and reads like a frontend bug.
-//   - Plugin commands arrive as `plugin:<name>|<command>`, and `listen` has to
+//   - Tauri's own plugin commands arrive as `plugin:<name>|<command>`, and `listen` has to
 //     answer with a number or nothing subscribes.
-//   - Answer with states the backend can actually produce. A plugin asking to
-//     read messages without `access-channels` is refused at install
-//     (crates/ircx-plugin/src/manifest.rs), so seeding one draws a grant form
-//     that looks broken and is not.
+//   - Answer with states the backend can actually produce.
 //   - No backticks past this line, comments included: the seed is one template
 //     literal, so one ends it and Vite reports a parse error in this file
 //     rather than anything about the seed.
@@ -48,9 +45,6 @@ export const SEED = `
     encryption: "plaintext",
     raw: "",
     source: "live",
-    via: null,
-    annotations: [],
-    raisedBy: [],
   });
 
   // Stands in for what the previewer returns, which is a PNG. Any bytes the
@@ -247,7 +241,6 @@ export const SEED = `
   const watching = {};
 
   const drafts = {};
-  const grants = { permissions: [], channels: [], hosts: [] };
 
   const handlers = {
     get_snapshot: () => snapshot,
@@ -382,32 +375,6 @@ export const SEED = `
     set_hushed_nicks: () => null,
 
     list_themes: () => [],
-    list_plugins: () => [{
-      id: "units",
-      name: "Units",
-      version: "1.0.0",
-      description: "Rewrites imperial measurements into metric beside the line.",
-      commands: [{ name: "units", summary: "Convert a measurement" }],
-      // access-channels is what says *where* reading applies, and a manifest
-      // asking to read without it is refused at install, in
-      // crates/ircx-plugin/src/manifest.rs. A seed missing it draws a grant
-      // form no real plugin could produce.
-      requests: {
-        permissions: ["read-messages", "access-channels", "annotate-messages"],
-        channels: ["#ircx", "#rust"],
-        hosts: [],
-      },
-      grants,
-    }],
-    plugin_permissions: () => [
-      { permission: "read-messages", summary: "Read what people say in the conversations you allow" },
-      { permission: "access-channels", summary: "Work in the channels you choose, and no others" },
-      { permission: "annotate-messages", summary: "Add a note of its own beside a message" },
-      { permission: "network-requests", summary: "Reach the hosts you allow" },
-    ],
-    set_plugin_grants: ({ grants: allowed }) => ({ ...handlers.list_plugins()[0], grants: allowed }),
-    remove_plugin: () => null,
-
     submit_input: ({ target, input }) => {
       if (input.startsWith("/")) {
         const name = input.slice(1).split(" ")[0].toLowerCase();

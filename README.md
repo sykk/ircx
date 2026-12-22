@@ -22,18 +22,14 @@ It includes:
   desktop notifications
 - a local SQLite archive with full-text search, drafts, retention, export,
   deletion, mute, and ignore controls
-- themes, and permissioned WebAssembly plugins: commands, annotations,
-  notification rules, composer buttons, and settings the host draws, with
-  secrets kept in the OS keyring
-- uploads to S3-compatible storage, a PUT or POST endpoint, or a form host,
-  by Uploads, a plugin that ships with ircx and can be removed like any other
+- themes
 - DCC file transfers, sending and receiving, with resume and passive offers;
   a build without the default `dcc` feature leaves them out
 
 This milestone does not include:
 
-- message encryption, voice, built-in file hosting, threads, or cloud sync
-- plugin message renderers or protocol adapters
+- message encryption, voice, file uploads, threads, or cloud sync
+- plugins; the earlier plugin system was removed to be redesigned
 - automatic remote previews; ircx fetches a preview only when you ask
 
 ## Build
@@ -41,13 +37,6 @@ This milestone does not include:
 Requires Rust 1.99.0, Node 24, and the
 [Tauri system dependencies](https://tauri.app/start/prerequisites/) for your
 platform.
-
-The build compiles the Uploads plugin ircx ships with to WebAssembly, so Rust
-also needs that target:
-
-```sh
-rustup target add wasm32-wasip2
-```
 
 ### Windows
 
@@ -116,16 +105,14 @@ credentials are configured.
 
 ```
 crates/ircx-proto    IRC line parsing
-crates/ircx-net      TLS transport, reconnect, DCC, and plugin HTTP requests
+crates/ircx-net      TLS transport, reconnect, DCC, and preview fetches
 crates/ircx-core     capabilities, SASL, session state, command dispatch
-crates/ircx-plugin   plugin manifests, grants, settings, and the WebAssembly host
 crates/ircx-store    SQLite archive, search, drafts, and credentials
 crates/ircx-ipc      types shared with the frontend
-src-tauri/           Tauri commands and app wiring; builds and embeds Uploads
+src-tauri/           Tauri commands and app wiring
 src/                 React UI
-plugins/uploads/     Uploads, the plugin ircx ships with
-examples/            example plugins and themes
-docs/                plugin model, design notes, measurements, manual checks
+examples/            example themes
+docs/                design notes, measurements, manual checks
 scripts/             running and driving the app, fetching the tests
 ```
 

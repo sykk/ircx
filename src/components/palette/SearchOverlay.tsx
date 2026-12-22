@@ -431,7 +431,7 @@ function attentionHits(state: AttentionState): SearchHit[] {
       const counts = !message.sender.isSelf && (
         message.kind === "privmsg" || message.kind === "notice" || message.kind === "action"
       );
-      const wanted = counts && (query !== undefined || (message.raisedBy?.length ?? 0) > 0 || isHighlight(
+      const wanted = counts && (query !== undefined || isHighlight(
         message,
         { nick: network.currentNick, words: state.highlightWords, hushed: state.hushedNicks },
         present,

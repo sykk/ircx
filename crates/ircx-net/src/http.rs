@@ -12,8 +12,6 @@ use tokio_rustls::TlsConnector;
 
 use crate::tls;
 
-pub mod request;
-
 /// The status line and headers are read before anything about the reply has
 /// been agreed to, so this is the one buffer a server grows unilaterally.
 const MAX_HEAD_BYTES: usize = 16 * 1024;
@@ -445,11 +443,6 @@ impl Target {
         )
         .into_bytes()
     }
-}
-
-/// A header value with the framing characters taken out.
-fn single_line(value: &str) -> String {
-    value.replace(['\r', '\n'], "")
 }
 
 /// Whether a redirect stays on the site the user chose.

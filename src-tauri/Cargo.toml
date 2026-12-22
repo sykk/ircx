@@ -20,8 +20,8 @@ ircx-core.workspace = true
 ircx-net.workspace = true
 ircx-store.workspace = true
 base64 = "0.22"
-serde.workspace = true
 serde_json.workspace = true
+serde.workspace = true
 # `tray-icon` builds the status icon; `image-png` is what reads the marked
 # variant of it out of the binary.
 tauri = { version = "2", features = ["tray-icon", "image-png"] }

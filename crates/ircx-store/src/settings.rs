@@ -1,104 +1,8 @@
-//! Settings: the old upload provider, mutes, ignores, MONITOR, highlights, transfers, calls, the tray and the idle timer.
+//! Settings: mutes, ignores, MONITOR, highlights, transfers, calls, the tray and the idle timer.
 
 use super::*;
 
 impl Store {
-    /// The upload provider an earlier ircx kept, with its token, for moving
-    /// into the Uploads plugin's settings.
-    pub fn legacy_upload_provider(&self) -> Result<Option<LegacyUploadProvider>, StoreError> {
-        let row = {
-            let conn = self.reading();
-            let mut stmt = conn.prepare(
-                "SELECT endpoint, method, auth_header, s3_region, s3_access_key_id, form
-                 FROM upload_provider WHERE only = 0",
-            )?;
-            let mut rows = stmt.query([])?;
-            let Some(row) = rows.next()? else {
-                return Ok(None);
-            };
-            let method: String = row.get(1)?;
-            let region: Option<String> = row.get(3)?;
-            let access_key_id: Option<String> = row.get(4)?;
-            let form: Option<String> = row.get(5)?;
-            LegacyUploadProvider {
-                endpoint: row.get(0)?,
-                post: serde_json::from_str::<String>(&method)? == "POST",
-                auth_header: row.get(2)?,
-                token: None,
-                // Both columns or neither: a half-configured signer would
-                // sign with a region nobody chose.
-                s3: region.zip(access_key_id),
-                form: form.map(|form| serde_json::from_str(&form)).transpose()?,
-            }
-        };
-        Ok(Some(LegacyUploadProvider {
-            token: self.credentials.get(credentials::UPLOAD_PROVIDER)?,
-            ..row
-        }))
-    }
-
-    /// Writes a provider the way an earlier ircx did, for the tests of the move
-    /// into the Uploads plugin.
-    #[doc(hidden)]
-    pub fn save_legacy_upload_provider(
-        &self,
-        provider: &LegacyUploadProvider,
-    ) -> Result<(), StoreError> {
-        if let Some(token) = provider.token.as_deref() {
-            self.credentials.set(credentials::UPLOAD_PROVIDER, token)?;
-        }
-        let method = if provider.post { "POST" } else { "PUT" };
-        self.writing().execute(
-            "INSERT INTO upload_provider
-                 (only, endpoint, method, auth_header, s3_region, s3_access_key_id, form)
-             VALUES (0, ?1, ?2, ?3, ?4, ?5, ?6)
-             ON CONFLICT (only) DO UPDATE SET
-                 endpoint = excluded.endpoint,
-                 method = excluded.method,
-                 auth_header = excluded.auth_header,
-                 s3_region = excluded.s3_region,
-                 s3_access_key_id = excluded.s3_access_key_id,
-                 form = excluded.form",
-            params![
-                provider.endpoint,
-                to_json(&method)?,
-                provider.auth_header,
-                provider.s3.as_ref().map(|(region, _)| region),
-                provider.s3.as_ref().map(|(_, key)| key),
-                provider.form.as_ref().map(to_json).transpose()?,
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// One of a plugin's secret settings, read from the keyring when the
-    /// plugin asks for it and handed to nobody else.
-    pub fn plugin_secret(&self, plugin: &str, key: &str) -> Result<Option<String>, StoreError> {
-        self.credentials
-            .get(&credentials::plugin_secret(plugin, key))
-    }
-
-    pub fn set_plugin_secret(
-        &self,
-        plugin: &str,
-        key: &str,
-        value: &str,
-    ) -> Result<(), StoreError> {
-        self.credentials
-            .set(&credentials::plugin_secret(plugin, key), value)
-    }
-
-    pub fn delete_plugin_secret(&self, plugin: &str, key: &str) -> Result<(), StoreError> {
-        self.credentials
-            .delete(&credentials::plugin_secret(plugin, key))
-    }
-
-    /// Forgets the old provider and its token together, once they have moved.
-    pub fn forget_legacy_upload_provider(&self) -> Result<(), StoreError> {
-        self.writing().execute("DELETE FROM upload_provider", [])?;
-        self.credentials.delete(credentials::UPLOAD_PROVIDER)
-    }
-
     /// Mutes a conversation, or the whole network when `target` is `None`.
     pub fn set_muted(
         &self,
@@ -464,29 +368,4 @@ impl Store {
         )?;
         Ok(())
     }
-}
-
-/// The upload provider an earlier ircx kept in its own settings, before
-/// uploads became a plugin.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LegacyUploadProvider {
-    pub endpoint: String,
-    /// `POST` rather than `PUT`, for a provider that takes the file as the
-    /// request body.
-    pub post: bool,
-    pub auth_header: Option<String>,
-    /// The token, or the S3 secret access key when `s3` is set: it was the
-    /// provider's one secret either way.
-    pub token: Option<String>,
-    /// Region and access key id, for S3-compatible storage.
-    pub s3: Option<(String, String)>,
-    pub form: Option<LegacyForm>,
-}
-
-/// A form upload, as it was kept.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LegacyForm {
-    pub file_field: String,
-    pub fields: Vec<(String, String)>,
 }

@@ -75,7 +75,7 @@ const isMac =
   typeof navigator !== "undefined" &&
   /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 
-/** Canonical form of a written chord, so a plugin may write `shift+alt+arrowup`. */
+/** Canonical form of a written chord, so `shift+alt+arrowup` may be written. */
 export function normalizeChord(chord: string): string {
   const parts = chord.split("+").filter(Boolean);
   const key = parts[parts.length - 1] ?? "";
@@ -119,7 +119,7 @@ function canonicalKey(key: string): string {
   return NAMED_KEYS[key.toLowerCase()] ?? key;
 }
 
-/** So a plugin may write `alt+arrowup` and land on the same entry as `Alt+ArrowUp`. */
+/** So `alt+arrowup` may be written and land on the same entry as `Alt+ArrowUp`. */
 const NAMED_KEYS: Record<string, string> = Object.fromEntries(
   [
     "ArrowUp",

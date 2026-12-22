@@ -1,14 +1,12 @@
 use std::io::Read;
 #[cfg(feature = "dcc")]
-use std::path::Path;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ircx_core::SessionCommand;
 use ircx_ipc::{
     AppSnapshot, ArchiveScope, ArchiveSummary, Attachment, AudioDevices, BuildFeatures, Call,
-    CallSettings, ChatMessage, CommandOutcome, ComposerAction, HistoryRequest, IgnoredPerson,
-    InstalledPlugin, MediaDevice, Member, MutedConversation, NetworkConfig, NetworkId,
-    PageBackOutcome, PluginGrants, PluginPermissionInfo, Query, SaslConfig, SaslMechanism,
+    CallSettings, ChatMessage, CommandOutcome, HistoryRequest, IgnoredPerson, MediaDevice, Member,
+    MutedConversation, NetworkConfig, NetworkId, PageBackOutcome, Query, SaslConfig, SaslMechanism,
     SearchHit, SearchRequest, TargetName, ThemeSource, Transfer, TransferSettings, TraySettings,
     WatchedPerson,
 };
@@ -26,7 +24,6 @@ mod export;
 mod history;
 mod messages;
 mod networks;
-mod plugins;
 mod settings;
 #[cfg(feature = "dcc")]
 mod transfers;
@@ -39,7 +36,6 @@ pub use self::export::*;
 pub use self::history::*;
 pub use self::messages::*;
 pub use self::networks::*;
-pub use self::plugins::*;
 pub use self::settings::*;
 pub use self::transfers::*;
 
@@ -239,11 +235,8 @@ mod tests {
             encryption: EncryptionState::Plaintext,
             raw: String::new(),
             source: MessageSource::Live,
-            via: None,
             id_is_local: false,
             reactions: Vec::new(),
-            annotations: Vec::new(),
-            raised_by: Vec::new(),
             redacted_by: None,
         }
     }

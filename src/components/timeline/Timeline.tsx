@@ -937,7 +937,6 @@ function isCatchUpMessage(
     isHighlight(message, highlight, present) ||
     message.replyTo !== null ||
     (message.reactions?.length ?? 0) > 0 ||
-    (message.raisedBy?.length ?? 0) > 0 ||
     IMPORTANT_CATCH_UP_KINDS.has(message.kind)
   );
 }

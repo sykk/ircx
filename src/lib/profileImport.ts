@@ -1,6 +1,5 @@
-import type { NetworkConfig, PluginGrants, SaslMechanism } from "@/types";
+import type { NetworkConfig, SaslMechanism } from "@/types";
 import { ipc } from "@/lib/ipc";
-import { UPLOADS_PLUGIN } from "@/lib/profileExport";
 import { sanitiseNotifications, storeNotifications, type Notifications } from "@/lib/notifications";
 import {
   DENSITIES,
@@ -53,24 +52,6 @@ interface PortableNetwork {
   awayMessage: string | null;
 }
 
-/** How the file is sent, as profiles have always spelled it. */
-type UploadMethod = "PUT" | "POST";
-
-interface PortableUploadProvider {
-  endpoint: string;
-  method: UploadMethod;
-  authHeader: string | null;
-  s3Region: string | null;
-  formField: string | null;
-}
-
-interface PortablePlugin {
-  id: string;
-  name: string;
-  version: string;
-  grants: PluginGrants;
-}
-
 interface PortableProfile {
   networks: PortableNetwork[];
   appearance: {
@@ -88,8 +69,6 @@ interface PortableProfile {
     highlightWords: string[];
     mutedConversations: { network: string; networkName: string; target: string }[];
   };
-  uploadProvider: PortableUploadProvider | null;
-  plugins: PortablePlugin[];
 }
 
 interface PlannedNetwork {
@@ -98,11 +77,6 @@ interface PlannedNetwork {
   authentication: "ready" | "manual";
 }
 
-type PlannedUpload =
-  | { action: "unchanged" }
-  | { action: "save"; endpoint: string; method: "PUT" | "POST" }
-  | { action: "manual"; endpoint: string };
-
 export interface ProfileImportPlan {
   profile: PortableProfile;
   networks: PlannedNetwork[];
@@ -110,10 +84,6 @@ export interface ProfileImportPlan {
   skippedMutes: number;
   selectedThemeAvailable: boolean;
   missingThemes: string[];
-  missingPlugins: string[];
-  upload: PlannedUpload;
-  /** Whether the Uploads plugin is here to take `upload`. */
-  uploadsInstalled: boolean;
 }
 
 interface ProfileImportSummary {
@@ -183,19 +153,16 @@ export function parsePortableProfile(contents: string): PortableProfile {
         };
       }),
     },
-    uploadProvider: portableUpload(root.uploadProvider),
-    plugins: requiredArray(root.plugins, "plugins").map((value, index) =>
-      portablePlugin(value, index),
-    ),
+    // `uploadProvider` and `plugins` are read past: plugins, and uploads with
+    // them, have left ircx, and a profile from before then still has them.
   };
 }
 
 export async function prepareProfileImport(contents: string): Promise<ProfileImportPlan> {
   const profile = parsePortableProfile(contents);
-  const [existing, installedThemes, installedPlugins] = await Promise.all([
+  const [existing, installedThemes] = await Promise.all([
     ipc.listNetworkConfigs(),
     ipc.listThemes(),
-    ipc.listPlugins(),
   ]);
 
   const importedNames = new Set<string>();
@@ -262,7 +229,6 @@ export async function prepareProfileImport(contents: string): Promise<ProfileImp
   );
 
   const themeIds = new Set(installedThemes.map((theme) => theme.id));
-  const pluginIds = new Set(installedPlugins.map((plugin) => plugin.id));
   const availableThemeIds = new Set(useAppStore.getState().themes.map((theme) => theme.id));
 
   return {
@@ -272,9 +238,6 @@ export async function prepareProfileImport(contents: string): Promise<ProfileImp
     skippedMutes: profile.notifications.mutedConversations.length - mutes.length,
     selectedThemeAvailable: availableThemeIds.has(profile.appearance.theme),
     missingThemes: profile.appearance.installedThemes.filter((id) => !themeIds.has(id)),
-    missingPlugins: profile.plugins.filter((plugin) => !pluginIds.has(plugin.id)).map((p) => p.name),
-    upload: plannedUpload(profile.uploadProvider),
-    uploadsInstalled: pluginIds.has(UPLOADS_PLUGIN),
   };
 }
 
@@ -291,13 +254,6 @@ export async function applyProfileImport(plan: ProfileImportPlan): Promise<Profi
   for (const mute of plan.mutes) {
     const network = ids.get(mute.networkName.toLowerCase());
     if (network !== undefined) await ipc.setMuted(network, mute.target || null, true);
-  }
-
-  // Into the Uploads plugin's settings, when it is installed.
-  if (plan.upload.action === "save" && plan.uploadsInstalled) {
-    await ipc.setPluginSetting(UPLOADS_PLUGIN, "shape", plan.upload.method === "PUT" ? "put" : "post");
-    await ipc.setPluginSetting(UPLOADS_PLUGIN, "header", null);
-    await ipc.setPluginSetting(UPLOADS_PLUGIN, "endpoint", plan.upload.endpoint);
   }
 
   const appearance = plan.profile.appearance;
@@ -364,45 +320,6 @@ function portableNetwork(value: unknown, index: number): PortableNetwork {
     partMessage: optionalString(network.partMessage, `network ${index + 1} part message`),
     awayMessage: optionalString(network.awayMessage, `network ${index + 1} away message`),
   };
-}
-
-function portableUpload(value: unknown): PortableUploadProvider | null {
-  if (value === null) return null;
-  const upload = record(value, "The upload-provider settings are not usable.");
-  const method = requiredString(upload.method, "upload method") as UploadMethod;
-  if (method !== "PUT" && method !== "POST") {
-    throw new Error(`The profile names an unknown upload method: ${method}.`);
-  }
-  return {
-    endpoint: requiredString(upload.endpoint, "upload endpoint"),
-    method,
-    authHeader: optionalString(upload.authHeader, "upload authorization header"),
-    s3Region: optionalString(upload.s3Region, "upload S3 region"),
-    formField: optionalString(upload.formField, "upload form field"),
-  };
-}
-
-function portablePlugin(value: unknown, index: number): PortablePlugin {
-  const plugin = record(value, `Plugin ${index + 1} is not usable.`);
-  const grants = record(plugin.grants, `Plugin ${index + 1} has unusable grants.`);
-  return {
-    id: requiredString(plugin.id, `plugin ${index + 1} id`),
-    name: requiredString(plugin.name, `plugin ${index + 1} name`),
-    version: requiredString(plugin.version, `plugin ${index + 1} version`),
-    grants: {
-      permissions: stringArray(grants.permissions, `plugin ${index + 1} permissions`) as PluginGrants["permissions"],
-      channels: stringArray(grants.channels, `plugin ${index + 1} channels`),
-      hosts: stringArray(grants.hosts, `plugin ${index + 1} hosts`),
-    },
-  };
-}
-
-function plannedUpload(provider: PortableUploadProvider | null): PlannedUpload {
-  if (provider === null) return { action: "unchanged" };
-  if (provider.authHeader !== null || provider.s3Region !== null || provider.formField !== null) {
-    return { action: "manual", endpoint: provider.endpoint };
-  }
-  return { action: "save", endpoint: provider.endpoint, method: provider.method };
 }
 
 function record(value: unknown, error: string): Record<string, unknown> {

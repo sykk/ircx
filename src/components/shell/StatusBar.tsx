@@ -1,7 +1,6 @@
 import { useClassic } from "@/components/timeline/Classic";
 import { useEffect, useState, type ReactNode } from "react";
 import { Tooltip } from "@/components/common/Tooltip";
-import { pluginStatus } from "@/components/plugins";
 import { CallStatus } from "@/components/calls/CallStatus";
 import { TransfersStatus } from "@/components/transfers/TransfersPanel";
 import { useAppStore } from "@/store";
@@ -64,8 +63,6 @@ export function StatusBar() {
         <span className="text-[var(--text-muted)]">No network</span>
       )}
 
-      {/* Plugins belong to the client rather than to a connection, so they are
-          reported whether or not one is up. */}
       <span className="flex shrink-0 items-center gap-3">
         {calls && <CallStatus />}
         {network && (
@@ -88,9 +85,6 @@ export function StatusBar() {
             <TransfersStatus />
           </Bracketed>
         )}
-        <Bracketed>
-          <Plugins />
-        </Bracketed>
       </span>
     </footer>
   );
@@ -202,39 +196,6 @@ function Capabilities({ caps }: { caps: string[] }) {
     <Tooltip label={detail} placement="top">
       <span tabIndex={0} aria-label={`Capabilities: ${detail}`} className="tabular-nums">
         Caps {caps.length}/{SUPPORTED_CAPABILITY_COUNT}
-      </span>
-    </Tooltip>
-  );
-}
-
-/** Installed is not the same as usable: a plugin the user cannot invoke does
- * nothing, so the count says how many of them can be reached. */
-function Plugins() {
-  const plugins = useAppStore((s) => s.plugins);
-  const unavailable = useAppStore((s) => s.pluginsUnavailable);
-  const { text, detail } = pluginStatus(plugins);
-
-  // A library that would not open is not an empty one.
-  if (unavailable !== null) {
-    return (
-      <Tooltip label={unavailable} placement="top">
-        <span
-          tabIndex={0}
-          aria-label={`Plugins unavailable: ${unavailable}`}
-          className="text-[var(--warning)]"
-        >
-          Plugins —
-        </span>
-      </Tooltip>
-    );
-  }
-
-  if (plugins.length === 0) return null;
-
-  return (
-    <Tooltip label={detail} placement="top">
-      <span tabIndex={0} aria-label={`${text}: ${detail}`} className="tabular-nums">
-        {text}
       </span>
     </Tooltip>
   );

@@ -1,20 +1,16 @@
 use std::collections::HashMap;
-use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use ircx_core::{
-    chosen_grants, describe_plugin, spawn_network_with_plugins, LibraryError, NetworkHandle,
-    PluginRuntime, SessionCommand, SessionConfig,
-};
+use ircx_core::{spawn_network, NetworkHandle, SessionCommand, SessionConfig};
 #[cfg(feature = "calls")]
 use ircx_ipc::Call;
 #[cfg(feature = "dcc")]
 use ircx_ipc::Transfer;
 use ircx_ipc::{
-    AppSnapshot, ComposerAction, ConnectionStatus, InstalledPlugin, IrcxEvent, Network,
-    NetworkConfig, NetworkId, PluginGrants, SaslStatus, Severity, TargetName,
+    AppSnapshot, ConnectionStatus, IrcxEvent, Network, NetworkConfig, NetworkId, SaslStatus,
+    Severity, TargetName,
 };
 use ircx_store::{OpenTarget, Store, StoreError};
 use tokio::sync::{mpsc, oneshot};
@@ -22,9 +18,6 @@ use tokio::time::timeout;
 use tracing::warn;
 
 mod networks;
-mod plugins;
-
-pub use plugins::plugin_secrets;
 mod settings;
 
 /// How long a command waits for its network task before reporting the network
@@ -49,8 +42,6 @@ pub struct App {
     /// How many messages the retention window took on this launch.
     pruned: Mutex<u64>,
     events: mpsc::Sender<IrcxEvent>,
-    /// `None` when the plugin library could not be opened.
-    plugins: Option<Arc<PluginRuntime>>,
     /// The lock is held only long enough to clone a command sender out or to
     /// swap a handle.
     networks: Mutex<HashMap<NetworkId, NetworkHandle>>,
@@ -60,11 +51,7 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(
-        store: Arc<Store>,
-        events: mpsc::Sender<IrcxEvent>,
-        plugins: Option<Arc<PluginRuntime>>,
-    ) -> Self {
+    pub fn new(store: Arc<Store>, events: mpsc::Sender<IrcxEvent>) -> Self {
         // An unreadable preference is not a reason to refuse to start, and the
         // default it falls back to is the recoverable one either way.
         let close_to_tray = AtomicBool::new(store.close_to_tray().unwrap_or(true));
@@ -72,7 +59,6 @@ impl App {
             store,
             pruned: Mutex::new(0),
             events,
-            plugins,
             networks: Mutex::new(HashMap::new()),
             close_to_tray,
         }
@@ -233,17 +219,10 @@ pub fn describe(error: StoreError) -> String {
     error.to_string()
 }
 
-/// So are `LibraryError`'s.
-pub fn describe_library(error: LibraryError) -> String {
-    error.to_string()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ircx_core::{network_for_plugins, CommandSpec, Grants, Manifest, PluginLimits};
-    use ircx_ipc::{HistoryRequest, PluginPermission, TargetName};
-    use std::path::PathBuf;
+    use ircx_ipc::{HistoryRequest, TargetName};
 
     /// A network that will never answer: the port refuses immediately, so the
     /// session task is alive and idle in its reconnect wait.
@@ -273,18 +252,7 @@ mod tests {
 
     /// The event channel has to keep draining: a full one stops every session.
     fn app() -> App {
-        App::new(store(), events(), None)
-    }
-
-    /// The same, with a plugin library under `root`.
-    fn plugin_app(root: &Path) -> App {
-        let runtime = PluginRuntime::open(
-            root.join("plugins"),
-            PluginLimits::default(),
-            network_for_plugins(tokio::runtime::Handle::current()),
-        )
-        .expect("open the plugin library");
-        App::new(store(), events(), Some(Arc::new(runtime)))
+        App::new(store(), events())
     }
 
     fn store() -> Arc<Store> {
@@ -295,40 +263,6 @@ mod tests {
         let (events, mut inbox) = mpsc::channel(256);
         tokio::spawn(async move { while inbox.recv().await.is_some() {} });
         events
-    }
-
-    /// A plugin as an author would ship it: a manifest asking for what it needs
-    /// and one component, in the folder the user would pick.
-    fn author(root: &Path, id: &str) -> PathBuf {
-        let manifest = Manifest {
-            id: id.into(),
-            name: format!("{id} for tests"),
-            version: "1.0.0".into(),
-            description: String::new(),
-            entry: "main.wasm".into(),
-            annotates: false,
-            notifies: false,
-            transforms: false,
-            commands: vec![CommandSpec {
-                name: id.into(),
-                summary: format!("what {id} does"),
-            }],
-            requests: Grants::command_only(),
-            settings: Vec::new(),
-            actions: Vec::new(),
-        };
-        let directory = root.join(format!("{id}-source"));
-        std::fs::create_dir_all(&directory).expect("write a plugin");
-        let json = serde_json::to_vec(&manifest).expect("a manifest serialises");
-        std::fs::write(directory.join("plugin.json"), json).expect("write the manifest");
-        // Installed and granted here, never run, so a component's header is
-        // all of one the library looks at.
-        std::fs::write(
-            directory.join("main.wasm"),
-            [0x00, 0x61, 0x73, 0x6d, 0x0d, 0x00, 0x01, 0x00],
-        )
-        .expect("write the code");
-        directory
     }
 
     /// #491.
@@ -469,7 +403,7 @@ mod tests {
     #[tokio::test]
     async fn closing_a_channel_while_disconnected_forgets_it_and_reports_it() {
         let (events, mut inbox) = mpsc::channel(16);
-        let app = App::new(store(), events, None);
+        let app = App::new(store(), events);
         let id = app.save_network(dead_config("Libera.Chat")).await.unwrap();
         app.store()
             .remember_target(&id, &OpenTarget::Channel("#ircx".into()))
@@ -488,7 +422,7 @@ mod tests {
     #[tokio::test]
     async fn closing_a_query_while_disconnected_forgets_it_and_reports_it() {
         let (events, mut inbox) = mpsc::channel(16);
-        let app = App::new(store(), events, None);
+        let app = App::new(store(), events);
         let id = app.save_network(dead_config("Libera.Chat")).await.unwrap();
         app.store()
             .remember_target(&id, &OpenTarget::Query("sable".into()))
@@ -502,208 +436,6 @@ mod tests {
             IrcxEvent::QueryRemoved { network, nick }
             if network == id && nick == "sable"
         ));
-    }
-
-    /// Installing is not consenting: the plugin arrives with what it asked for
-    /// on the record and nothing allowed.
-    #[tokio::test]
-    async fn an_installed_plugin_is_granted_nothing() {
-        let root = tempfile::tempdir().expect("a temporary directory");
-        let app = plugin_app(root.path());
-
-        let installed = app
-            .install_plugin(&author(root.path(), "greeter"))
-            .await
-            .unwrap();
-
-        assert_eq!(installed.id, "greeter");
-        assert_eq!(
-            installed.requests.permissions,
-            vec![
-                PluginPermission::AddCommands,
-                PluginPermission::RenderContent
-            ]
-        );
-        assert_eq!(installed.grants, PluginGrants::default());
-        assert_eq!(app.list_plugins().unwrap().len(), 1);
-    }
-
-    /// The manifest is the ceiling.
-    #[tokio::test]
-    async fn granting_what_a_plugin_never_asked_for_is_refused_by_name() {
-        let root = tempfile::tempdir().expect("a temporary directory");
-        let app = plugin_app(root.path());
-        app.install_plugin(&author(root.path(), "greeter"))
-            .await
-            .unwrap();
-
-        let error = app
-            .set_plugin_grants(
-                "greeter",
-                PluginGrants {
-                    permissions: vec![PluginPermission::SendMessages],
-                    ..PluginGrants::default()
-                },
-            )
-            .await
-            .unwrap_err();
-
-        assert!(error.contains("greeter"), "{error}");
-        assert!(error.contains("send-messages"), "{error}");
-        assert_eq!(
-            app.list_plugins().unwrap()[0].grants,
-            PluginGrants::default(),
-            "a refused grant changes nothing"
-        );
-    }
-
-    /// Revoking is granting less, so it goes through the same call.
-    #[tokio::test]
-    async fn granting_less_takes_a_permission_back() {
-        let root = tempfile::tempdir().expect("a temporary directory");
-        let app = plugin_app(root.path());
-        let installed = app
-            .install_plugin(&author(root.path(), "greeter"))
-            .await
-            .unwrap();
-        app.set_plugin_grants("greeter", installed.requests.clone())
-            .await
-            .unwrap();
-
-        let narrowed = app
-            .set_plugin_grants(
-                "greeter",
-                PluginGrants {
-                    permissions: vec![PluginPermission::AddCommands],
-                    ..PluginGrants::default()
-                },
-            )
-            .await
-            .unwrap();
-
-        assert_eq!(
-            narrowed.grants.permissions,
-            vec![PluginPermission::AddCommands]
-        );
-        assert_eq!(
-            app.list_plugins().unwrap()[0].grants.permissions,
-            vec![PluginPermission::AddCommands]
-        );
-    }
-
-    /// A secret goes to the store's keyring and the window is told only that
-    /// it is set; an ordinary value comes back as itself.
-    #[tokio::test]
-    async fn a_secret_setting_is_kept_in_the_keyring_and_never_sent_back() {
-        let root = tempfile::tempdir().expect("a temporary directory");
-        let store = store();
-        let runtime = PluginRuntime::open(
-            root.path().join("plugins"),
-            PluginLimits::default(),
-            network_for_plugins(tokio::runtime::Handle::current()),
-        )
-        .expect("open the plugin library")
-        .with_secrets(plugin_secrets(Arc::clone(&store)));
-        let app = App::new(Arc::clone(&store), events(), Some(Arc::new(runtime)));
-
-        let source = author(root.path(), "uploader");
-        let mut manifest: serde_json::Value =
-            serde_json::from_slice(&std::fs::read(source.join("plugin.json")).unwrap()).unwrap();
-        manifest["permissions"] =
-            serde_json::json!(["add-commands", "render-content", "use-secrets"]);
-        manifest["settings"] = serde_json::json!([
-            {"key": "endpoint", "label": "Endpoint", "type": "text"},
-            {"key": "token", "label": "Token", "type": "secret"}
-        ]);
-        std::fs::write(source.join("plugin.json"), manifest.to_string()).unwrap();
-        app.install_plugin(&source).await.unwrap();
-
-        app.set_plugin_setting("uploader", "endpoint", Some("https://up.example".into()))
-            .await
-            .unwrap();
-        let shown = app
-            .set_plugin_setting("uploader", "token", Some("hunter2".into()))
-            .await
-            .unwrap();
-
-        assert_eq!(
-            shown.settings[0].value.as_deref(),
-            Some("https://up.example")
-        );
-        assert_eq!(
-            shown.settings[1].value, None,
-            "a secret never crosses to the window"
-        );
-        assert!(shown.settings[1].is_set);
-        assert_eq!(
-            store.plugin_secret("uploader", "token").unwrap().as_deref(),
-            Some("hunter2")
-        );
-        let listed = serde_json::to_string(&app.list_plugins().unwrap()).unwrap();
-        assert!(!listed.contains("hunter2"), "{listed}");
-
-        app.remove_plugin("uploader").await.unwrap();
-        assert_eq!(
-            store.plugin_secret("uploader", "token").unwrap(),
-            None,
-            "a removed plugin's secret goes with it"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_removed_plugin_is_gone_from_the_list() {
-        let root = tempfile::tempdir().expect("a temporary directory");
-        let app = plugin_app(root.path());
-        app.install_plugin(&author(root.path(), "greeter"))
-            .await
-            .unwrap();
-
-        app.remove_plugin("greeter").await.unwrap();
-
-        assert!(app.list_plugins().unwrap().is_empty());
-        let error = app.remove_plugin("greeter").await.unwrap_err();
-        assert!(error.contains("greeter"), "{error}");
-    }
-
-    /// Changing the library tells every running network, so three calls that
-    /// used to touch nothing but files now await a send per network.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn changing_the_library_answers_with_a_network_running() {
-        let root = tempfile::tempdir().expect("a temporary directory");
-        let app = plugin_app(root.path());
-        let id = app.save_network(dead_config("Libera.Chat")).await.unwrap();
-        app.connect(&id).await.unwrap();
-
-        let installed = timeout(
-            Duration::from_secs(5),
-            app.install_plugin(&author(root.path(), "greeter")),
-        )
-        .await
-        .expect("installing answered")
-        .unwrap();
-
-        timeout(
-            Duration::from_secs(5),
-            app.set_plugin_grants("greeter", installed.requests.clone()),
-        )
-        .await
-        .expect("granting answered")
-        .unwrap();
-
-        timeout(Duration::from_secs(5), app.remove_plugin("greeter"))
-            .await
-            .expect("removing answered")
-            .unwrap();
-    }
-
-    /// A client whose plugin library could not be opened is still a client.
-    #[tokio::test]
-    async fn without_a_library_listing_plugins_says_so() {
-        let app = app();
-
-        let error = app.list_plugins().unwrap_err();
-
-        assert!(error.contains("plugins folder"), "{error}");
     }
 
     /// Every handler that touches the network map or the archive, run at once

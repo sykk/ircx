@@ -7,7 +7,6 @@ use ircx_ipc::{
     SaslStatus, Sender, Severity, TargetName, Topic,
 };
 use ircx_net::TlsInfo;
-use ircx_plugin::ArrivedMessage;
 use ircx_proto::{Command, Message, MessageBuilder, Prefix};
 use ircx_store::OpenTarget;
 use time::OffsetDateTime;
@@ -70,11 +69,6 @@ pub enum Action {
     Remember(OpenTarget),
     /// The user left this conversation or closed it; drop it from that set.
     Forget(TargetName),
-    /// Ask the notification rules about these messages.
-    Notify {
-        target: TargetName,
-        messages: Vec<ArrivedMessage>,
-    },
     /// The answer to one reader's `page_back` arrived.
     PagedBack {
         label: String,
@@ -708,22 +702,6 @@ impl SessionState {
         crate::text::hushes(nick, &self.hushed_nicks)
     }
 
-    /// A rule thought something in this conversation worth interrupting the
-    /// user for, so the channel goes as loud as it would for their own nick.
-    pub fn raise(&mut self, target: &str) -> Vec<Action> {
-        let key = self.fold(target);
-        // Mute is applied here rather than by not asking the rule.
-        if self.is_muted(&key) {
-            return self.drain();
-        }
-        // A query has no counter to reach, and deliberately none.
-        if let Some(channel) = self.channels.get_mut(&key) {
-            channel.highlights += 1;
-            self.emit_channel(&key);
-        }
-        self.drain()
-    }
-
     /// Whether this conversation may interrupt the reader.
     pub(crate) fn is_muted(&self, key: &str) -> bool {
         self.muted
@@ -790,17 +768,6 @@ impl SessionState {
             network: self.config.network.clone(),
             nicks: self.ignored.clone(),
         });
-    }
-
-    /// Says that a plugin stopped, in the console and once.
-    pub fn plugin_stopped(&mut self, text: String, detail: Option<String>) -> Vec<Action> {
-        self.notice(
-            Severity::Warning,
-            text.clone(),
-            detail.as_deref().unwrap_or_default(),
-        );
-        self.note(SERVER_TARGET, MessageKind::Client, text);
-        self.drain()
     }
 
     pub fn mark_read(&mut self, target: &str) -> Vec<Action> {

@@ -5,7 +5,6 @@ import { useAppStore } from "@/store";
 import { AppearancePage } from "./appearance/AppearancePage";
 import { CallsPage } from "./calls/CallsPage";
 import { DiagnosticsPage } from "./diagnostics/DiagnosticsPage";
-import { PluginsPage } from "./plugins/PluginsPage";
 import { NetworksPage } from "./networks/NetworksPage";
 import { NotificationsPage } from "./notifications/NotificationsPage";
 import { PrivacyPage } from "./privacy/PrivacyPage";
@@ -75,7 +74,6 @@ function Dialog({ section }: { section: SectionId }) {
           {section === "transfers" && features.dcc && <TransfersPage onDone={close} />}
           {section === "calls" && features.calls && <CallsPage onDone={close} />}
           {section === "privacy" && <PrivacyPage here={scope} onDone={close} />}
-          {section === "plugins" && <PluginsPage onDone={close} />}
           {section === "diagnostics" && <DiagnosticsPage onDone={close} />}
           {section === "networks" && <NetworksPage onDone={close} />}
         </main>

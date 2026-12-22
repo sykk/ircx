@@ -26,17 +26,6 @@ enum Change {
         message: String,
         by: String,
     },
-    Annotation {
-        network: NetworkId,
-        message: String,
-        plugin: String,
-        text: String,
-    },
-    Raised {
-        network: NetworkId,
-        message: String,
-        plugin: String,
-    },
     Remember {
         network: NetworkId,
         target: OpenTarget,
@@ -110,31 +99,6 @@ impl Archive {
             network,
             message,
             by,
-        })
-        .await;
-    }
-
-    pub(crate) async fn annotation(
-        &self,
-        network: NetworkId,
-        message: String,
-        plugin: String,
-        text: String,
-    ) {
-        self.ask(Change::Annotation {
-            network,
-            message,
-            plugin,
-            text,
-        })
-        .await;
-    }
-
-    pub(crate) async fn raised(&self, network: NetworkId, message: String, plugin: String) {
-        self.ask(Change::Raised {
-            network,
-            message,
-            plugin,
         })
         .await;
     }
@@ -224,25 +188,6 @@ fn apply(store: &Store, change: Change) {
         } => {
             if let Err(error) = store.redact_message(&network, &message, &by) {
                 warn!(%error, "could not write a redaction to the archive");
-            }
-        }
-        Change::Annotation {
-            network,
-            message,
-            plugin,
-            text,
-        } => {
-            if let Err(error) = store.set_annotation(&network, &message, &plugin, &text) {
-                warn!(%error, "could not write an annotation to the archive");
-            }
-        }
-        Change::Raised {
-            network,
-            message,
-            plugin,
-        } => {
-            if let Err(error) = store.set_raised(&network, &message, &plugin) {
-                warn!(%error, "could not write a raised message to the archive");
             }
         }
         Change::Remember { network, target } => {

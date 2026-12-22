@@ -15,17 +15,13 @@ import type {
   CallSettings,
   ChatMessage,
   CommandOutcome,
-  ComposerAction,
   HistoryRequest,
   IgnoredPerson,
-  InstalledPlugin,
   IrcxEvent,
   Member,
   MutedConversation,
   NetworkConfig,
   PageBackOutcome,
-  PluginGrants,
-  PluginPermissionInfo,
   Query,
   SearchHit,
   SearchRequest,
@@ -37,31 +33,14 @@ import type {
 } from "@/types";
 import { SERVER_TARGET } from "@/types";
 
-/** A file dragged onto the window, with the path a plugin's action needs. */
-interface FileDrop {
-  kind: "over" | "drop" | "leave";
-  paths: string[];
-}
-
 /** Whether this is running inside the app rather than a plain browser or vitest. */
 export function insideTauri(): boolean {
   return "__TAURI_INTERNALS__" in window;
 }
 
-/** The window's own drop events, not the webview's. */
-export function onFileDrop(handler: (event: FileDrop) => void): Promise<() => void> {
-  if (!insideTauri()) return Promise.resolve(() => {});
-  return getCurrentWebview().onDragDropEvent((event) => {
-    const payload = event.payload;
-    handler({
-      kind: payload.type === "enter" ? "over" : (payload.type as FileDrop["kind"]),
-      paths: "paths" in payload ? payload.paths : [],
-    });
-  });
-}
-
 const EVENT_CHANNEL = "ircx://event";
 const THEMES_CHANNEL = "ircx://themes";
+
 /** A channel or a nick — something the server will accept as a recipient. */
 function isConversation(target: string): boolean {
   return target !== "" && target !== SERVER_TARGET;
@@ -254,32 +233,6 @@ export const ipc = {
   /** Writes a theme made here into the themes directory under its id. */
   saveTheme: (theme: ThemeSource) => invoke<string>("save_theme", { theme }),
   themesDirectory: () => invoke<string>("themes_directory"),
-
-  listPlugins: () => invoke<InstalledPlugin[]>("list_plugins"),
-  /** The plain-terms line each permission is shown as. */
-  pluginPermissions: () => invoke<PluginPermissionInfo[]>("plugin_permissions"),
-  /** `source` is a folder holding a `plugin.json` and its script. */
-  installPlugin: (source: string) => invoke<InstalledPlugin>("install_plugin", { source }),
-  /** The whole grant set, not a change to it: revoking is granting less. */
-  setPluginGrants: (plugin: string, grants: PluginGrants) =>
-    invoke<InstalledPlugin>("set_plugin_grants", { plugin, grants }),
-  removePlugin: (plugin: string) => invoke<void>("remove_plugin", { plugin }),
-  /** `null` clears the setting. */
-  setPluginSetting: (plugin: string, key: string, value: string | null) =>
-    invoke<InstalledPlugin>("set_plugin_setting", { plugin, key, value }),
-  /** The buttons plugins add beside the composer. */
-  pluginActions: () => invoke<ComposerAction[]>("plugin_actions"),
-  /** `files` only for an action that picks them: the paths the picker or a drop gave. */
-  pressPluginAction: (
-    network: string,
-    target: string,
-    plugin: string,
-    action: string,
-    files: string[],
-  ) =>
-    invoke<CommandOutcome>("press_plugin_action", { network, target, plugin, action, files }),
-  cancelPluginRequest: (network: string, id: string) =>
-    invoke<void>("cancel_plugin_request", { network, id }),
 
   /** Says `message` to a screen reader, through the window rather than the page. */
   announce: (message: string) => invoke<void>("announce", { message }),

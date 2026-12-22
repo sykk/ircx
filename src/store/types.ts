@@ -15,11 +15,8 @@ import type {
   Channel,
   ChannelListing,
   ChatMessage,
-  ComposerAction,
-  InstalledPlugin,
   Member,
   Network,
-  PluginRequestProgress,
   Query,
   Transfer,
 } from "@/types";
@@ -135,8 +132,6 @@ export interface AppState {
   transfers: Record<string, Transfer>;
   /** Calls ringing, running or ended, by call id. */
   calls: Record<string, Call>;
-  /** Plugin requests still running, by network and id. */
-  pluginRequests: Record<string, PluginRequestProgress & { network: string }>;
 
   // View.
   views: Record<ViewId, ChatView>;
@@ -186,12 +181,6 @@ export interface AppState {
   awayAfter: number | null;
   /** The names whose lines never raise the reader, as the backend holds them. */
   hushedNicks: string[];
-  /** Every installed plugin, with what it asked for and what it was allowed. */
-  plugins: InstalledPlugin[];
-  /** Why the plugin library could not be read, or null when it was. */
-  pluginsUnavailable: string | null;
-  /** The buttons plugins add beside the composer. */
-  pluginActions: ComposerAction[];
   collapsedNetworks: Record<string, boolean>;
   sidebarWidth: number;
   /** Fits more network and conversation rows without changing their type. */

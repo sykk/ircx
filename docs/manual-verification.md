@@ -13,8 +13,7 @@ historical results in Git and add a test when a check becomes repeatable.
 - [ ] Repeat the launch and basic conversation check on Windows.
 - [ ] Build with `npm run tauri build -- --no-bundle -- --no-default-features`,
   then connect, join a channel and send a message. Settings must list no
-  Transfers section and a query's menu must offer no "Send a file…". Uploads are
-  a plugin in every build, so its button and the drop dialogue stay. CI compiles, lints and tests this build, and the window's
+  Transfers section and a query's menu must offer no "Send a file…". CI compiles, lints and tests this build, and the window's
   hiding is tested in `sykk/ircx-tests`; nobody has yet run it against a
   server.
 - [ ] Repeat it on Intel and Apple Silicon macOS release artifacts.
@@ -171,16 +170,6 @@ covers what the icon says; these cover whether there is an icon to say it.
   stopped answering and begin its backoff, rather than waiting out the kernel's
   retransmits. Only a real socket shows this; a test can drop a connection but
   not leave one open and silent.
-- [ ] With the Uploads plugin granted, upload a small file to Catbox (its
-  default settings) from its composer button, then by dropping it on the window,
-  and open the resulting URL.
-- [ ] Upload through a real S3-compatible account with the Uploads plugin, which
-  signs with `UNSIGNED-PAYLOAD`. Check the configured region, the held-back
-  link for a private object, and an anonymously readable object.
-- [ ] Start a build of this version over a profile with an upload provider and
-  its token saved by an earlier ircx. Uploads must hold the same settings, its
-  token or secret key must be set, the plugin must be granted, and the old
-  keyring entry `upload-provider` must be gone.
 - [ ] From another application, open `irc://` and `ircs://` links while ircx is
   closed and while it is already running. A known network must open or join the
   target channel; an unknown server must open a prefilled Advanced setup form.

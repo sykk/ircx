@@ -87,11 +87,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      # wasm32-wasip2 for src-tauri/build.rs, which builds the Uploads plugin
-      # ircx ships inside itself.
+      # Both Mac architectures, for the universal build.
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
-          targets: ${{ startsWith(matrix.platform, 'macos-') && 'wasm32-wasip2,aarch64-apple-darwin,x86_64-apple-darwin' || 'wasm32-wasip2' }}
+          targets: ${{ startsWith(matrix.platform, 'macos-') && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: "./ -> target"

@@ -64,7 +64,6 @@ enum Lane {
     Network(NetworkId),
     Transfer(NetworkId, String),
     Call(NetworkId, String),
-    PluginRequest(NetworkId, String),
 }
 
 #[derive(Default)]
@@ -143,11 +142,6 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
         )),
         // A call's every update is the whole call too.
         IrcxEvent::CallUpdated { call } => Some(Lane::Call(call.network.clone(), call.id.clone())),
-        // The same, for a plugin's upload: each update is the whole of it.
-        IrcxEvent::PluginRequestUpdated { network, request } => Some(Lane::PluginRequest(
-            network.clone(),
-            request.id.clone(),
-        )),
         IrcxEvent::NetworkUpdated { network } => Some(Lane::Network(network.id.clone())),
         IrcxEvent::NetworkRemoved { network }
         | IrcxEvent::ConnectionChanged { network, .. }
@@ -165,9 +159,6 @@ fn lane(event: &IrcxEvent) -> Option<Lane> {
         // A finished list arrives once for a `LIST` and writes where nothing
         // else does, so it shares a lane with nothing.
         | IrcxEvent::ChannelsListed { .. }
-        // One note about one message, from one plugin.
-        | IrcxEvent::MessageAnnotated { .. }
-        | IrcxEvent::MessageRaised { .. }
         // A whole set each time, so the last one is the answer.
         | IrcxEvent::IgnoredChanged { .. }
         | IrcxEvent::Notice { .. } => None,
@@ -313,15 +304,12 @@ mod tests {
             text: "hello".into(),
             tags: vec![],
             reactions: vec![],
-            annotations: vec![],
-            raised_by: vec![],
             redacted_by: None,
             reply_to: None,
             batch: None,
             delivery: Delivery::Sent,
             attachments: vec![],
             encryption: EncryptionState::Plaintext,
-            via: None,
             raw: String::new(),
             source: MessageSource::Live,
         }

@@ -134,19 +134,6 @@ function selectQueriesFor(s: AppState, network: string): Query[] {
   return Object.values(s.queries).filter((q) => q.network === network);
 }
 
-/** Every conversation the reader has, by name, for the plugin grant that asks
- * which ones a plugin may work in. */
-export function selectConversationNames(s: Pick<AppState, "channels" | "queries">): string[] {
-  const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });
-  const channels = Object.values(s.channels)
-    .map((c) => c.name)
-    .sort(byName);
-  const queries = Object.values(s.queries)
-    .map((q) => q.nick)
-    .sort(byName);
-  return [...new Set([...channels, ...queries])];
-}
-
 /** The conversation at the top of the sidebar, which is the one an empty window opens. */
 export function selectFirstConversation(s: AppState): ActiveTarget | null {
   const byName = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" });

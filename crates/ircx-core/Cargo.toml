@@ -20,7 +20,6 @@ ircx-proto.workspace = true
 ircx-net.workspace = true
 ircx-ipc.workspace = true
 ircx-store.workspace = true
-ircx-plugin.workspace = true
 ircx-media = { workspace = true, optional = true }
 tokio.workspace = true
 tracing.workspace = true

@@ -315,7 +315,7 @@ async function run(line) {
     /* src/components/onboarding/fields.tsx labels its inputs with a React
      * useId, so the id is generated and there is no CSS selector that reaches
      * a field by the name a person sees. Everything built on those fields —
-     * onboarding, the plugin permissions form, the theme token editor — needs
+     * onboarding, the theme token editor — needs
      * this rather than `fill`. */
     case "filllabel": {
       const [label, ...value] = rest;

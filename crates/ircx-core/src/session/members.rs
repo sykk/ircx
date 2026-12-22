@@ -195,9 +195,11 @@ impl SessionState {
             // The tab stays for this session, but a channel the user walked
             // out of is not one to walk back into on the next launch.
             self.actions.push(Action::Forget(name.clone()));
+            self.metadata_left(&name);
             self.emit_channel(&key);
         } else {
             self.remove_member(&key, &sender.nick);
+            self.metadata_unless_shared(&sender.nick);
             self.emit_channel(&key);
         }
     }
@@ -228,6 +230,7 @@ impl SessionState {
             query.online = false;
             self.emit_query(&folded);
         }
+        self.metadata_unless_shared(&sender.nick);
         #[cfg(feature = "calls")]
         self.calls_peer_left(&sender.nick);
     }
@@ -258,8 +261,10 @@ impl SessionState {
                 channel.members.clear();
             }
             self.actions.push(Action::Forget(name.clone()));
+            self.metadata_left(&name);
         } else {
             self.remove_member(&key, &nick);
+            self.metadata_unless_shared(&nick);
         }
         self.emit_channel(&key);
     }
@@ -274,6 +279,7 @@ impl SessionState {
         // silenced under the name it was made from.
         let was_ignored = !sender.is_self && self.is_ignored(&sender.nick);
         let text = format!("{} is now known as {new_nick}", sender.nick);
+        self.metadata_renamed(&sender.nick, &new_nick);
         #[cfg(feature = "calls")]
         if !sender.is_self {
             self.calls_peer_renamed(&sender.nick, &new_nick);

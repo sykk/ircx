@@ -9,6 +9,12 @@
 /// The client tag every call line carries.
 pub const TAG: &str = "+sykk.github.io/call";
 
+/// The metadata key on a nick naming the channel whose voice room it is in.
+pub const ROOM_KEY: &str = "sykk.github.io/call";
+
+/// The metadata key on a channel an op gave a voice room.
+pub const VOICE_KEY: &str = "sykk.github.io/voice";
+
 /// The protocol a `ring` speaks. A ring naming another is not answered, which
 /// the caller sees as nobody answering.
 pub const VERSION: u32 = 1;

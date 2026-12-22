@@ -8,6 +8,7 @@ pub const SUPPORTED: &[&str] = &[
     "draft/account-registration",
     "draft/chathistory",
     "draft/message-redaction",
+    "draft/metadata-2",
     "draft/multiline",
     "draft/read-marker",
     "echo-message",

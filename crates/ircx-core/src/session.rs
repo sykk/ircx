@@ -33,6 +33,7 @@ use base64::Engine;
 mod chathistory;
 mod members;
 mod messages;
+mod metadata;
 mod modes;
 mod negotiation;
 mod outgoing;
@@ -425,6 +426,11 @@ pub struct SessionState {
     /// Conversations whose first page of history has been asked for and not
     /// answered yet, folded.
     pub(crate) first_pages: HashSet<String>,
+    /// `draft/metadata-2` values this client follows, by folded nick or channel.
+    pub(crate) metadata: HashMap<String, HashMap<String, String>>,
+    pub(crate) metadata_syncs: Vec<(String, Instant)>,
+    pub(crate) metadata_subscribed: bool,
+    pub(crate) own_metadata: HashSet<String>,
     /// Files moving between this session and one other person, oldest first.
     #[cfg(feature = "dcc")]
     pub(crate) transfers: Vec<TransferRecord>,
@@ -496,6 +502,10 @@ impl SessionState {
             typing_labels: VecDeque::new(),
             registration_secrets: None,
             first_pages: HashSet::new(),
+            metadata: HashMap::new(),
+            metadata_syncs: Vec::new(),
+            metadata_subscribed: false,
+            own_metadata: HashSet::new(),
             #[cfg(feature = "dcc")]
             transfers: Vec::new(),
             #[cfg(feature = "dcc")]
@@ -681,6 +691,7 @@ impl SessionState {
                 return self.drain();
             }
         }
+        self.sync_metadata_due(Instant::now());
         let token = format!("ircx{}", self.next_label);
         self.next_label += 1;
         self.ping = Some((token.clone(), Instant::now()));
@@ -901,6 +912,7 @@ impl SessionState {
                     "MARKREAD" => self.handle_markread(message),
                     "REGISTER" | "VERIFY" => self.handle_registration(&name, message),
                     "REDACT" => self.handle_redact(message),
+                    "METADATA" => self.handle_metadata(message),
                     "FAIL" | "WARN" | "NOTE" => self.handle_standard_reply(&name, message),
                     _ => debug!(command = name, "no handler for this command"),
                 }
@@ -1003,6 +1015,7 @@ impl SessionState {
 
     fn reset_connection_state(&mut self) {
         self.caps.forget_all();
+        self.reset_metadata();
         self.isupport = ISupport::default();
         self.monitored.clear();
         self.pending_who.clear();

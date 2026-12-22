@@ -57,6 +57,7 @@ impl SessionState {
                     self.request_query_markers();
                 }
                 self.emit_caps();
+                self.subscribe_metadata();
                 if !self.caps.negotiating() {
                     self.finish_negotiation();
                 }

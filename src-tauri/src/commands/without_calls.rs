@@ -24,6 +24,11 @@ pub async fn forget_verified() -> Result<(), String> {
     Err(NO_CALLS.into())
 }
 
+#[tauri::command]
+pub async fn verify_call_peer() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
 /// Nothing rings, so there is nothing to keep quiet.
 #[tauri::command]
 pub async fn set_ring_rules() -> Result<(), String> {

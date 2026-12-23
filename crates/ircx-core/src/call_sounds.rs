@@ -554,6 +554,7 @@ mod tests {
                     speaking: false,
                     video: None,
                     trust: None,
+                    code: None,
                 })
                 .collect(),
             joined,

@@ -164,6 +164,9 @@ export const ipc = {
   verifiedPeople: () => invoke<VerifiedPerson[]>("verified_people"),
   forgetVerified: (network: string, nick: string) =>
     invoke<void>("forget_verified", { network, nick }),
+  /** The reader compared the code with `nick` and it matched. */
+  verifyCallPeer: (network: string, nick: string) =>
+    invoke<void>("verify_call_peer", { network, nick }),
   /** When a call may not ring aloud, which the backend decides and the
    * notification settings here say. */
   setRingRules: (rules: RingRules) => invoke<void>("set_ring_rules", { rules }),

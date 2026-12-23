@@ -91,6 +91,61 @@ impl SessionState {
         self.call_keys = keys;
     }
 
+    /// Replaces the known keys with the store's, after the reader forgot
+    /// somebody, and says again what each call's and link's key means.
+    pub fn set_call_keys(&mut self, keys: Vec<(String, KnownKey)>) -> Vec<Action> {
+        self.call_keys = keys
+            .into_iter()
+            .map(|(nick, key)| (self.fold(&nick), key))
+            .collect();
+        self.retrust();
+        self.drain()
+    }
+
+    /// The reader compared the code with `nick` and it matched: the key their
+    /// room link or latest call presented is the verified one from now on.
+    pub fn verify_call_peer(&mut self, nick: &str) -> Vec<Action> {
+        let folded = self.fold(nick);
+        let from_call = self
+            .calls
+            .iter()
+            .rev()
+            .find(|record| record.peer == folded && record.peer_key.is_some())
+            .and_then(|record| record.peer_key.clone());
+        let from_room = self.room_key_of(&folded);
+        let Some(key) = from_room.or(from_call) else {
+            return self.drain();
+        };
+        let known = KnownKey {
+            key: key.clone(),
+            verified: true,
+        };
+        self.call_keys.insert(folded, known);
+        self.actions.push(Action::VerifyCallKey {
+            nick: nick.to_string(),
+            key,
+        });
+        self.retrust();
+        self.drain()
+    }
+
+    /// Weighs every call's and room link's key against the known keys again,
+    /// telling the window of each that changed.
+    fn retrust(&mut self) {
+        for at in 0..self.calls.len() {
+            let record = &self.calls[at];
+            let Some(key) = record.peer_key.as_ref() else {
+                continue;
+            };
+            let trust = identity::trust(self.call_keys.get(&record.peer), key);
+            if record.call.trust != Some(trust) {
+                self.calls[at].call.trust = Some(trust);
+                self.emit_call(at);
+            }
+        }
+        self.retrust_room();
+    }
+
     /// This end's handshake for `id`, sealed. `None` without an identity.
     pub(crate) fn seal(&self, id: &str, packed: &str) -> Option<String> {
         let sealed = self.identity.as_ref()?.seal(id, packed);
@@ -181,6 +236,7 @@ impl SessionState {
             speaking: false,
             peer_speaking: false,
             trust: None,
+            code: None,
         };
         self.calls.push(CallRecord {
             call: call.clone(),
@@ -553,9 +609,8 @@ impl SessionState {
                 // Somebody can answer a voice call with their camera, which
                 // makes it a video call at both ends.
                 let pictures = ircx_media::offers_video(&packed);
+                self.keyed(at, key, trust);
                 let record = &mut self.calls[at];
-                record.call.trust = Some(trust);
-                record.peer_key = Some(key);
                 record.call.state = CallState::Connecting;
                 record.call.answered = true;
                 if pictures {
@@ -586,10 +641,8 @@ impl SessionState {
                 else {
                     return;
                 };
-                let record = &mut self.calls[at];
-                record.connecting = true;
-                record.call.trust = Some(trust);
-                record.peer_key = Some(key);
+                self.keyed(at, key, trust);
+                self.calls[at].connecting = true;
                 self.actions
                     .push(Action::ConnectCall { id, remote: packed });
                 self.emit_call(at);
@@ -611,13 +664,27 @@ impl SessionState {
         match self.unseal(nick, id, handshake) {
             Unsealed::Open { packed, key, trust } => Some((packed, key, trust)),
             Unsealed::Changed { key } => {
-                self.calls[at].call.trust = Some(CallTrust::KeyChanged);
-                self.calls[at].peer_key = Some(key);
+                self.keyed(at, key, CallTrust::KeyChanged);
                 self.end_call(at, CallEndReason::KeyChanged, true);
                 None
             }
             Unsealed::Broken => None,
         }
+    }
+
+    /// Records the other end's key on a call, and the code it makes.
+    fn keyed(&mut self, at: usize, key: Vec<u8>, trust: CallTrust) {
+        let code = self.code_with(&key);
+        let record = &mut self.calls[at];
+        record.call.trust = Some(trust);
+        record.call.code = code;
+        record.peer_key = Some(key);
+    }
+
+    /// The code this end and the holder of `key` read to each other.
+    pub(crate) fn code_with(&self, key: &[u8]) -> Option<String> {
+        let own = self.identity.as_ref()?.public();
+        Some(identity::code(&own, key))
     }
 
     /// One of our own lines, from another client on this nick or echoed back.
@@ -679,6 +746,7 @@ impl SessionState {
                 speaking: false,
                 peer_speaking: false,
                 trust: None,
+                code: None,
             },
             peer: peer.to_string(),
             deadline: Some(Instant::now() + OFFER_FOR),
@@ -1748,6 +1816,54 @@ pub(crate) mod tests {
             .any(|action| matches!(action, Action::PrepareCall { .. })));
         assert_eq!(signals(&actions), [Signal::Hangup { id }]);
         assert!(notes(&actions)[0].contains("not the one you verified"));
+    }
+
+    #[test]
+    fn verifying_marks_the_call_and_forgetting_unmarks_it() {
+        let mut session = session();
+        answered_with(&mut session, |id| format!("accept {id} {HANDSHAKE}"));
+        let sable = identity_of("sable").public();
+        let code = identity::code(&identity_of("me").public(), &sable);
+        assert_eq!(only(&session).code, Some(code));
+
+        let actions = session.verify_call_peer("Sable");
+        assert_eq!(only(&session).trust, Some(CallTrust::Verified));
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::VerifyCallKey { nick, key } if nick == "Sable" && *key == sable
+        )));
+
+        session.set_call_keys(Vec::new());
+        assert_eq!(only(&session).trust, Some(CallTrust::Unverified));
+    }
+
+    #[test]
+    fn verifying_after_a_changed_key_accepts_the_new_one() {
+        let mut session = session();
+        let key = KnownKey {
+            key: identity_of("sable").public().to_vec(),
+            verified: true,
+        };
+        session.set_call_identity(Arc::new(identity_of("me")), vec![("sable".into(), key)]);
+        answered_with(&mut session, |id| {
+            format!("accept {id} {}", identity_of("laptop").seal(id, HANDSHAKE))
+        });
+        let laptop = identity_of("laptop").public();
+        assert_eq!(
+            only(&session).code,
+            Some(identity::code(&identity_of("me").public(), &laptop))
+        );
+        let actions = session.verify_call_peer("sable");
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::VerifyCallKey { key, .. } if *key == laptop
+        )));
+        // The next call with the new key is a verified one.
+        let (_, _) = answered_with(&mut session, |id| {
+            format!("accept {id} {}", identity_of("laptop").seal(id, HANDSHAKE))
+        });
+        let latest = session.calls().pop().unwrap();
+        assert_eq!(latest.trust, Some(CallTrust::Verified));
     }
 
     #[test]

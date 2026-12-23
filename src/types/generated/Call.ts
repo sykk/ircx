@@ -58,4 +58,8 @@ peerSpeaking: boolean,
  * Whether the other end's key is the one the reader compared, once their
  * handshake has arrived.
  */
-trust: CallTrust | null, };
+trust: CallTrust | null, 
+/**
+ * The code to read to the other end, from both keys, once theirs is known.
+ */
+code: string | null, };

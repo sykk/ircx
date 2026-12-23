@@ -219,6 +219,7 @@ pub fn run() {
             commands::set_call_settings,
             commands::verified_people,
             commands::forget_verified,
+            commands::verify_call_peer,
             commands::set_ring_rules,
             commands::list_audio_devices,
             commands::list_cameras,

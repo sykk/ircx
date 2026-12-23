@@ -1,4 +1,5 @@
-import { useMemo, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
+import { Verification } from "@/components/calls/Verification";
 import { Icon } from "@/components/common/Icon";
 import { longAgo, shortAgo } from "@/lib/ago";
 import { nickColor } from "@/lib/nickColor";
@@ -131,15 +132,29 @@ export function PeopleView({
               />
             )}
             {room.people.map(({ member, person }) => (
-              <CallRow
-                key={member.nick}
-                member={member}
-                said={roomWords(person, room.room.joined)}
-                icon="voice"
-                talking={person.speaking}
-                onSelect={onSelect}
-                onMenu={onMenu}
-              />
+              <Fragment key={member.nick}>
+                <CallRow
+                  member={member}
+                  said={roomWords(person, room.room.joined)}
+                  icon="voice"
+                  talking={person.speaking}
+                  onSelect={onSelect}
+                  onMenu={onMenu}
+                />
+                {room.room.joined &&
+                  person.trust !== null &&
+                  person.trust !== "verified" &&
+                  person.code !== null && (
+                    <div className="px-2 pb-1">
+                      <Verification
+                        network={room.room.network}
+                        nick={member.nick}
+                        trust={person.trust}
+                        code={person.code}
+                      />
+                    </div>
+                  )}
+              </Fragment>
             ))}
           </div>
           {joinAsk !== null && (
@@ -376,6 +391,7 @@ export interface RoomMember {
 /** How a person in the room is doing, as far as the reader's end knows. */
 function roomWords(person: RoomPerson, joined: boolean): string {
   if (!joined) return "in voice";
+  if (person.trust === "keyChanged") return "key changed";
   switch (person.link) {
     case "connected":
       return person.speaking ? "talking" : "in voice";

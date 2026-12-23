@@ -3,13 +3,14 @@ import {
   CheckField,
   Group,
   PrimaryButton,
+  SecondaryButton,
   SelectField,
   TextField,
 } from "@/components/onboarding/fields";
 import { SettingsPage, useReportBusy } from "@/components/settings/SettingsPage";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { ipc, reasonOr } from "@/lib/ipc";
-import type { AudioDevices, CallSettings, MediaDevice } from "@/types";
+import type { AudioDevices, CallSettings, MediaDevice, VerifiedPerson } from "@/types";
 import { MicrophoneTest } from "./MicrophoneTest";
 
 /** The select's value for "whatever the system uses". */
@@ -257,8 +258,74 @@ export function CallsPage({ onDone }: { onDone: () => void }) {
               </span>
             )}
           </div>
+
+          <VerifiedPeople />
         </div>
       )}
     </SettingsPage>
+  );
+}
+
+/** Everybody whose code the reader compared, each of whom can be forgotten.
+ * It acts at once, apart from the page's Save. */
+function VerifiedPeople() {
+  const [people, setPeople] = useState<VerifiedPerson[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  useAnnounce(error);
+
+  const read = useCallback(() => {
+    void ipc.verifiedPeople().then(setPeople, (reason: unknown) =>
+      setError(reasonOr(reason, "Who you have verified could not be read.")),
+    );
+  }, []);
+  useEffect(read, [read]);
+
+  const forget = async (person: VerifiedPerson) => {
+    try {
+      await ipc.forgetVerified(person.network, person.nick);
+      setError(null);
+      read();
+    } catch (reason) {
+      setError(reasonOr(reason, "That could not be forgotten."));
+    }
+  };
+
+  return (
+    <Group title="Verified people">
+      {people.length === 0 ? (
+        <p className="text-[11px] text-[var(--text-muted)]">
+          Nobody yet. During a call, compare the code with the other person and choose It matches.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-1">
+          {people.map((person) => (
+            <li
+              key={`${person.network}\u0000${person.nick}`}
+              className="flex items-center justify-between gap-2 rounded-[var(--radius-sm)] px-2 py-1.5 hover:bg-[var(--surface-hover)]"
+            >
+              <span className="min-w-0 truncate text-[13px] text-[var(--text-primary)]">
+                <span className="font-[family-name:var(--font-mono)]">{person.nick}</span>
+                <span className="text-[var(--text-muted)]"> on {person.networkName}</span>
+              </span>
+              <SecondaryButton
+                label={`Forget ${person.nick} on ${person.networkName}`}
+                onClick={() => void forget(person)}
+              >
+                Forget
+              </SecondaryButton>
+            </li>
+          ))}
+        </ul>
+      )}
+      <p className="text-[11px] text-[var(--text-muted)]">
+        A call with someone verified shows a shield. If their key ever changes, the call is refused
+        before anything is sent, until you compare the new code.
+      </p>
+      {error !== null && (
+        <p role="alert" className="text-[12px] text-[var(--danger)]">
+          {error}
+        </p>
+      )}
+    </Group>
   );
 }

@@ -11,4 +11,8 @@ video: string | null,
  * Whether their key is the one the reader compared, once their handshake
  * has arrived.
  */
-trust: CallTrust | null, };
+trust: CallTrust | null, 
+/**
+ * The code to read to them, once their key is known.
+ */
+code: string | null, };

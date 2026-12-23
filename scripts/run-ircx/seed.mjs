@@ -229,6 +229,9 @@ export const SEED = `
 
   // \`&video=1\` makes it a video call, its pictures a moving test pattern.
   const videoCall = new URLSearchParams(location.search).get("video") === "1";
+  // \`&trust=unverified\`, \`verified\` or \`keyChanged\` gives the other end's key.
+  const trust = new URLSearchParams(location.search).get("trust");
+  const code = trust ? "04213 77920 51836 09472" : null;
   const call = (network, peer, direction, state) => ({
     id: "call-" + peer,
     network,
@@ -250,6 +253,8 @@ export const SEED = `
     // \`&speaking=me\`, \`them\` or \`both\` has somebody talking.
     speaking: ["me", "both"].includes(new URLSearchParams(location.search).get("speaking")),
     peerSpeaking: ["them", "both"].includes(new URLSearchParams(location.search).get("speaking")),
+    trust,
+    code,
   });
   const callState = new URLSearchParams(location.search).get("call");
   // And ?missed=1 one sable rang and nobody answered, newer than anything
@@ -269,13 +274,29 @@ export const SEED = `
           network: "net1",
           channel: "#people",
           people: [
-            { nick: "sable", link: "connected", speaking: false, video: joined ? "l1" : null },
-            { nick: "marrow", link: "connected", speaking: true, video: joined ? "l2" : null },
+            {
+              nick: "sable",
+              link: "connected",
+              speaking: false,
+              video: joined ? "l1" : null,
+              trust,
+              code,
+            },
+            {
+              nick: "marrow",
+              link: "connected",
+              speaking: true,
+              video: joined ? "l2" : null,
+              trust: trust ? "verified" : null,
+              code,
+            },
             {
               nick: "kade",
               link: joined ? "connecting" : "none",
               speaking: false,
               video: joined ? "l3" : null,
+              trust: null,
+              code: null,
             },
           ],
           joined,
@@ -519,6 +540,9 @@ export const SEED = `
       return null;
     },
     call_settings: () => callSettings,
+    verified_people: () => [{ network: "net1", networkName: "ergo", nick: "marrow" }],
+    forget_verified: () => null,
+    verify_call_peer: () => null,
     set_ring_rules: () => null,
     set_call_settings: ({ settings }) => {
       if (settings.stun !== null && !/^stun:./i.test(settings.stun))

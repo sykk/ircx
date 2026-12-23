@@ -14,6 +14,16 @@ pub async fn set_call_settings() -> Result<(), String> {
     Err(NO_CALLS.into())
 }
 
+#[tauri::command]
+pub async fn verified_people() -> Result<Vec<VerifiedPerson>, String> {
+    Ok(Vec::new())
+}
+
+#[tauri::command]
+pub async fn forget_verified() -> Result<(), String> {
+    Err(NO_CALLS.into())
+}
+
 /// Nothing rings, so there is nothing to keep quiet.
 #[tauri::command]
 pub async fn set_ring_rules() -> Result<(), String> {

@@ -167,6 +167,7 @@ impl Store {
         // network it was said on.
         tx.execute("DELETE FROM ignored WHERE network = ?1", params![id])?;
         tx.execute("DELETE FROM watched_nicks WHERE network = ?1", params![id])?;
+        tx.execute("DELETE FROM call_keys WHERE network = ?1", params![id])?;
         tx.commit()?;
         Ok(())
     }

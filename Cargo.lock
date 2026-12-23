@@ -2750,6 +2750,7 @@ dependencies = [
  "ircx-store",
  "ring",
  "serde_json",
+ "thiserror 2.0.19",
  "time",
  "tokio",
  "tracing",

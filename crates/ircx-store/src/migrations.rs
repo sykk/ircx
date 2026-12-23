@@ -34,6 +34,7 @@ const MIGRATIONS: &[&str] = &[
     CHANNEL_KEYS,
     CALL_SETTINGS,
     CALL_SOUNDS,
+    CALL_KEYS,
 ];
 
 /// Applies every migration the database has not seen yet.
@@ -416,6 +417,18 @@ CREATE TABLE call_settings (
 /// On for everybody, those who had saved the page before it too.
 const CALL_SOUNDS: &str = r#"
 ALTER TABLE call_settings ADD COLUMN sounds INTEGER NOT NULL DEFAULT 1;
+"#;
+
+/// The call key each person last presented, and whether the reader compared a
+/// code for it. The keys are public; this machine's own is in the keyring.
+const CALL_KEYS: &str = r#"
+CREATE TABLE call_keys (
+    network  TEXT NOT NULL,
+    nick     TEXT NOT NULL COLLATE NOCASE,
+    key      BLOB NOT NULL,
+    verified INTEGER NOT NULL,
+    PRIMARY KEY (network, nick)
+);
 "#;
 
 #[cfg(test)]

@@ -126,6 +126,12 @@ pub enum Action {
         nick: String,
         key: Vec<u8>,
     },
+    /// A key the reader compared a code for, for the store to keep as verified.
+    #[cfg(feature = "calls")]
+    VerifyCallKey {
+        nick: String,
+        key: Vec<u8>,
+    },
     /// Make this end of a call's connection and gather its handshake, which
     /// comes back through `call_handshake`. With `remote`, the other end has
     /// already given its own and the connection can start at once.

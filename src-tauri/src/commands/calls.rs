@@ -43,7 +43,22 @@ pub async fn forget_verified(
 ) -> Result<(), String> {
     app.store()
         .forget_call_key(&network, &nick)
-        .map_err(describe)
+        .map_err(describe)?;
+    let keys = app.store().call_keys(&network).map_err(describe)?;
+    app.tell_if_connected(&network, SessionCommand::CallKeysChanged { keys })
+        .await;
+    Ok(())
+}
+
+/// The reader compared the code with `nick` and it matched.
+#[tauri::command]
+pub async fn verify_call_peer(
+    app: State<'_, App>,
+    network: NetworkId,
+    nick: String,
+) -> Result<(), String> {
+    app.tell(&network, SessionCommand::VerifyCallPeer { nick })
+        .await
 }
 
 /// When a call may not ring aloud, by the notification settings the window

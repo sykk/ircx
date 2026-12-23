@@ -247,6 +247,12 @@ impl Context {
                     }
                 }
                 #[cfg(feature = "calls")]
+                Action::VerifyCallKey { nick, key } => {
+                    if let Err(error) = self.store.verify_call_key(&self.network, &nick, &key) {
+                        warn!(%error, %nick, "could not write a verified call key down");
+                    }
+                }
+                #[cfg(feature = "calls")]
                 Action::PrepareCall {
                     id,
                     video,

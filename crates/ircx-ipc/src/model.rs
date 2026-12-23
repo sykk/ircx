@@ -398,6 +398,8 @@ pub struct Call {
     /// Whether the other end's key is the one the reader compared, once their
     /// handshake has arrived.
     pub trust: Option<CallTrust>,
+    /// The code to read to the other end, from both keys, once theirs is known.
+    pub code: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -482,6 +484,8 @@ pub struct RoomPerson {
     /// Whether their key is the one the reader compared, once their handshake
     /// has arrived.
     pub trust: Option<CallTrust>,
+    /// The code to read to them, once their key is known.
+    pub code: Option<String>,
 }
 
 /// This end's link to one person in the room.

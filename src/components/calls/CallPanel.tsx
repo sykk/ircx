@@ -5,6 +5,7 @@ import { UserInspector } from "@/components/drawer/UserInspector";
 import { CallVideo } from "./CallVideo";
 import { AnswerButtons } from "./IncomingCall";
 import { RoundButton } from "./RoundButton";
+import { Verification } from "./Verification";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import {
   callAction,
@@ -210,6 +211,16 @@ export function CallPanel({ call }: { call: Call }) {
                   onClick={() => void run(() => callCommands.hangUp(call))}
                 />
               )}
+            </div>
+          )}
+          {call.trust !== null && call.code !== null && (
+            <div className="px-2.5 pb-3">
+              <Verification
+                network={call.network}
+                nick={call.peer}
+                trust={call.trust}
+                code={call.code}
+              />
             </div>
           )}
         </div>

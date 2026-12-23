@@ -164,6 +164,17 @@ pub enum SessionCommand {
     WatchedChanged {
         watched: Vec<String>,
     },
+    /// The reader compared the code with somebody and it matched.
+    #[cfg(feature = "calls")]
+    VerifyCallPeer {
+        nick: String,
+    },
+    /// The reader forgot somebody they had verified: the network's keys, as
+    /// the store now holds them.
+    #[cfg(feature = "calls")]
+    CallKeysChanged {
+        keys: Vec<(String, ircx_store::KnownKey)>,
+    },
     /// Offer a file to somebody.
     #[cfg(feature = "dcc")]
     OfferFile {
@@ -1040,6 +1051,10 @@ async fn apply(
         }
         SessionCommand::MutedChanged { muted } => session.set_muted(muted),
         SessionCommand::IgnoredChanged { ignored } => session.set_ignored(ignored),
+        #[cfg(feature = "calls")]
+        SessionCommand::VerifyCallPeer { nick } => session.verify_call_peer(&nick),
+        #[cfg(feature = "calls")]
+        SessionCommand::CallKeysChanged { keys } => session.set_call_keys(keys),
         SessionCommand::WatchedChanged { watched } => {
             session.set_watched(watched);
             Vec::new()

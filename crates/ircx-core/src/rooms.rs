@@ -92,6 +92,9 @@ impl SessionState {
                     speaking: link.is_some_and(|link| link.speaking),
                     video: link.map(|link| link.id.clone()),
                     trust: link.and_then(|link| link.trust),
+                    code: link
+                        .and_then(|link| link.key.as_deref())
+                        .and_then(|key| self.code_with(key)),
                 }
             })
             .collect();
@@ -313,6 +316,33 @@ impl SessionState {
         }
         room.camera_problem = Some(problem.to_string());
         self.room_note(problem)
+    }
+
+    /// The key the room link to a folded nick was sealed with.
+    pub(crate) fn room_key_of(&self, folded: &str) -> Option<Vec<u8>> {
+        self.room
+            .as_ref()?
+            .links
+            .iter()
+            .find(|link| link.folded == folded)?
+            .key
+            .clone()
+    }
+
+    /// Weighs each link's key against the known keys again.
+    pub(crate) fn retrust_room(&mut self) {
+        let Some(room) = self.room.as_mut() else {
+            return;
+        };
+        for link in &mut room.links {
+            if let Some(key) = link.key.as_ref() {
+                link.trust = Some(crate::identity::trust(
+                    self.call_keys.get(&link.folded),
+                    key,
+                ));
+            }
+        }
+        self.refresh_voice_rooms();
     }
 
     /// The media's handshake for one link, ready to send.

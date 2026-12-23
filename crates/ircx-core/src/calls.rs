@@ -6,16 +6,19 @@
 //! `Action::PrepareCall` asks for this end's handshake and `call_handshake`
 //! brings it back, and `call_connected` or `call_failed` says how it went.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ircx_ipc::{
-    Call, CallDirection, CallEndReason, CallMedia, CallState, CommandOutcome, IrcxEvent,
+    Call, CallDirection, CallEndReason, CallMedia, CallState, CallTrust, CommandOutcome, IrcxEvent,
     MessageKind, MessageSource, Sender,
 };
 use ircx_proto::{Message, MessageBuilder};
+use ircx_store::KnownKey;
 use uuid::Uuid;
 
 use crate::call::{self, Signal};
+use crate::identity::{self, Identity};
 use crate::message::now;
 use crate::session::{Action, SessionState};
 
@@ -45,6 +48,21 @@ pub(crate) struct CallRecord {
     /// The other end's handshake was handed on, so a repeat is dropped.
     connecting: bool,
     camera_problem: Option<String>,
+    /// The identity key the other end's handshake was sealed with.
+    pub(crate) peer_key: Option<Vec<u8>>,
+}
+
+/// A handshake checked against the key its sender presented before.
+pub(crate) enum Unsealed {
+    Open {
+        packed: String,
+        key: Vec<u8>,
+        trust: CallTrust,
+    },
+    /// Sealed by a key other than the verified one: refused.
+    Changed { key: Vec<u8> },
+    /// Not sealed, or the seal does not hold: dropped like any unreadable line.
+    Broken,
 }
 
 impl CallRecord {
@@ -62,6 +80,53 @@ impl CallRecord {
 }
 
 impl SessionState {
+    /// What signs this end's handshakes, and the keys people on this network
+    /// presented before, as the store holds them.
+    pub fn set_call_identity(&mut self, identity: Arc<Identity>, keys: Vec<(String, KnownKey)>) {
+        self.identity = Some(identity);
+        let keys = keys
+            .into_iter()
+            .map(|(nick, key)| (self.fold(&nick), key))
+            .collect();
+        self.call_keys = keys;
+    }
+
+    /// This end's handshake for `id`, sealed. `None` without an identity.
+    pub(crate) fn seal(&self, id: &str, packed: &str) -> Option<String> {
+        let sealed = self.identity.as_ref()?.seal(id, packed);
+        call::is_handshake(&sealed).then_some(sealed)
+    }
+
+    /// Opens `nick`'s handshake for `id` and weighs its key against the one
+    /// they presented before. A new key from somebody unverified is kept.
+    pub(crate) fn unseal(&mut self, nick: &str, id: &str, handshake: &str) -> Unsealed {
+        let Some(opened) = identity::open(id, handshake) else {
+            return Unsealed::Broken;
+        };
+        let folded = self.fold(nick);
+        let known = self.call_keys.get(&folded);
+        let trust = identity::trust(known, &opened.key);
+        if trust == CallTrust::KeyChanged {
+            return Unsealed::Changed { key: opened.key };
+        }
+        if known.is_none_or(|known| known.key != opened.key) {
+            let key = KnownKey {
+                key: opened.key.clone(),
+                verified: false,
+            };
+            self.call_keys.insert(folded, key);
+            self.actions.push(Action::RememberCallKey {
+                nick: nick.to_string(),
+                key: opened.key.clone(),
+            });
+        }
+        Unsealed::Open {
+            packed: opened.packed,
+            key: opened.key,
+            trust,
+        }
+    }
+
     /// Whether a call can travel on this network at all: the tag needs
     /// `message-tags`, and a server may drop it by name.
     pub fn calls_available(&self) -> bool {
@@ -115,6 +180,7 @@ impl SessionState {
             peer_held: false,
             speaking: false,
             peer_speaking: false,
+            trust: None,
         };
         self.calls.push(CallRecord {
             call: call.clone(),
@@ -124,6 +190,7 @@ impl SessionState {
             prepared: false,
             connecting: false,
             camera_problem: None,
+            peer_key: None,
         });
         self.emit_call(self.calls.len() - 1);
         Ok(call)
@@ -305,12 +372,14 @@ impl SessionState {
         if self.calls[at].call.state != CallState::Connecting {
             return self.drain();
         }
-        if !call::is_handshake(handshake) {
+        let Some(handshake) = call::is_handshake(handshake)
+            .then(|| self.seal(id, handshake))
+            .flatten()
+        else {
             self.end_call(at, CallEndReason::Unreachable, true);
             return self.drain();
-        }
+        };
         let id = id.to_string();
-        let handshake = handshake.to_string();
         let signal = match self.calls[at].call.direction {
             CallDirection::Incoming => Signal::Accept { id, handshake },
             CallDirection::Outgoing => Signal::Connect { id, handshake },
@@ -477,10 +546,16 @@ impl SessionState {
             Signal::Accept { id, handshake }
                 if outgoing && matches!(state, CallState::Calling | CallState::Ringing) =>
             {
+                let Some((packed, key, trust)) = self.opened(at, &sender.nick, &id, &handshake)
+                else {
+                    return;
+                };
                 // Somebody can answer a voice call with their camera, which
                 // makes it a video call at both ends.
-                let pictures = ircx_media::offers_video(&handshake);
+                let pictures = ircx_media::offers_video(&packed);
                 let record = &mut self.calls[at];
+                record.call.trust = Some(trust);
+                record.peer_key = Some(key);
                 record.call.state = CallState::Connecting;
                 record.call.answered = true;
                 if pictures {
@@ -495,7 +570,7 @@ impl SessionState {
                     id,
                     video,
                     camera,
-                    remote: Some(handshake),
+                    remote: Some(packed),
                 });
                 self.emit_call(at);
             }
@@ -507,14 +582,41 @@ impl SessionState {
             Signal::Connect { id, handshake }
                 if !outgoing && state == CallState::Connecting && !self.calls[at].connecting =>
             {
-                self.calls[at].connecting = true;
-                self.actions.push(Action::ConnectCall {
-                    id,
-                    remote: handshake,
-                });
+                let Some((packed, key, trust)) = self.opened(at, &sender.nick, &id, &handshake)
+                else {
+                    return;
+                };
+                let record = &mut self.calls[at];
+                record.connecting = true;
+                record.call.trust = Some(trust);
+                record.peer_key = Some(key);
+                self.actions
+                    .push(Action::ConnectCall { id, remote: packed });
+                self.emit_call(at);
             }
             Signal::Hangup { .. } => self.end_call(at, CallEndReason::HungUp, false),
             _ => {}
+        }
+    }
+
+    /// The SDP in a call's handshake, its key and what the key means. A
+    /// changed key ends the call before anything is sent.
+    fn opened(
+        &mut self,
+        at: usize,
+        nick: &str,
+        id: &str,
+        handshake: &str,
+    ) -> Option<(String, Vec<u8>, CallTrust)> {
+        match self.unseal(nick, id, handshake) {
+            Unsealed::Open { packed, key, trust } => Some((packed, key, trust)),
+            Unsealed::Changed { key } => {
+                self.calls[at].call.trust = Some(CallTrust::KeyChanged);
+                self.calls[at].peer_key = Some(key);
+                self.end_call(at, CallEndReason::KeyChanged, true);
+                None
+            }
+            Unsealed::Broken => None,
         }
     }
 
@@ -576,6 +678,7 @@ impl SessionState {
                 peer_held: false,
                 speaking: false,
                 peer_speaking: false,
+                trust: None,
             },
             peer: peer.to_string(),
             deadline: Some(Instant::now() + OFFER_FOR),
@@ -583,6 +686,7 @@ impl SessionState {
             prepared: false,
             connecting: false,
             camera_problem: None,
+            peer_key: None,
         });
         self.emit_call(self.calls.len() - 1);
     }
@@ -890,6 +994,10 @@ fn ended_line(
         }
         CallEndReason::NoAnswer => format!("{peer} didn't answer"),
         CallEndReason::HungUp => format!("Call to {peer} ended before it connected"),
+        CallEndReason::KeyChanged => format!(
+            "{peer}'s call key is not the one you verified, so the call was refused. \
+             Somebody may be in the middle, or {peer} may be on a new computer."
+        ),
     }
 }
 
@@ -936,11 +1044,34 @@ pub(crate) mod tests {
         session.registered = true;
         session.caps.record_available("message-tags batch");
         session.caps.ack("message-tags batch");
+        session.set_call_identity(Arc::new(identity_of("me")), Vec::new());
         session
     }
 
-    /// A call line from `nick`, as the server relays it.
+    /// The identity `nick`'s client signs with in these tests.
+    pub(crate) fn identity_of(nick: &str) -> Identity {
+        let mut seed = [0x5a; 32];
+        for (at, byte) in nick.to_lowercase().bytes().enumerate() {
+            seed[at % 32] ^= byte;
+        }
+        Identity::from_seed(&seed).unwrap()
+    }
+
+    /// `HANDSHAKE` for `id`, sealed by this end.
+    pub(crate) fn sealed(id: &str) -> String {
+        identity_of("me").seal(id, HANDSHAKE)
+    }
+
+    /// A call line from `nick`, as the server relays it. A `HANDSHAKE` in it
+    /// is sealed by `nick`, as their client would.
     pub(crate) fn from(nick: &str, value: &str) -> String {
+        let words: Vec<&str> = value.split(' ').collect();
+        let value = match words.as_slice() {
+            [op @ ("accept" | "connect" | "meet"), id, HANDSHAKE] => {
+                format!("{op} {id} {}", identity_of(nick).seal(id, HANDSHAKE))
+            }
+            _ => value.to_string(),
+        };
         format!(
             "@{}={} :{nick}!u@host TAGMSG me",
             call::TAG,
@@ -983,7 +1114,7 @@ pub(crate) mod tests {
     }
 
     fn ring(session: &mut SessionState, nick: &str, id: &str) -> Vec<Action> {
-        session.on_line(&from(nick, &format!("ring {id} 1 audio")))
+        session.on_line(&from(nick, &format!("ring {id} 2 audio")))
     }
 
     #[test]
@@ -1017,7 +1148,7 @@ pub(crate) mod tests {
             signals(&actions),
             [Signal::Connect {
                 id: call.id.clone(),
-                handshake: "b3Vycw==".into()
+                handshake: identity_of("me").seal(&call.id, "b3Vycw==")
             }]
         );
 
@@ -1064,17 +1195,17 @@ pub(crate) mod tests {
             signals(&actions),
             [Signal::Accept {
                 id: "abc".into(),
-                handshake: HANDSHAKE.into()
+                handshake: sealed("abc")
             }]
         );
 
-        let actions = session.on_line(&from("sable", "connect abc b3Vycw=="));
+        let actions = session.on_line(&from("sable", &format!("connect abc {HANDSHAKE}")));
         assert!(actions.iter().any(|action| matches!(
             action,
-            Action::ConnectCall { id, remote } if id == "abc" && remote == "b3Vycw=="
+            Action::ConnectCall { id, remote } if id == "abc" && remote == HANDSHAKE
         )));
         // Said twice, it is handed on once.
-        let again = session.on_line(&from("sable", "connect abc b3Vycw=="));
+        let again = session.on_line(&from("sable", &format!("connect abc {HANDSHAKE}")));
         assert!(!again
             .iter()
             .any(|action| matches!(action, Action::ConnectCall { .. })));
@@ -1147,7 +1278,7 @@ pub(crate) mod tests {
     fn a_ring_from_history_is_not_a_ring() {
         let mut session = session();
         session.on_line(":ergo.test BATCH +h1 chathistory sable");
-        let line = format!("@batch=h1;{}", &from("sable", "ring abc 1 audio")[1..]);
+        let line = format!("@batch=h1;{}", &from("sable", "ring abc 2 audio")[1..]);
         let actions = session.on_line(&line);
         session.on_line(":ergo.test BATCH -h1");
         assert!(signals(&actions).is_empty());
@@ -1167,7 +1298,7 @@ pub(crate) mod tests {
             call::TAG
         ));
         // A version this one does not speak goes unanswered.
-        let actions = session.on_line(&from("cinder", "ring v2 2 audio"));
+        let actions = session.on_line(&from("cinder", "ring v1 1 audio"));
         assert!(signals(&actions).is_empty());
         assert_eq!(session.calls().len(), 1);
         // A second ring from somebody already ringing is dropped.
@@ -1182,7 +1313,7 @@ pub(crate) mod tests {
         let ours = session.start_call("sable", false).0.unwrap().id;
         // Their id sorts after ours: ours stands, theirs is dropped.
         let later = format!("{ours}z");
-        let actions = session.on_line(&from("sable", &format!("ring {later} 1 audio")));
+        let actions = session.on_line(&from("sable", &format!("ring {later} 2 audio")));
         assert!(signals(&actions).is_empty());
         assert_eq!(only(&session).id, ours);
 
@@ -1557,6 +1688,82 @@ pub(crate) mod tests {
         assert_eq!(state("running"), Some(CallState::Active));
         assert_eq!(state("first"), Some(CallState::Ended));
         assert_eq!(state("last"), Some(CallState::Ended));
+    }
+
+    /// Calls out to sable and has them answer with `answer`.
+    fn answered_with(
+        session: &mut SessionState,
+        answer: impl Fn(&str) -> String,
+    ) -> (String, Vec<Action>) {
+        let (call, _) = session.start_call("sable", false);
+        let id = call.unwrap().id;
+        let actions = session.on_line(&from("sable", &answer(&id)));
+        (id, actions)
+    }
+
+    #[test]
+    fn a_first_call_is_unverified_and_its_key_is_kept() {
+        let mut session = session();
+        let (_, actions) = answered_with(&mut session, |id| format!("accept {id} {HANDSHAKE}"));
+        assert_eq!(only(&session).trust, Some(CallTrust::Unverified));
+        let sable = identity_of("sable").public().to_vec();
+        assert!(actions.iter().any(|action| matches!(
+            action,
+            Action::RememberCallKey { nick, key } if nick == "sable" && *key == sable
+        )));
+    }
+
+    #[test]
+    fn a_verified_key_makes_a_verified_call() {
+        let mut session = session();
+        let key = KnownKey {
+            key: identity_of("sable").public().to_vec(),
+            verified: true,
+        };
+        session.set_call_identity(Arc::new(identity_of("me")), vec![("Sable".into(), key)]);
+        let (_, actions) = answered_with(&mut session, |id| format!("accept {id} {HANDSHAKE}"));
+        assert_eq!(only(&session).trust, Some(CallTrust::Verified));
+        assert!(!actions
+            .iter()
+            .any(|action| matches!(action, Action::RememberCallKey { .. })));
+    }
+
+    #[test]
+    fn a_changed_key_is_refused_before_anything_is_sent() {
+        let mut session = session();
+        let key = KnownKey {
+            key: identity_of("sable").public().to_vec(),
+            verified: true,
+        };
+        session.set_call_identity(Arc::new(identity_of("me")), vec![("sable".into(), key)]);
+        // Somebody in the middle seals with their own key.
+        let (id, actions) = answered_with(&mut session, |id| {
+            format!("accept {id} {}", identity_of("mallory").seal(id, HANDSHAKE))
+        });
+        let call = only(&session);
+        assert_eq!(call.ended, Some(CallEndReason::KeyChanged));
+        assert_eq!(call.trust, Some(CallTrust::KeyChanged));
+        assert!(!actions
+            .iter()
+            .any(|action| matches!(action, Action::PrepareCall { .. })));
+        assert_eq!(signals(&actions), [Signal::Hangup { id }]);
+        assert!(notes(&actions)[0].contains("not the one you verified"));
+    }
+
+    #[test]
+    fn an_unsealed_or_forged_answer_is_dropped() {
+        let mut session = session();
+        let (_, actions) = answered_with(&mut session, |id| format!("accept {id} b3Vycw=="));
+        assert!(!actions
+            .iter()
+            .any(|action| matches!(action, Action::PrepareCall { .. })));
+        assert_eq!(only(&session).state, CallState::Calling);
+
+        // Sealed for another call: replayed from somewhere else.
+        let id = only(&session).id;
+        let replayed = identity_of("sable").seal("other", HANDSHAKE);
+        session.on_line(&from("sable", &format!("accept {id} {replayed}")));
+        assert_eq!(only(&session).state, CallState::Calling);
     }
 
     #[test]

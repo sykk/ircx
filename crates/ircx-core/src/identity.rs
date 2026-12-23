@@ -16,6 +16,9 @@ pub const SIGNATURE_LEN: usize = 64;
 /// Separates the code from any other hash of the same two keys.
 const CODE_CONTEXT: &[u8] = b"ircx call code 1";
 
+/// What a handshake's signature covers besides the call and the SDP.
+const SEAL_CONTEXT: &[u8] = b"ircx call handshake 2";
+
 /// Groups of five digits in a code: 20 digits, about 66 bits, which nobody
 /// can grind a key to match.
 const CODE_GROUPS: usize = 4;
@@ -50,7 +53,15 @@ impl Identity {
         Ok(identity)
     }
 
-    fn from_seed(seed: &[u8]) -> Option<Self> {
+    /// A key for this run only, for a desktop whose keyring will not keep
+    /// one. Nobody can stay verified with it.
+    pub fn ephemeral() -> Option<Self> {
+        let mut seed = [0u8; 32];
+        SystemRandom::new().fill(&mut seed).ok()?;
+        Self::from_seed(&seed)
+    }
+
+    pub(crate) fn from_seed(seed: &[u8]) -> Option<Self> {
         let pair = Ed25519KeyPair::from_seed_unchecked(seed).ok()?;
         Some(Self { pair })
     }
@@ -66,6 +77,44 @@ impl Identity {
         signed.copy_from_slice(self.pair.sign(message).as_ref());
         signed
     }
+
+    /// A packed SDP with this key and its signature over the call and the SDP
+    /// after it, as one word.
+    pub fn seal(&self, id: &str, packed: &str) -> String {
+        let signed = self.sign(&sealed_message(id, packed));
+        format!(
+            "{packed}.{}.{}",
+            STANDARD.encode(self.public()),
+            STANDARD.encode(signed)
+        )
+    }
+}
+
+/// A sealed handshake whose signature holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Opened {
+    pub packed: String,
+    pub key: Vec<u8>,
+}
+
+/// `None` for a handshake that is not sealed, or whose signature does not
+/// hold for this call.
+pub fn open(id: &str, sealed: &str) -> Option<Opened> {
+    let mut parts = sealed.split('.');
+    let (packed, key, signed) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    let key = STANDARD.decode(key).ok()?;
+    let signed = STANDARD.decode(signed).ok()?;
+    verify(&key, &sealed_message(id, packed), &signed).then(|| Opened {
+        packed: packed.to_string(),
+        key,
+    })
+}
+
+fn sealed_message(id: &str, packed: &str) -> Vec<u8> {
+    [SEAL_CONTEXT, b"\0", id.as_bytes(), b"\0", packed.as_bytes()].concat()
 }
 
 pub fn verify(public: &[u8], message: &[u8], signed: &[u8]) -> bool {
@@ -143,6 +192,34 @@ mod tests {
         assert!(!verify(&one.public(), b"other offer", &signed));
         assert!(!verify(&other.public(), b"offer", &signed));
         assert!(!verify(&one.public()[1..], b"offer", &signed));
+    }
+
+    #[test]
+    fn a_sealed_handshake_opens_only_for_its_call() {
+        let one = Identity::from_seed(&[1; 32]).unwrap();
+        let sealed = one.seal("abc", "b3Vycw==");
+        assert_eq!(
+            open("abc", &sealed),
+            Some(Opened {
+                packed: "b3Vycw==".into(),
+                key: one.public().to_vec(),
+            })
+        );
+        assert_eq!(open("abd", &sealed), None);
+        assert_eq!(open("abc", "b3Vycw=="), None);
+        assert_eq!(
+            open("abc", &sealed.replacen("b3Vycw==", "b3Vycx==", 1)),
+            None
+        );
+        assert_eq!(open("abc", &format!("{sealed}.x")), None);
+
+        // A server swapping in its own key has to sign with it, which makes
+        // the key it presents its own.
+        let other = Identity::from_seed(&[2; 32]).unwrap();
+        let (_, rest) = sealed.split_once('.').unwrap();
+        let (_, signed) = rest.split_once('.').unwrap();
+        let swapped = format!("b3Vycw==.{}.{signed}", STANDARD.encode(other.public()));
+        assert_eq!(open("abc", &swapped), None);
     }
 
     #[test]

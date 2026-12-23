@@ -395,6 +395,9 @@ pub struct Call {
     pub speaking: bool,
     /// The other end is talking.
     pub peer_speaking: bool,
+    /// Whether the other end's key is the one the reader compared, once their
+    /// handshake has arrived.
+    pub trust: Option<CallTrust>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -446,6 +449,9 @@ pub enum CallEndReason {
     PeerLeft,
     /// This end's connection to the network went.
     Disconnected,
+    /// The other end presented a key other than the one the reader compared,
+    /// so the call was refused before anything was sent.
+    KeyChanged,
 }
 
 /// A channel's voice room, which an op opted the channel into. It may be empty.
@@ -473,6 +479,9 @@ pub struct RoomPerson {
     pub speaking: bool,
     /// What this person's pictures are marked with, while linked.
     pub video: Option<String>,
+    /// Whether their key is the one the reader compared, once their handshake
+    /// has arrived.
+    pub trust: Option<CallTrust>,
 }
 
 /// This end's link to one person in the room.

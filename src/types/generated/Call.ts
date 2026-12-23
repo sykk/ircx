@@ -3,6 +3,7 @@ import type { CallDirection } from "./CallDirection";
 import type { CallEndReason } from "./CallEndReason";
 import type { CallMedia } from "./CallMedia";
 import type { CallState } from "./CallState";
+import type { CallTrust } from "./CallTrust";
 
 /**
  * A voice or video call with one other person, or one being arranged.
@@ -52,4 +53,9 @@ speaking: boolean,
 /**
  * The other end is talking.
  */
-peerSpeaking: boolean, };
+peerSpeaking: boolean, 
+/**
+ * Whether the other end's key is the one the reader compared, once their
+ * handshake has arrived.
+ */
+trust: CallTrust | null, };

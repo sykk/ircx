@@ -525,6 +525,30 @@ impl Default for CallSettings {
     }
 }
 
+/// Whether the other side of a call is who the reader confirmed they are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum CallTrust {
+    /// Their key has never been compared.
+    Unverified,
+    /// Their key is the one the reader compared a code for.
+    Verified,
+    /// They presented a key other than the one the reader compared, so
+    /// somebody may be in the middle.
+    KeyChanged,
+}
+
+/// Someone whose call key the reader compared, with the network named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifiedPerson {
+    pub network: NetworkId,
+    pub network_name: String,
+    pub nick: String,
+}
+
 /// When a call may not ring aloud, out of the notification settings the window
 /// keeps for itself. What the store holds, mutes and hushed nicks, is not
 /// repeated here.

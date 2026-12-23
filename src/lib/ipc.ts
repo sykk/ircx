@@ -13,6 +13,7 @@ import type {
   AudioDevices,
   MediaDevice,
   CallSettings,
+  VerifiedPerson,
   ChatMessage,
   CommandOutcome,
   HistoryRequest,
@@ -160,6 +161,9 @@ export const ipc = {
    * leave it `null` to keep the one already kept. */
   callSettings: () => invoke<CallSettings>("call_settings"),
   setCallSettings: (settings: CallSettings) => invoke<void>("set_call_settings", { settings }),
+  verifiedPeople: () => invoke<VerifiedPerson[]>("verified_people"),
+  forgetVerified: (network: string, nick: string) =>
+    invoke<void>("forget_verified", { network, nick }),
   /** When a call may not ring aloud, which the backend decides and the
    * notification settings here say. */
   setRingRules: (rules: RingRules) => invoke<void>("set_ring_rules", { rules }),

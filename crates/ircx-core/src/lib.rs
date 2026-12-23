@@ -16,6 +16,8 @@ mod client;
 pub mod dcc;
 mod dispatch;
 mod history;
+#[cfg(feature = "calls")]
+pub mod identity;
 mod isupport;
 mod message;
 mod multiline;

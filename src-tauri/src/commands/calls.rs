@@ -20,6 +20,32 @@ pub async fn set_call_settings(app: State<'_, App>, settings: CallSettings) -> R
     Ok(())
 }
 
+/// Everybody whose call key the reader compared, with the network named.
+#[tauri::command]
+pub async fn verified_people(app: State<'_, App>) -> Result<Vec<VerifiedPerson>, String> {
+    let rows = app.store().verified_people().map_err(describe)?;
+    Ok(rows
+        .into_iter()
+        .map(|(network, network_name, nick)| VerifiedPerson {
+            network,
+            network_name,
+            nick,
+        })
+        .collect())
+}
+
+/// Their next call shows them as not verified again.
+#[tauri::command]
+pub async fn forget_verified(
+    app: State<'_, App>,
+    network: NetworkId,
+    nick: String,
+) -> Result<(), String> {
+    app.store()
+        .forget_call_key(&network, &nick)
+        .map_err(describe)
+}
+
 /// When a call may not ring aloud, by the notification settings the window
 /// keeps. Sent as it starts and whenever they change.
 #[tauri::command]

@@ -7,11 +7,13 @@ mod message;
 mod migrations;
 
 mod archive;
+mod call_keys;
 mod drafts;
 mod networks;
 mod search;
 mod settings;
 
+pub use call_keys::KnownKey;
 pub use error::{in_words, StoreError};
 
 use std::io::Write;

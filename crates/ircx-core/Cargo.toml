@@ -23,6 +23,7 @@ ircx-store.workspace = true
 ircx-media = { workspace = true, optional = true }
 tokio.workspace = true
 tracing.workspace = true
+thiserror.workspace = true
 time.workspace = true
 uuid.workspace = true
 base64 = "0.22"

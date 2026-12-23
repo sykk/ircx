@@ -296,6 +296,20 @@ pub enum SessionCommand {
     RoomNote {
         text: String,
     },
+    /// A LiveKit room took this end in.
+    #[cfg(feature = "calls")]
+    RoomServerJoined {
+        identity: String,
+        joined_at: i64,
+    },
+    #[cfg(feature = "calls")]
+    RoomPeople {
+        people: Vec<crate::ServerPerson>,
+    },
+    #[cfg(feature = "calls")]
+    RoomMayTalk {
+        may: bool,
+    },
     #[cfg(feature = "calls")]
     RoomFailed {
         problem: Option<String>,
@@ -954,6 +968,15 @@ async fn apply(
         SessionCommand::RoomSpeaking { links } => session.room_speaking(&links),
         #[cfg(feature = "calls")]
         SessionCommand::RoomNote { text } => session.room_note(&text),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomServerJoined {
+            identity,
+            joined_at,
+        } => session.room_server_joined(&identity, joined_at),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomPeople { people } => session.room_people(people),
+        #[cfg(feature = "calls")]
+        SessionCommand::RoomMayTalk { may } => session.room_may_talk(may),
         #[cfg(feature = "calls")]
         SessionCommand::RoomFailed { problem } => session.room_failed(problem),
         #[cfg(feature = "calls")]

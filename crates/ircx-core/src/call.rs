@@ -19,6 +19,15 @@ pub const ROOM_KEY: &str = "sykk.github.io/call";
 /// The metadata key on a channel an op gave a voice room.
 pub const VOICE_KEY: &str = "sykk.github.io/voice";
 
+/// Token requests to a room bot and its answers.
+pub const ROOM_TAG: &str = "+sykk.github.io/room";
+
+/// A LiveKit room's key, asked for and passed on.
+pub const ROOMKEY_TAG: &str = "+sykk.github.io/roomkey";
+
+/// The room bot's nick when a channel's voice key names none.
+pub const DEFAULT_BOT: &str = "rooms";
+
 /// The protocol a `ring` speaks. A ring naming another is not answered, which
 /// the caller sees as nobody answering. Version 2 signs every handshake.
 pub const VERSION: u32 = 2;

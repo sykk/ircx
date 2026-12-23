@@ -258,6 +258,10 @@ impl SessionState {
         // A call is with one person, so a call line sent to a channel is
         // nobody's call.
         #[cfg(feature = "calls")]
+        if !self.isupport.is_channel(raw_target) && self.server_room_line(message, &sender) {
+            return;
+        }
+        #[cfg(feature = "calls")]
         if let Some(value) = message.tag(crate::call::TAG) {
             if !self.isupport.is_channel(raw_target) {
                 self.handle_call_signal(message, &sender, value);

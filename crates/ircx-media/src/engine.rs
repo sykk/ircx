@@ -170,8 +170,8 @@ pub enum MediaEvent {
 }
 /// The call's ends of the sound, as 48 kHz mono samples.
 pub struct AudioPorts {
-    microphone: HeapCons<f32>,
-    speaker: HeapProd<f32>,
+    pub(crate) microphone: HeapCons<f32>,
+    pub(crate) speaker: HeapProd<f32>,
 }
 
 /// The device's ends: what fills the microphone and drains the speaker.

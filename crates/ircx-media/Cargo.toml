@@ -15,6 +15,9 @@ repository.workspace = true
 [features]
 default = ["video"]
 video = ["dep:nokhwa", "dep:zune-jpeg", "dep:bindgen", "dep:pkg-config"]
+# Rooms carried by a LiveKit server. Its SDK brings a prebuilt libwebrtc,
+# downloaded as it builds.
+livekit = ["dep:livekit", "dep:futures-util"]
 
 [dependencies]
 thiserror.workspace = true
@@ -34,6 +37,8 @@ sha1 = "0.10"
 md-5 = "0.10"
 nokhwa = { version = "0.10.11", default-features = false, features = ["input-native"], optional = true }
 zune-jpeg = { version = "0.5", optional = true }
+livekit = { version = "0.15", default-features = false, features = ["native", "rustls-tls-webpki-roots"], optional = true }
+futures-util = { version = "0.3", default-features = false, optional = true }
 
 [build-dependencies]
 bindgen = { version = "0.72", optional = true }

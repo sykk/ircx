@@ -91,6 +91,7 @@ impl SessionState {
                 muted: room.muted,
                 deafened: room.deafened,
                 camera: room.camera,
+                server: Some(self.server_state(server)),
             });
         }
         let mut people: Vec<RoomPerson> = self
@@ -112,6 +113,7 @@ impl SessionState {
                     code: link
                         .and_then(|link| link.key.as_deref())
                         .and_then(|key| self.code_with(key)),
+                    guest: false,
                 }
             })
             .collect();
@@ -124,6 +126,7 @@ impl SessionState {
             muted: joined.is_some_and(|room| room.muted),
             deafened: joined.is_some_and(|room| room.deafened),
             camera: joined.is_some_and(|room| room.camera),
+            server: None,
         })
     }
 

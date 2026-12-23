@@ -54,6 +54,8 @@ export type { ThemeSource } from "./generated/ThemeSource";
 export type { Transfer } from "./generated/Transfer";
 export type { RoomLink } from "./generated/RoomLink";
 export type { RoomPerson } from "./generated/RoomPerson";
+export type { ServerRoom } from "./generated/ServerRoom";
+export type { ServerStage } from "./generated/ServerStage";
 export type { VoiceRoom } from "./generated/VoiceRoom";
 export type { TurnServer } from "./generated/TurnServer";
 export type { TransferDirection } from "./generated/TransferDirection";

@@ -3,6 +3,7 @@ import { Verification } from "@/components/calls/Verification";
 import { Icon } from "@/components/common/Icon";
 import { longAgo, shortAgo } from "@/lib/ago";
 import { nickColor } from "@/lib/nickColor";
+import { mayTalk, roomStatus } from "@/lib/rooms";
 import type { Call, Member, RoomPerson, VoiceRoom } from "@/types";
 import { regularsOf, type Activity, type Joined } from "./people";
 import { SectionHeading, Sigil } from "./Section";
@@ -23,7 +24,13 @@ interface PeopleViewProps {
   call: { call: Call; peer: Member; self: Member | undefined } | undefined;
   /** The channel's voice room, when an op gave it one, with its people's
    * roster entries. */
-  room: { room: VoiceRoom; people: readonly RoomMember[]; self: Member | undefined } | undefined;
+  room:
+    | {
+        room: VoiceRoom;
+        people: readonly RoomMember[];
+        self: Member | undefined;
+      }
+    | undefined;
   onRoom: (join: boolean) => void;
   /** What joining would change, while the reader is asked; null otherwise. */
   joinAsk: readonly string[] | null;
@@ -110,9 +117,7 @@ export function PeopleView({
 
       {room && (
         <section data-ui="voice-room">
-          <SectionHeading
-            title={`In voice · ${room.people.length + (room.room.joined ? 1 : 0)}`}
-          >
+          <SectionHeading title={`In voice · ${room.people.length + (room.room.joined ? 1 : 0)}`}>
             <button
               type="button"
               onClick={() => onRoom(!room.room.joined)}
@@ -125,8 +130,8 @@ export function PeopleView({
             {room.room.joined && room.self && (
               <CallRow
                 member={room.self}
-                said={room.room.deafened ? "you, deafened" : room.room.muted ? "you, muted" : "you"}
-                icon={room.room.muted ? "micOff" : "mic"}
+                said={ownRoomWords(room.room)}
+                icon={room.room.muted || !mayTalk(room.room) ? "micOff" : "mic"}
                 onSelect={onSelect}
                 onMenu={onMenu}
               />
@@ -373,7 +378,9 @@ function ActivityRow({
         </span>
         <span
           className="truncate text-[10.5px] leading-[1.25]"
-          style={{ color: reason === "talking" ? "var(--text-muted)" : "var(--accent)" }}
+          style={{
+            color: reason === "talking" ? "var(--text-muted)" : "var(--accent)",
+          }}
         >
           {why}
         </span>
@@ -390,16 +397,29 @@ export interface RoomMember {
 
 /** How a person in the room is doing, as far as the reader's end knows. */
 function roomWords(person: RoomPerson, joined: boolean): string {
-  if (!joined) return "in voice";
+  const guest = person.guest ? ", guest" : "";
+  if (!joined) return `in voice${guest}`;
   if (person.trust === "keyChanged") return "key changed";
   switch (person.link) {
     case "connected":
-      return person.speaking ? "talking" : "in voice";
+      return (person.speaking ? "talking" : "in voice") + guest;
     case "unreachable":
       return "couldn't reach";
     default:
       return "connecting";
   }
+}
+
+/** The reader's own row in the room. */
+function ownRoomWords(room: VoiceRoom): string {
+  const status = roomStatus(room);
+  if (!status.ready) return `you, ${status.words?.toLowerCase() ?? "joining"}`;
+  const words = ["you"];
+  if (room.deafened) words.push("deafened");
+  else if (!mayTalk(room)) words.push("listening");
+  else if (room.muted) words.push("muted");
+  if (room.server?.guest === true) words.push("guest");
+  return words.join(", ");
 }
 
 /** Somebody in the reader's call. */

@@ -10,7 +10,7 @@ import {
   useCameraFound,
 } from "@/lib/calls";
 import { ipc } from "@/lib/ipc";
-import { joinedRoom } from "@/lib/rooms";
+import { joinedRoom, mayTalk, roomStatus } from "@/lib/rooms";
 import { useAppStore } from "@/store";
 import { useNetwork } from "@/store/selectors";
 import type { Call, VoiceRoom } from "@/types";
@@ -47,6 +47,9 @@ function RoomBar({ room }: { room: VoiceRoom }) {
   const count = room.people.length + 1;
   const talking = room.people.filter((person) => person.speaking).map((person) => person.nick);
   const goThere = () => showTarget({ network: room.network, target: room.channel });
+  const status = roomStatus(room);
+  const talks = mayTalk(room);
+  const colour = status.ready ? "var(--state-connected)" : "var(--state-connecting)";
 
   return (
     <section
@@ -60,34 +63,52 @@ function RoomBar({ room }: { room: VoiceRoom }) {
         onClick={goThere}
         className="flex min-w-0 items-center gap-2 rounded-[var(--radius-sm)] text-left hover:bg-[var(--surface-hover)]"
       >
-        <span className="size-2 shrink-0 rounded-full bg-[var(--state-connected)]" />
+        <span className="size-2 shrink-0 rounded-full" style={{ background: colour }} />
         <span className="flex min-w-0 flex-col leading-[1.35]">
-          <span className="truncate text-[12px] font-semibold text-[var(--state-connected)]">
+          <span className="truncate text-[12px] font-semibold" style={{ color: colour }}>
             Voice · {room.channel}
           </span>
           <span className="truncate text-[10.5px] text-[var(--text-secondary)]">
             {[
               network?.name ?? room.network,
-              talking.length > 0 ? `${talking.join(", ")} talking` : `${count} in voice`,
+              !status.ready
+                ? status.words
+                : talking.length > 0
+                  ? `${talking.join(", ")} talking`
+                  : `${count} in voice`,
             ].join(" · ")}
           </span>
+          {status.ready && status.words !== null && (
+            <span data-ui="room-status" className="truncate text-[10.5px] text-[var(--text-muted)]">
+              {status.words}
+            </span>
+          )}
         </span>
       </button>
 
       <div className="flex flex-wrap justify-between gap-2">
         <RoundButton
           large
-          icon={room.muted ? "micOff" : "mic"}
-          label={room.muted ? "Unmute" : "Mute"}
-          tone={room.muted ? "off" : "plain"}
+          icon={room.muted || !talks ? "micOff" : "mic"}
+          label={!talks ? "Only voiced people can talk here" : room.muted ? "Unmute" : "Mute"}
+          tone={room.muted || !talks ? "off" : "plain"}
+          disabled={!talks}
           onClick={() => void run(() => ipc.setRoomMuted(room.network, !room.muted))}
         />
         <RoundButton
           large
           icon={room.camera ? "video" : "videoOff"}
-          label={room.camera ? "Stop camera" : cameraFound ? "Start camera" : "No camera found"}
+          label={
+            !talks
+              ? "Only voiced people can show video here"
+              : room.camera
+                ? "Stop camera"
+                : cameraFound
+                  ? "Start camera"
+                  : "No camera found"
+          }
           tone={room.camera ? "on" : "off"}
-          disabled={!room.camera && !cameraFound}
+          disabled={!talks || (!room.camera && !cameraFound)}
           onClick={() => void run(() => ipc.setRoomCamera(room.network, !room.camera))}
         />
         <RoundButton

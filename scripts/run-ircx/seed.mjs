@@ -268,6 +268,17 @@ export const SEED = `
 
   const roomShown = new URLSearchParams(location.search).get("room");
   const joined = roomShown === "joined";
+  // ?server=askingBot|connecting|waitingForKey|encrypted|listening|guest shows
+  // the room as a LiveKit server carries it.
+  const serverShown = new URLSearchParams(location.search).get("server");
+  const server =
+    joined && serverShown
+      ? {
+          stage: ["listening", "guest"].includes(serverShown) ? "encrypted" : serverShown,
+          mayTalk: serverShown !== "listening",
+          guest: serverShown === "guest",
+        }
+      : null;
   const voiceRooms = roomShown
     ? [
         {
@@ -281,6 +292,7 @@ export const SEED = `
               video: joined ? "l1" : null,
               trust,
               code,
+              guest: false,
             },
             {
               nick: "marrow",
@@ -289,6 +301,7 @@ export const SEED = `
               video: joined ? "l2" : null,
               trust: trust ? "verified" : null,
               code,
+              guest: false,
             },
             {
               nick: "kade",
@@ -297,12 +310,14 @@ export const SEED = `
               video: joined ? "l3" : null,
               trust: null,
               code: null,
+              guest: server !== null,
             },
           ],
           joined,
           muted: false,
           deafened: false,
           camera: new URLSearchParams(location.search).get("camera") === "1",
+          server,
         },
       ]
     : [];

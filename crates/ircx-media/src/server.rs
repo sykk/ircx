@@ -147,11 +147,13 @@ async fn run(
         }
     };
     let me = room.local_participant();
+    // Everyone already there first, so the key is asked of them rather than
+    // made afresh.
+    let _ = events.send(ServerEvent::People(people(&room)));
     let _ = events.send(ServerEvent::Connected {
         identity: me.identity().to_string(),
         joined_at: me.joined_at(),
     });
-    let _ = events.send(ServerEvent::People(people(&room)));
     let mut may_talk = me.permission().is_none_or(|p| p.can_publish);
     let _ = events.send(ServerEvent::MayTalk(may_talk));
 

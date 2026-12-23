@@ -470,6 +470,33 @@ pub struct VoiceRoom {
     pub deafened: bool,
     /// This end's camera is on in the room.
     pub camera: bool,
+    /// Set while a LiveKit server carries the room this end is in.
+    pub server: Option<ServerRoom>,
+}
+
+/// This end's place in a room a LiveKit server carries.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerRoom {
+    pub stage: ServerStage,
+    /// `false` in a moderated channel without voice: listening only.
+    pub may_talk: bool,
+    /// In without an account.
+    pub guest: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub enum ServerStage {
+    /// Waiting for the channel's room bot to give a token.
+    AskingBot,
+    Connecting,
+    /// In the room, waiting for someone there to pass on its key.
+    WaitingForKey,
+    /// Holding the room's key: sound and pictures are end-to-end encrypted.
+    Encrypted,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -486,6 +513,8 @@ pub struct RoomPerson {
     pub trust: Option<CallTrust>,
     /// The code to read to them, once their key is known.
     pub code: Option<String>,
+    /// In a LiveKit room without an account.
+    pub guest: bool,
 }
 
 /// This end's link to one person in the room.

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine;
-use ircx_ipc::{CallTrust, MessageKind, RoomLink, RoomPerson, Sender};
+use ircx_ipc::{CallTrust, MessageKind, RoomLink, RoomPerson, Sender, ServerStage};
 use ircx_proto::{Message, MessageBuilder};
 use ircx_store::KnownKey;
 use ring::agreement::{self, EphemeralPrivateKey, UnparsedPublicKey, X25519};
@@ -137,9 +137,24 @@ impl SessionState {
                     video: Some(person.identity.clone()),
                     trust: met.map(|(_, _, trust)| *trust),
                     code: met.and_then(|(_, key, _)| self.code_with(key)),
+                    guest: person.identity.starts_with("guest:"),
                 }
             })
             .collect()
+    }
+
+    pub(crate) fn server_state(&self, server: &Server) -> ircx_ipc::ServerRoom {
+        let stage = match (&server.stage, &server.me, &server.key) {
+            (Stage::Token { .. }, _, _) => ServerStage::AskingBot,
+            (Stage::Media, None, _) => ServerStage::Connecting,
+            (Stage::Media, Some(_), None) => ServerStage::WaitingForKey,
+            (Stage::Media, Some(_), Some(_)) => ServerStage::Encrypted,
+        };
+        ircx_ipc::ServerRoom {
+            stage,
+            may_talk: server.may_talk,
+            guest: server.me.as_ref().is_some_and(|(me, _)| me.starts_with("guest:")),
+        }
     }
 
     /// A room-tag or room-key line from someone, already past ignore.
@@ -197,6 +212,7 @@ impl SessionState {
                     token: token.to_string(),
                     placeholder,
                 });
+                self.refresh_voice_rooms();
             }
             ("deny", reason, _) => {
                 let why = match reason.unwrap_or_default() {
@@ -238,6 +254,7 @@ impl SessionState {
             return self.drain_rooms();
         }
         server.may_talk = may;
+        self.refresh_voice_rooms();
         let channel = self.room.as_ref().map(|r| r.channel.clone()).unwrap_or_default();
         let note = match may {
             true => format!("You can talk in the voice room in {channel} again"),
@@ -822,6 +839,50 @@ mod tests {
             assert_eq!(opened, Some(("ws://lk".into(), "JWT".into(), KEY_LEN)));
         }
 
+        fn stage(session: &SessionState) -> Option<ServerStage> {
+            let rooms = session.voice_rooms();
+            rooms[0].server.as_ref().map(|server| server.stage)
+        }
+
+        #[test]
+        fn the_room_shows_how_far_joining_has_got() {
+            let mut bob = as_nick("bob");
+            bob.join_voice_room("#dev").0.unwrap();
+            assert_eq!(stage(&bob), Some(ServerStage::AskingBot));
+            granted_again(&mut bob);
+            assert_eq!(stage(&bob), Some(ServerStage::Connecting));
+            bob.room_server_joined("bob", 200);
+            bob.room_people(vec![ServerPerson {
+                identity: "guest:alice".into(),
+                name: "alice".into(),
+                joined_at: 100,
+            }]);
+            assert_eq!(stage(&bob), Some(ServerStage::Encrypted));
+            assert!(bob.voice_rooms()[0].people[0].guest);
+            bob.room_may_talk(false);
+            assert!(!bob.voice_rooms()[0].server.as_ref().unwrap().may_talk);
+        }
+
+        #[test]
+        fn a_member_already_there_leaves_the_newcomer_waiting_for_the_key() {
+            let mut bob = as_nick("bob");
+            granted(&mut bob);
+            bob.room_people(vec![ServerPerson {
+                identity: "alice".into(),
+                name: "alice".into(),
+                joined_at: 100,
+            }]);
+            bob.room_server_joined("bob", 200);
+            assert_eq!(stage(&bob), Some(ServerStage::WaitingForKey));
+        }
+
+        fn granted_again(session: &mut SessionState) {
+            session.on_line(&format!(
+                "@{ROOM_TAG}=grant\\s#dev\\sws://lk\\sJWT :rooms!b@h TAGMSG {}",
+                session.nick
+            ));
+        }
+
         #[test]
         fn a_deny_leaves_with_the_reason() {
             let mut alice = as_nick("alice");
@@ -840,13 +901,13 @@ mod tests {
 
             let mut bob = as_nick("bob");
             granted(&mut bob);
-            bob.room_server_joined("bob", 200);
             let alice_there = ServerPerson {
                 identity: "alice".into(),
                 name: "alice".into(),
                 joined_at: 100,
             };
-            let asked = bob.room_people(vec![alice_there]);
+            bob.room_people(vec![alice_there]);
+            let asked = bob.room_server_joined("bob", 200);
             assert!(key_of(&asked).is_none());
             let ask = relay(&sent(&asked), "bob", "alice");
 
@@ -877,13 +938,13 @@ mod tests {
 
             let mut bob = as_nick("bob");
             granted(&mut bob);
-            bob.room_server_joined("bob", 200);
             let alice_there = ServerPerson {
                 identity: "alice".into(),
                 name: "alice".into(),
                 joined_at: 100,
             };
-            let ask = relay(&sent(&bob.room_people(vec![alice_there])), "bob", "alice");
+            bob.room_people(vec![alice_there]);
+            let ask = relay(&sent(&bob.room_server_joined("bob", 200)), "bob", "alice");
             assert!(sent(&alice.on_line(&ask)).is_empty());
 
             let bob_there = ServerPerson {
@@ -903,13 +964,13 @@ mod tests {
             alice.room_people(Vec::new());
             let mut bob = as_nick("bob");
             granted(&mut bob);
-            bob.room_server_joined("bob", 200);
             let alice_there = ServerPerson {
                 identity: "alice".into(),
                 name: "alice".into(),
                 joined_at: 100,
             };
-            let ask = relay(&sent(&bob.room_people(vec![alice_there])), "bob", "alice");
+            bob.room_people(vec![alice_there]);
+            let ask = relay(&sent(&bob.room_server_joined("bob", 200)), "bob", "alice");
             alice.room_people(vec![ServerPerson {
                 identity: "mallory".into(),
                 name: "mallory".into(),

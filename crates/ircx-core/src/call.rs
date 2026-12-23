@@ -3,8 +3,9 @@
 //!
 //! IRC carries only enough to open a connection. A value is an operation, the
 //! call's id and whatever that operation needs, separated by spaces, which the
-//! tag escaping carries as `\s`. The handshakes are opaque here: `ircx-media`
-//! writes and reads them, and this side only checks they fit.
+//! tag escaping carries as `\s`. A handshake is the packed SDP `ircx-media`
+//! writes, then the sender's identity key and its signature, joined by dots;
+//! `identity` seals and opens them, and this side only checks they fit.
 
 /// The client tag every call line carries.
 pub const TAG: &str = "+sykk.github.io/call";
@@ -19,8 +20,8 @@ pub const ROOM_KEY: &str = "sykk.github.io/call";
 pub const VOICE_KEY: &str = "sykk.github.io/voice";
 
 /// The protocol a `ring` speaks. A ring naming another is not answered, which
-/// the caller sees as nobody answering.
-pub const VERSION: u32 = 1;
+/// the caller sees as nobody answering. Version 2 signs every handshake.
+pub const VERSION: u32 = 2;
 
 /// The most a handshake may hold. Client tags get 4094 bytes in all, and the
 /// rest of the line has to fit beside it.
@@ -141,13 +142,19 @@ pub fn parse(value: &str) -> Option<Signal> {
     }
 }
 
-/// Whether `handshake` can travel: base64 of either alphabet, and short enough.
+/// Whether `handshake` can travel: base64 of either alphabet in dotted parts,
+/// and short enough.
 pub fn is_handshake(handshake: &str) -> bool {
     !handshake.is_empty()
         && handshake.len() <= HANDSHAKE_LIMIT
-        && handshake
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_'))
+        && handshake.bytes().all(|b| {
+            b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=' | b'-' | b'_' | b'.')
+        })
+}
+
+/// The packed SDP at the front of a sealed handshake.
+pub fn packed(handshake: &str) -> &str {
+    handshake.split('.').next().unwrap_or(handshake)
 }
 
 fn handshake(word: &str) -> Option<String> {
@@ -246,5 +253,8 @@ mod tests {
         assert!(!is_handshake(&"A".repeat(HANDSHAKE_LIMIT + 1)));
         assert!(!is_handshake(""));
         assert!(is_handshake("ab-_+/="));
+        assert!(is_handshake("YWJj.a2V5.c2ln"));
+        assert_eq!(packed("YWJj.a2V5.c2ln"), "YWJj");
+        assert_eq!(packed("YWJj"), "YWJj");
     }
 }

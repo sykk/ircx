@@ -120,6 +120,12 @@ pub enum Action {
         id: String,
         from: u64,
     },
+    /// A key somebody presented, for the store to keep.
+    #[cfg(feature = "calls")]
+    RememberCallKey {
+        nick: String,
+        key: Vec<u8>,
+    },
     /// Make this end of a call's connection and gather its handshake, which
     /// comes back through `call_handshake`. With `remote`, the other end has
     /// already given its own and the connection can start at once.
@@ -493,6 +499,12 @@ pub struct SessionState {
     /// Every call this session has rung or been rung for, newest last.
     #[cfg(feature = "calls")]
     pub(crate) calls: Vec<CallRecord>,
+    /// What signs this end's handshakes.
+    #[cfg(feature = "calls")]
+    pub(crate) identity: Option<std::sync::Arc<crate::identity::Identity>>,
+    /// The key each person last presented on this network, by folded nick.
+    #[cfg(feature = "calls")]
+    pub(crate) call_keys: HashMap<String, ircx_store::KnownKey>,
 }
 
 impl SessionState {
@@ -569,6 +581,10 @@ impl SessionState {
             next_transfer_token: 0,
             #[cfg(feature = "calls")]
             calls: Vec::new(),
+            #[cfg(feature = "calls")]
+            identity: None,
+            #[cfg(feature = "calls")]
+            call_keys: HashMap::new(),
         }
     }
 

@@ -37,6 +37,23 @@ impl Store {
         Ok(known)
     }
 
+    /// Every key presented on one network, by the nick that presented it.
+    pub fn call_keys(&self, network: &str) -> Result<Vec<(String, KnownKey)>, StoreError> {
+        let conn = self.reading();
+        let mut statement =
+            conn.prepare("SELECT nick, key, verified FROM call_keys WHERE network = ?1")?;
+        let rows = statement
+            .query_map(params![network], |row| {
+                let key = KnownKey {
+                    key: row.get(1)?,
+                    verified: row.get::<_, i64>(2)? != 0,
+                };
+                Ok((row.get(0)?, key))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
     /// Records the key someone presented. A verified key is kept until the
     /// reader compares a code for the new one: a different key from a
     /// verified person is a warning, not a replacement.
@@ -142,6 +159,8 @@ mod tests {
             store.verified_people().unwrap(),
             vec![("libera".into(), "libera".into(), "sable".into())]
         );
+        assert_eq!(store.call_keys("libera").unwrap().len(), 2);
+        assert!(store.call_keys("oftc").unwrap().is_empty());
         store.forget_call_key("libera", "Sable").unwrap();
         assert!(store.verified_people().unwrap().is_empty());
     }

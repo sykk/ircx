@@ -8,11 +8,12 @@
 
 use std::time::{Duration, Instant};
 
-use ircx_ipc::{IrcxEvent, MessageKind, RoomLink, RoomPerson, Sender, VoiceRoom};
+use ircx_ipc::{CallTrust, IrcxEvent, MessageKind, RoomLink, RoomPerson, Sender, VoiceRoom};
 use ircx_proto::{Message, MessageBuilder};
 use uuid::Uuid;
 
 use crate::call::{self, Signal, CONTEXT_TAG, ROOM_KEY, VOICE_KEY};
+use crate::calls::Unsealed;
 use crate::session::{Action, SessionState};
 
 /// Everyone else a room may hold: five people in all.
@@ -53,6 +54,9 @@ struct Link {
     answered: bool,
     deadline: Option<Instant>,
     speaking: bool,
+    trust: Option<CallTrust>,
+    /// The identity key their handshake was sealed with.
+    pub(crate) key: Option<Vec<u8>>,
 }
 
 impl SessionState {
@@ -87,6 +91,7 @@ impl SessionState {
                     },
                     speaking: link.is_some_and(|link| link.speaking),
                     video: link.map(|link| link.id.clone()),
+                    trust: link.and_then(|link| link.trust),
                 }
             })
             .collect();
@@ -318,11 +323,14 @@ impl SessionState {
         }) else {
             return self.room_drain();
         };
-        if !call::is_handshake(handshake) {
+        let Some(handshake) = call::is_handshake(handshake)
+            .then(|| self.seal(link, handshake))
+            .flatten()
+        else {
             self.link_lost(link);
             return self.room_drain();
-        }
-        let (id, handshake) = (link.to_string(), handshake.to_string());
+        };
+        let id = link.to_string();
         let signal = match ours {
             true => Signal::Meet { id, handshake },
             false => Signal::Connect { id, handshake },
@@ -445,24 +453,40 @@ impl SessionState {
                 true
             }
             Signal::Connect { id, handshake } => {
-                let Some(room) = self.room.as_mut() else {
+                let Some(link) = self.link_from(id, &folded) else {
                     return false;
+                };
+                if !link.ours || link.answered {
+                    return true;
+                }
+                let unsealed = self.unseal(&sender.nick, id, handshake);
+                let Some(room) = self.room.as_mut() else {
+                    return true;
                 };
                 let room_id = room.id.clone();
-                let Some(link) = room
-                    .links
-                    .iter_mut()
-                    .find(|link| &link.id == id && link.folded == folded)
-                else {
-                    return false;
+                let channel = room.channel.clone();
+                let Some(link) = room.links.iter_mut().find(|link| &link.id == id) else {
+                    return true;
                 };
-                if link.ours && !link.answered {
-                    link.answered = true;
-                    self.actions.push(Action::RoomPeerAnswer {
-                        room: room_id,
-                        link: id.clone(),
-                        remote: handshake.clone(),
-                    });
+                match unsealed {
+                    Unsealed::Open { packed, key, trust } => {
+                        link.answered = true;
+                        link.trust = Some(trust);
+                        link.key = Some(key);
+                        self.actions.push(Action::RoomPeerAnswer {
+                            room: room_id,
+                            link: id.clone(),
+                            remote: packed,
+                        });
+                    }
+                    Unsealed::Changed { key } => {
+                        link.trust = Some(CallTrust::KeyChanged);
+                        link.key = Some(key);
+                        self.link_lost(id);
+                        let hangup = Signal::Hangup { id: id.clone() };
+                        self.send_room_signal(&sender.nick, &channel, &hangup);
+                    }
+                    Unsealed::Broken => {}
                 }
                 true
             }
@@ -511,15 +535,37 @@ impl SessionState {
             self.send_room_signal(&sender.nick, &channel, &Signal::Full { id: id.into() });
             return;
         }
+        let channel = room.channel.clone();
+        let unsealed = self.unseal(&sender.nick, id, handshake);
+        let Some(room) = self.room.as_mut() else {
+            return;
+        };
         let mut link = new_link(&sender.nick, folded, false);
         link.id = id.to_string();
         link.answered = true;
-        self.actions.push(Action::RoomPeer {
-            room: room.id.clone(),
-            link: id.to_string(),
-            remote: Some(handshake.to_string()),
-        });
-        room.links.push(link);
+        match unsealed {
+            Unsealed::Open { packed, key, trust } => {
+                link.trust = Some(trust);
+                link.key = Some(key);
+                self.actions.push(Action::RoomPeer {
+                    room: room.id.clone(),
+                    link: id.to_string(),
+                    remote: Some(packed),
+                });
+                room.links.push(link);
+            }
+            // Kept, unreachable, so the room says why there is no link.
+            Unsealed::Changed { key } => {
+                link.state = RoomLink::Unreachable;
+                link.deadline = None;
+                link.trust = Some(CallTrust::KeyChanged);
+                link.key = Some(key);
+                room.links.push(link);
+                let hangup = Signal::Hangup { id: id.to_string() };
+                self.send_room_signal(&sender.nick, &channel, &hangup);
+            }
+            Unsealed::Broken => {}
+        }
     }
 
     /// Drops links to people who left the channel or the room, and leaves a
@@ -704,6 +750,8 @@ fn new_link(nick: &str, folded: String, ours: bool) -> Link {
         answered: false,
         deadline: Some(Instant::now() + LINK_FOR),
         speaking: false,
+        trust: None,
+        key: None,
     }
 }
 
@@ -831,7 +879,7 @@ mod tests {
     mod signalling {
         use super::*;
         use crate::call::{self, Signal, CONTEXT_TAG};
-        use crate::calls::tests::{from, HANDSHAKE};
+        use crate::calls::tests::{from, identity_of, HANDSHAKE};
         use ircx_proto::Message;
 
         fn opted_in(people: &[&str]) -> SessionState {
@@ -959,6 +1007,35 @@ mod tests {
                 &signals(&actions)[..],
                 [(to, Signal::Connect { id, .. })] if to == "Ann" && id == "abc"
             ));
+        }
+
+        #[test]
+        fn a_meet_sealed_by_a_changed_key_is_refused() {
+            let mut session = opted_in(&[]);
+            let key = ircx_store::KnownKey {
+                key: identity_of("ann").public().to_vec(),
+                verified: true,
+            };
+            session.set_call_identity(
+                std::sync::Arc::new(identity_of("me")),
+                vec![("Ann".into(), key)],
+            );
+            in_room(&mut session);
+            session.on_line(&format!(":ergo.test 761 * Ann {ROOM_KEY} * #dev"));
+            let forged = identity_of("mallory").seal("abc", HANDSHAKE);
+            let line = format!(
+                "@{CONTEXT_TAG}=#dev;{}",
+                &from("Ann", &format!("meet abc {forged}"))[1..]
+            );
+            let actions = session.on_line(&line);
+            assert!(links(&actions).is_empty());
+            assert!(matches!(
+                &signals(&actions)[..],
+                [(to, Signal::Hangup { id })] if to == "Ann" && id == "abc"
+            ));
+            let ann = room(&session).people.remove(0);
+            assert_eq!(ann.link, RoomLink::Unreachable);
+            assert_eq!(ann.trust, Some(CallTrust::KeyChanged));
         }
 
         #[test]
@@ -1143,7 +1220,7 @@ mod tests {
         fn accepting_a_call_leaves_the_room() {
             let mut session = opted_in(&["Ann"]);
             in_room(&mut session);
-            session.on_line(&from("sable", "ring c1 1 audio"));
+            session.on_line(&from("sable", "ring c1 2 audio"));
             let (answered, actions) = session.accept_call("c1", false);
             answered.unwrap();
             assert!(actions

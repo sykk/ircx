@@ -417,7 +417,7 @@ mod tests {
         }
 
         fn rung(&mut self, session: &mut SessionState, nick: &str, id: &str) {
-            self.hear(session.on_line(&from(nick, &format!("ring {id} 1 audio"))));
+            self.hear(session.on_line(&from(nick, &format!("ring {id} 2 audio"))));
         }
 
         /// A call rung out, and its id.
@@ -553,6 +553,7 @@ mod tests {
                     link: ircx_ipc::RoomLink::Connected,
                     speaking: false,
                     video: None,
+                    trust: None,
                 })
                 .collect(),
             joined,

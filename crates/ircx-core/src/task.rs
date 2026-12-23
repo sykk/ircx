@@ -586,6 +586,25 @@ async fn drive(
         }
         Err(error) => warn!(%error, "could not read who is ignored on this network"),
     }
+    #[cfg(feature = "calls")]
+    {
+        // A keyring that will not keep a key still lets calls happen, signed
+        // by a key nobody can stay verified with.
+        let identity = crate::identity::Identity::load_or_create(&context.store)
+            .inspect_err(
+                |error| warn!(%error, "could not load the call key; using one for this run"),
+            )
+            .ok()
+            .or_else(crate::identity::Identity::ephemeral);
+        let keys = context
+            .store
+            .call_keys(&context.network)
+            .inspect_err(|error| warn!(%error, "could not read the call keys on this network"))
+            .unwrap_or_default();
+        if let Some(identity) = identity {
+            session.set_call_identity(Arc::new(identity), keys);
+        }
+    }
     match context.store.watched_nicks(&context.network) {
         Ok(watched) => session.set_watched(watched),
         Err(error) => warn!(%error, "could not read who is watched on this network"),

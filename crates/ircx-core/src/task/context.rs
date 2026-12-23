@@ -241,6 +241,12 @@ impl Context {
                     }
                 }
                 #[cfg(feature = "calls")]
+                Action::RememberCallKey { nick, key } => {
+                    if let Err(error) = self.store.remember_call_key(&self.network, &nick, &key) {
+                        warn!(%error, %nick, "could not write a call key down");
+                    }
+                }
+                #[cfg(feature = "calls")]
                 Action::PrepareCall {
                     id,
                     video,

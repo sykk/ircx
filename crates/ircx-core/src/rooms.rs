@@ -188,17 +188,28 @@ impl SessionState {
         }
     }
 
-    /// Gives a channel a voice room, or takes it away. Only ops may.
-    pub fn set_channel_voice(&mut self, channel: &str, on: bool) -> Result<(), String> {
+    /// Gives a channel a voice room, peer to peer or on `server`, or takes it
+    /// away. Only ops may.
+    pub fn set_channel_voice(
+        &mut self,
+        channel: &str,
+        on: bool,
+        server: Option<&ircx_ipc::RoomServer>,
+    ) -> Result<(), String> {
         if !self.metadata_enabled() {
             return Err(format!(
                 "{} does not support voice rooms, which need draft/metadata-2",
                 self.network_name()
             ));
         }
-        match on {
-            true => self.send_command("METADATA", &[channel, "SET", VOICE_KEY, "1"]),
-            false => self.send_command("METADATA", &[channel, "SET", VOICE_KEY]),
+        let value = match (on, server) {
+            (false, _) => None,
+            (true, None) => Some("1".to_string()),
+            (true, Some(server)) => Some(crate::server_room::voice_value(server)?),
+        };
+        match value {
+            Some(value) => self.send_command("METADATA", &[channel, "SET", VOICE_KEY, &value]),
+            None => self.send_command("METADATA", &[channel, "SET", VOICE_KEY]),
         }
         Ok(())
     }
@@ -940,8 +951,14 @@ mod tests {
     fn an_op_opts_a_channel_in_and_out() {
         let mut session = with_rooms();
         session.drain();
-        session.set_channel_voice("#dev", true).unwrap();
-        session.set_channel_voice("#dev", false).unwrap();
+        session.set_channel_voice("#dev", true, None).unwrap();
+        session.set_channel_voice("#dev", false, None).unwrap();
+        let server = ircx_ipc::RoomServer {
+            url: "wss://lk.example".into(),
+            bot: None,
+            guests: true,
+        };
+        session.set_channel_voice("#dev", true, Some(&server)).unwrap();
         let lines: Vec<String> = session
             .drain()
             .into_iter()
@@ -955,6 +972,7 @@ mod tests {
             vec![
                 format!("METADATA #dev SET {VOICE_KEY} 1"),
                 format!("METADATA #dev SET {VOICE_KEY}"),
+                format!("METADATA #dev SET {VOICE_KEY} :livekit=wss://lk.example guests"),
             ]
         );
     }
@@ -962,7 +980,7 @@ mod tests {
     #[test]
     fn without_metadata_a_channel_cannot_get_a_room() {
         let mut session = session();
-        assert!(session.set_channel_voice("#dev", true).is_err());
+        assert!(session.set_channel_voice("#dev", true, None).is_err());
     }
 
     mod signalling {

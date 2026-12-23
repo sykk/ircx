@@ -334,6 +334,7 @@ pub enum SessionCommand {
     SetChannelVoice {
         channel: String,
         on: bool,
+        server: Option<ircx_ipc::RoomServer>,
         reply: oneshot::Sender<Result<(), String>>,
     },
     /// The media gathered this end's handshake.
@@ -988,8 +989,13 @@ async fn apply(
         #[cfg(feature = "calls")]
         SessionCommand::RoomCameraFailed { problem } => session.room_camera_failed(&problem),
         #[cfg(feature = "calls")]
-        SessionCommand::SetChannelVoice { channel, on, reply } => {
-            let _ = reply.send(session.set_channel_voice(&channel, on));
+        SessionCommand::SetChannelVoice {
+            channel,
+            on,
+            server,
+            reply,
+        } => {
+            let _ = reply.send(session.set_channel_voice(&channel, on, server.as_ref()));
             session.drain()
         }
         #[cfg(feature = "calls")]

@@ -158,7 +158,8 @@ export const SEED = `
       member("marrow", ["+"]),
       member("nyx"),
       member("kade", [], "back later"),
-      member("walker"),
+      // ?op=1 makes the reader an op here, for the channel's op-only actions.
+      member("walker", new URLSearchParams(location.search).get("op") === "1" ? ["@"] : []),
       member("wallabywombat"),
     ],
     "#rust": [member("cinder", ["@"]), member("vex"), member("walker")],

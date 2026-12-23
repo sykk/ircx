@@ -474,6 +474,19 @@ pub struct VoiceRoom {
     pub server: Option<ServerRoom>,
 }
 
+/// The LiveKit server an op puts a channel's voice room on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[ts(export)]
+#[serde(rename_all = "camelCase")]
+pub struct RoomServer {
+    /// `ws://` or `wss://`.
+    pub url: String,
+    /// The room bot's nick, when it is not the usual one.
+    pub bot: Option<String>,
+    /// Whether people without an account may join.
+    pub guests: bool,
+}
+
 /// This end's place in a room a LiveKit server carries.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]

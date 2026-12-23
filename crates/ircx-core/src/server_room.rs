@@ -54,6 +54,26 @@ impl VoiceSetting {
     }
 }
 
+/// The voice key's value for a room on `server`.
+pub(crate) fn voice_value(server: &ircx_ipc::RoomServer) -> Result<String, String> {
+    let url = server.url.trim();
+    let scheme_ok = url.starts_with("wss://") || url.starts_with("ws://");
+    if !scheme_ok || url.len() <= "wss://".len() || url.contains(char::is_whitespace) {
+        return Err("The server's address has to start with wss:// (or ws:// on a test network)".into());
+    }
+    let mut value = format!("livekit={url}");
+    if let Some(bot) = server.bot.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+        if bot.contains(char::is_whitespace) || bot.starts_with(['#', ':']) {
+            return Err(format!("{bot} is not a nick"));
+        }
+        value.push_str(&format!(" bot={bot}"));
+    }
+    if server.guests {
+        value.push_str(" guests");
+    }
+    Ok(value)
+}
+
 /// Someone else in the room, as LiveKit has them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerPerson {
@@ -722,6 +742,35 @@ fn unb64(text: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_op_writes_what_the_voice_key_reads() {
+        let server = ircx_ipc::RoomServer {
+            url: " wss://lk.example ".into(),
+            bot: Some("rooms2".into()),
+            guests: true,
+        };
+        let value = voice_value(&server).unwrap();
+        assert_eq!(value, "livekit=wss://lk.example bot=rooms2 guests");
+        assert_eq!(
+            VoiceSetting::parse(&value),
+            VoiceSetting {
+                livekit: Some("wss://lk.example".into()),
+                bot: Some("rooms2".into()),
+                guests: true,
+            }
+        );
+        let plain = ircx_ipc::RoomServer {
+            url: "ws://127.0.0.1:7880".into(),
+            bot: Some(" ".into()),
+            guests: false,
+        };
+        assert_eq!(voice_value(&plain).unwrap(), "livekit=ws://127.0.0.1:7880");
+        for url in ["https://lk.example", "wss://", "wss://a b"] {
+            let bad = ircx_ipc::RoomServer { url: url.into(), ..plain.clone() };
+            assert!(voice_value(&bad).is_err(), "{url}");
+        }
+    }
 
     #[test]
     fn the_voice_key_reads_its_words() {

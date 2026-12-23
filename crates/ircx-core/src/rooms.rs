@@ -12,8 +12,9 @@ use ircx_ipc::{CallTrust, IrcxEvent, MessageKind, RoomLink, RoomPerson, Sender, 
 use ircx_proto::{Message, MessageBuilder};
 use uuid::Uuid;
 
-use crate::call::{self, Signal, CONTEXT_TAG, ROOM_KEY, VOICE_KEY};
+use crate::call::{self, Signal, CONTEXT_TAG, DEFAULT_BOT, ROOM_KEY, VOICE_KEY};
 use crate::calls::Unsealed;
+use crate::server_room::{Server, VoiceSetting};
 use crate::session::{Action, SessionState};
 
 /// Everyone else a room may hold: five people in all.
@@ -29,9 +30,9 @@ const MEET_WITHIN: Duration = Duration::from_secs(5);
 
 pub(crate) struct RoomRecord {
     /// What the media goes by.
-    id: String,
-    channel: String,
-    key: String,
+    pub(crate) id: String,
+    pub(crate) channel: String,
+    pub(crate) key: String,
     muted: bool,
     deafened: bool,
     muted_before_deafened: bool,
@@ -41,6 +42,8 @@ pub(crate) struct RoomRecord {
     /// People in the room with no link yet, by folded nick: their nick, and
     /// when this end offers if they have not.
     waiting: Vec<(String, String, Instant)>,
+    /// Set when a LiveKit server carries the room instead of links.
+    pub(crate) server: Option<Server>,
 }
 
 struct Link {
@@ -76,6 +79,21 @@ impl SessionState {
             return None;
         }
         let joined = self.room.as_ref().filter(|room| room.key == key);
+        if let Some(server) = joined.and_then(|room| room.server.as_ref()) {
+            let mut people = self.server_people(server);
+            people.sort_by_key(|person| self.fold(&person.nick));
+            let room = joined?;
+            return Some(VoiceRoom {
+                network: self.config.network.clone(),
+                channel: channel.name.clone(),
+                people,
+                joined: true,
+                muted: room.muted,
+                deafened: room.deafened,
+                camera: room.camera,
+                server: Some(self.server_state(server)),
+            });
+        }
         let mut people: Vec<RoomPerson> = self
             .in_room(key)
             .into_iter()
@@ -95,6 +113,7 @@ impl SessionState {
                     code: link
                         .and_then(|link| link.key.as_deref())
                         .and_then(|key| self.code_with(key)),
+                    guest: false,
                 }
             })
             .collect();
@@ -107,6 +126,7 @@ impl SessionState {
             muted: joined.is_some_and(|room| room.muted),
             deafened: joined.is_some_and(|room| room.deafened),
             camera: joined.is_some_and(|room| room.camera),
+            server: None,
         })
     }
 
@@ -168,17 +188,28 @@ impl SessionState {
         }
     }
 
-    /// Gives a channel a voice room, or takes it away. Only ops may.
-    pub fn set_channel_voice(&mut self, channel: &str, on: bool) -> Result<(), String> {
+    /// Gives a channel a voice room, peer to peer or on `server`, or takes it
+    /// away. Only ops may.
+    pub fn set_channel_voice(
+        &mut self,
+        channel: &str,
+        on: bool,
+        server: Option<&ircx_ipc::RoomServer>,
+    ) -> Result<(), String> {
         if !self.metadata_enabled() {
             return Err(format!(
                 "{} does not support voice rooms, which need draft/metadata-2",
                 self.network_name()
             ));
         }
-        match on {
-            true => self.send_command("METADATA", &[channel, "SET", VOICE_KEY, "1"]),
-            false => self.send_command("METADATA", &[channel, "SET", VOICE_KEY]),
+        let value = match (on, server) {
+            (false, _) => None,
+            (true, None) => Some("1".to_string()),
+            (true, Some(server)) => Some(crate::server_room::voice_value(server)?),
+        };
+        match value {
+            Some(value) => self.send_command("METADATA", &[channel, "SET", VOICE_KEY, &value]),
+            None => self.send_command("METADATA", &[channel, "SET", VOICE_KEY]),
         }
         Ok(())
     }
@@ -209,10 +240,31 @@ impl SessionState {
                 "{name} is secret or private, and ircx cannot join voice rooms there yet"
             ));
         }
-        if self.metadata(&name, VOICE_KEY).is_none() {
+        let Some(setting) = self.metadata(&name, VOICE_KEY).map(VoiceSetting::parse) else {
             return Err(format!("{name} has no voice room"));
-        }
+        };
         if self.room.as_ref().is_some_and(|room| room.key == key) {
+            return Ok(());
+        }
+        if setting.livekit.is_some() {
+            self.leave_room(None);
+            self.hold_others(None);
+            let bot = setting.bot.unwrap_or_else(|| DEFAULT_BOT.to_string());
+            self.set_own_metadata(ROOM_KEY, Some(&name));
+            self.ask_for_token(&bot, &name);
+            self.room = Some(RoomRecord {
+                id: Uuid::new_v4().simple().to_string(),
+                channel: name,
+                key,
+                muted: false,
+                deafened: false,
+                muted_before_deafened: false,
+                camera: false,
+                camera_problem: None,
+                links: Vec::new(),
+                waiting: Vec::new(),
+                server: Some(Server::new(bot)),
+            });
             return Ok(());
         }
         let present = self.in_room(&key);
@@ -239,6 +291,7 @@ impl SessionState {
             camera_problem: None,
             links: Vec::new(),
             waiting: Vec::new(),
+            server: None,
         };
         for nick in present {
             let link = new_link(&nick, self.fold(&nick), true);
@@ -320,6 +373,9 @@ impl SessionState {
 
     /// The key the room link to a folded nick was sealed with.
     pub(crate) fn room_key_of(&self, folded: &str) -> Option<Vec<u8>> {
+        if let Some(key) = self.server_key_of(folded) {
+            return Some(key);
+        }
         self.room
             .as_ref()?
             .links
@@ -331,6 +387,7 @@ impl SessionState {
 
     /// Weighs each link's key against the known keys again.
     pub(crate) fn retrust_room(&mut self) {
+        self.retrust_server();
         let Some(room) = self.room.as_mut() else {
             return;
         };
@@ -419,6 +476,7 @@ impl SessionState {
 
     /// Who is talking, by link, as the media hears it.
     pub fn room_speaking(&mut self, links: &[String]) -> Vec<Action> {
+        self.server_speaking(links);
         if let Some(room) = self.room.as_mut() {
             for link in &mut room.links {
                 link.speaking = links.contains(&link.id);
@@ -428,6 +486,11 @@ impl SessionState {
     }
 
     pub(crate) fn expire_room(&mut self, now: Instant) {
+        if self.room.as_ref().is_some_and(|room| room.server.is_some()) {
+            self.expire_server(now);
+            self.refresh_voice_rooms();
+            return;
+        }
         let due: Vec<String> = self
             .room
             .iter()
@@ -536,7 +599,7 @@ impl SessionState {
             return;
         };
         let folded = self.fold(&sender.nick);
-        let Some(room) = self.room.as_ref() else {
+        let Some(room) = self.room.as_ref().filter(|room| room.server.is_none()) else {
             return;
         };
         if room.key != self.fold(context)
@@ -609,9 +672,16 @@ impl SessionState {
             .get(&room.key)
             .is_some_and(|channel| channel.joined)
             && self.metadata(&room.channel, VOICE_KEY).is_some();
-        if !channel_ok {
+        let server_gone = room.server.is_some()
+            && self
+                .metadata(&room.channel, VOICE_KEY)
+                .is_none_or(|value| VoiceSetting::parse(value).livekit.is_none());
+        if !channel_ok || server_gone {
             let note = format!("Left the voice room in {}", room.channel);
             self.leave_room(Some(note));
+            return;
+        }
+        if room.server.is_some() {
             return;
         }
         let present: Vec<String> = self
@@ -881,8 +951,14 @@ mod tests {
     fn an_op_opts_a_channel_in_and_out() {
         let mut session = with_rooms();
         session.drain();
-        session.set_channel_voice("#dev", true).unwrap();
-        session.set_channel_voice("#dev", false).unwrap();
+        session.set_channel_voice("#dev", true, None).unwrap();
+        session.set_channel_voice("#dev", false, None).unwrap();
+        let server = ircx_ipc::RoomServer {
+            url: "wss://lk.example".into(),
+            bot: None,
+            guests: true,
+        };
+        session.set_channel_voice("#dev", true, Some(&server)).unwrap();
         let lines: Vec<String> = session
             .drain()
             .into_iter()
@@ -896,6 +972,7 @@ mod tests {
             vec![
                 format!("METADATA #dev SET {VOICE_KEY} 1"),
                 format!("METADATA #dev SET {VOICE_KEY}"),
+                format!("METADATA #dev SET {VOICE_KEY} :livekit=wss://lk.example guests"),
             ]
         );
     }
@@ -903,7 +980,7 @@ mod tests {
     #[test]
     fn without_metadata_a_channel_cannot_get_a_room() {
         let mut session = session();
-        assert!(session.set_channel_voice("#dev", true).is_err());
+        assert!(session.set_channel_voice("#dev", true, None).is_err());
     }
 
     mod signalling {

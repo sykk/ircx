@@ -97,6 +97,24 @@ impl Context {
     }
 
     #[cfg(feature = "calls")]
+    fn start_server_room(&self, id: String, channel: String, url: String, token: String, placeholder: Vec<u8>) {
+        let (control, commands) = mpsc::unbounded_channel();
+        let join = room::ServerJoin {
+            url,
+            token,
+            placeholder,
+        };
+        tokio::spawn(room::run_server_room(
+            self.call_settings(),
+            (self.network.clone(), channel),
+            join,
+            self.own_inbox.clone(),
+            commands,
+        ));
+        self.running_rooms().insert(id, control);
+    }
+
+    #[cfg(feature = "calls")]
     fn tell_room(&self, id: &str, control: room::RoomControl) {
         if let Some(room) = self.running_rooms().get(id) {
             let _ = room.send(control);
@@ -307,6 +325,16 @@ impl Context {
                 Action::CloseRoom { room } => {
                     self.running_rooms().remove(&room);
                 }
+                #[cfg(feature = "calls")]
+                Action::OpenServerRoom {
+                    room,
+                    channel,
+                    url,
+                    token,
+                    placeholder,
+                } => self.start_server_room(room, channel, url, token, placeholder),
+                #[cfg(feature = "calls")]
+                Action::RoomKey { room, key } => self.tell_room(&room, room::RoomControl::Key(key)),
                 Action::Close => control = Control::Stop,
             }
         }

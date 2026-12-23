@@ -19,6 +19,16 @@ pub(crate) enum RoomControl {
     Muted(bool),
     Deafened(bool),
     Camera(bool),
+    /// A LiveKit room's key.
+    #[cfg_attr(not(feature = "livekit"), allow(dead_code))]
+    Key(Vec<u8>),
+}
+
+#[cfg_attr(not(feature = "livekit"), allow(dead_code))]
+pub(crate) struct ServerJoin {
+    pub(crate) url: String,
+    pub(crate) token: String,
+    pub(crate) placeholder: Vec<u8>,
 }
 
 pub(super) async fn run_room(
@@ -127,10 +137,126 @@ pub(super) async fn run_room(
                     camera = None;
                     media.set_camera(None);
                 }
+                Some(RoomControl::Key(_)) => {}
                 None => return,
             },
         }
     }
+}
+
+/// A room a LiveKit server carries: the same devices and camera, and the
+/// server in place of the links.
+#[cfg(feature = "livekit")]
+pub(super) async fn run_server_room(
+    settings: ircx_ipc::CallSettings,
+    shown_as: (NetworkId, String),
+    join: ServerJoin,
+    inbox: mpsc::WeakSender<SessionCommand>,
+    mut commands: mpsc::UnboundedReceiver<RoomControl>,
+) {
+    use ircx_media::server::{start_server, ServerEvent, ServerSetup};
+
+    let (input, output) = (settings.input, settings.output);
+    let opened = tokio::task::spawn_blocking(|| devices::open(input, output)).await;
+    let (ports, mut sound) = match opened {
+        Ok(Ok(opened)) => opened,
+        Ok(Err(error)) => {
+            report(&inbox, failed(Some(error.to_string()))).await;
+            return;
+        }
+        Err(_) => {
+            report(&inbox, failed(Some("the sound devices did not open".into()))).await;
+            return;
+        }
+    };
+    let chosen_camera = settings.camera.clone();
+    let mut camera: Option<OpenCamera> = None;
+    let (camera_gone, mut gone) = mpsc::unbounded_channel::<Arc<()>>();
+    let (screen, mut shown) = mpsc::channel::<Shown>(8);
+    let picture_of = shown_as.clone();
+    tokio::spawn(async move {
+        while let Some(Shown { peer, frame }) = shown.recv().await {
+            call_video::show(&picture_of, false, Some(peer), frame);
+        }
+    });
+
+    let (events, mut happened) = mpsc::unbounded_channel();
+    let setup = ServerSetup {
+        url: join.url,
+        token: join.token,
+        placeholder_key: join.placeholder,
+        screen,
+    };
+    let media = start_server(setup, ports, events);
+
+    loop {
+        tokio::select! {
+            event = happened.recv() => {
+                let command = match event {
+                    Some(ServerEvent::Connected { identity, joined_at }) => {
+                        SessionCommand::RoomServerJoined { identity, joined_at }
+                    }
+                    Some(ServerEvent::People(people)) => SessionCommand::RoomPeople {
+                        people: people
+                            .into_iter()
+                            .map(|p| crate::ServerPerson {
+                                identity: p.identity,
+                                name: p.name,
+                                joined_at: p.joined_at,
+                            })
+                            .collect(),
+                    },
+                    Some(ServerEvent::Speaking { peers, .. }) => SessionCommand::RoomSpeaking { links: peers },
+                    Some(ServerEvent::MayTalk(may)) => SessionCommand::RoomMayTalk { may },
+                    Some(ServerEvent::Ended { problem }) => {
+                        report(&inbox, failed(problem)).await;
+                        return;
+                    }
+                    None => return,
+                };
+                report(&inbox, command).await;
+            }
+            Some(text) = sound.trouble() => {
+                report(&inbox, SessionCommand::RoomNote { text }).await;
+            }
+            Some(which) = gone.recv() => {
+                if camera.as_ref().is_some_and(|camera| Arc::ptr_eq(&camera.which, &which)) {
+                    camera = None;
+                    media.set_camera(None);
+                    let problem = "Your camera stopped, so the room goes on without your picture";
+                    report(&inbox, camera_failed(problem.into())).await;
+                }
+            }
+            control = commands.recv() => match control {
+                Some(RoomControl::Muted(muted)) => media.set_muted(muted),
+                Some(RoomControl::Deafened(deafened)) => media.set_deafened(deafened),
+                Some(RoomControl::Key(key)) => media.set_key(key),
+                Some(RoomControl::Camera(true)) if camera.is_none() => {
+                    camera = open_camera(&shown_as, chosen_camera.clone(), &inbox, &camera_gone, camera_failed).await;
+                    media.set_camera(camera.as_mut().and_then(|camera| camera.frames.take()));
+                }
+                Some(RoomControl::Camera(false)) => {
+                    camera = None;
+                    media.set_camera(None);
+                }
+                Some(_) => {}
+                None => return,
+            },
+        }
+    }
+}
+
+/// This build cannot join a LiveKit room.
+#[cfg(not(feature = "livekit"))]
+pub(super) async fn run_server_room(
+    _settings: ircx_ipc::CallSettings,
+    _shown_as: (NetworkId, String),
+    _join: ServerJoin,
+    inbox: mpsc::WeakSender<SessionCommand>,
+    _commands: mpsc::UnboundedReceiver<RoomControl>,
+) {
+    let problem = "this build of ircx cannot join rooms a LiveKit server carries".to_string();
+    report(&inbox, failed(Some(problem))).await;
 }
 
 fn camera_failed(problem: String) -> SessionCommand {

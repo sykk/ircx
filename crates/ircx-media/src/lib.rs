@@ -11,6 +11,8 @@ mod handshake;
 mod peer;
 pub mod player;
 mod resample;
+#[cfg(feature = "livekit")]
+pub mod server;
 mod speech;
 mod stun;
 mod tones;

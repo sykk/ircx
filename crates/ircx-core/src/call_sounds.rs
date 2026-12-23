@@ -555,9 +555,11 @@ mod tests {
                     video: None,
                     trust: None,
                     code: None,
+                    guest: false,
                 })
                 .collect(),
             joined,
+            server: None,
             muted: false,
             deafened: false,
             camera: false,

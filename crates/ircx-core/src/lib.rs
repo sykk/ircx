@@ -27,6 +27,8 @@ mod read_marker;
 pub(crate) mod rooms;
 mod sasl;
 mod scram;
+#[cfg(feature = "calls")]
+mod server_room;
 mod session;
 mod sts;
 mod task;
@@ -43,6 +45,8 @@ pub use session::{
     Action, PageBack, Restored, SaslCredentials, SessionConfig, SessionState, SERVER_TARGET,
 };
 pub use task::{spawn_network, ArchiveWrites, NetworkHandle, SessionCommand};
+#[cfg(feature = "calls")]
+pub use server_room::ServerPerson;
 #[cfg(feature = "dcc")]
 pub use transfers::{TransferEndpoint, TransferJob};
 

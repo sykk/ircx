@@ -218,6 +218,21 @@ pub enum Action {
     CloseRoom {
         room: String,
     },
+    /// Join a LiveKit room with the token its bot gave, sending nothing until
+    /// `RoomKey` says what to encrypt with.
+    #[cfg(feature = "calls")]
+    OpenServerRoom {
+        room: String,
+        channel: String,
+        url: String,
+        token: String,
+        placeholder: Vec<u8>,
+    },
+    #[cfg(feature = "calls")]
+    RoomKey {
+        room: String,
+        key: Vec<u8>,
+    },
     /// Close the connection and stop retrying.
     Close,
 }

@@ -331,10 +331,12 @@ pub async fn set_channel_voice(
     network: NetworkId,
     channel: TargetName,
     on: bool,
+    server: Option<ircx_ipc::RoomServer>,
 ) -> Result<(), String> {
     app.ask(&network, |reply| SessionCommand::SetChannelVoice {
         channel,
         on,
+        server,
         reply,
     })
     .await?

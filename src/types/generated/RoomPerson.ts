@@ -15,4 +15,8 @@ trust: CallTrust | null,
 /**
  * The code to read to them, once their key is known.
  */
-code: string | null, };
+code: string | null, 
+/**
+ * In a LiveKit room without an account.
+ */
+guest: boolean, };

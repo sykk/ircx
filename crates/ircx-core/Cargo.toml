@@ -7,13 +7,16 @@ repository.workspace = true
 build = "build.rs"
 
 [features]
-default = ["dcc", "calls"]
+default = ["dcc", "calls", "livekit"]
 # DCC file transfers: the handshake, the session's record of each transfer,
 # and the task that moves the bytes.
 dcc = ["ircx-net/dcc"]
 # Voice and video calls: the signalling, the session's record of each call,
 # and the media behind it.
 calls = ["dep:ircx-media", "dep:chrono"]
+# Voice rooms a LiveKit server carries, through its SDK and prebuilt
+# libwebrtc.
+livekit = ["calls", "ircx-media/livekit"]
 
 [dependencies]
 ircx-proto.workspace = true

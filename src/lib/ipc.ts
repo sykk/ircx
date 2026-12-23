@@ -24,6 +24,7 @@ import type {
   NetworkConfig,
   PageBackOutcome,
   Query,
+  RoomServer,
   RingRules,
   SearchHit,
   SearchRequest,
@@ -236,8 +237,12 @@ export const ipc = {
   setRoomDeafened: (network: string, deafened: boolean) =>
     invoke<void>("set_room_deafened", { network, deafened }),
   /** Gives a channel a voice room or takes it away; the server lets only ops. */
-  setChannelVoice: (network: string, channel: string, on: boolean) =>
-    invoke<void>("set_channel_voice", { network, channel, on }),
+  setChannelVoice: (
+    network: string,
+    channel: string,
+    on: boolean,
+    server: RoomServer | null = null,
+  ) => invoke<void>("set_channel_voice", { network, channel, on, server }),
   /** Where received files land and what this client can say about reaching it. */
   transferSettings: () => invoke<TransferSettings>("transfer_settings"),
   setTransferSettings: (settings: TransferSettings) =>

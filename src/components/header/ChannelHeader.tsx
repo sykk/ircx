@@ -11,6 +11,7 @@ import type { ViewId } from "@/store/types";
 import { useAnnounce } from "@/hooks/useAnnounce";
 import { ClosePaneButton } from "./ClosePaneButton";
 import { HeaderButton } from "./HeaderButton";
+import { VoiceSetup } from "./VoiceSetup";
 import { CatchUpIcon, ChevronIcon } from "./icons";
 
 export function ChannelHeader({
@@ -51,6 +52,7 @@ export function ChannelHeader({
   const [menuOpen, setMenuOpen] = useState(false);
   const [topicExpanded, setTopicExpanded] = useState(false);
   const [inviting, setInviting] = useState(false);
+  const [settingVoice, setSettingVoice] = useState(false);
   const [invitee, setInvitee] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [topicError, setTopicError] = useState<string | null>(null);
@@ -62,6 +64,7 @@ export function ChannelHeader({
   function closeMenu() {
     setMenuOpen(false);
     setInviting(false);
+    setSettingVoice(false);
     setError(null);
   }
 
@@ -162,7 +165,9 @@ export function ChannelHeader({
                 aria-label={`${channel.name} actions`}
                 className="absolute top-full right-0 z-20 mt-1 w-64 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--surface-overlay)] p-1 shadow-[var(--shadow-overlay)]"
               >
-                {inviting ? (
+                {settingVoice ? (
+                  <VoiceSetup network={channel.network} channel={channel.name} onDone={closeMenu} />
+                ) : inviting ? (
                   <form onSubmit={invite} className="p-1">
                     <div className="flex gap-1">
                       <input
@@ -211,8 +216,12 @@ export function ChannelHeader({
                       <MenuItem
                         onClick={() => {
                           setError(null);
+                          if (!hasVoice) {
+                            setSettingVoice(true);
+                            return;
+                          }
                           ipc
-                            .setChannelVoice(channel.network, channel.name, !hasVoice)
+                            .setChannelVoice(channel.network, channel.name, false)
                             .then(closeMenu, (reason: unknown) => {
                               setError(
                                 typeof reason === "string"

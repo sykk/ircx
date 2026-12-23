@@ -57,6 +57,13 @@ impl Voice {
     /// Ten milliseconds from the microphone. Every second one completes a
     /// packet to send.
     pub(crate) fn capture(&mut self, frame: &[f32]) -> Option<Vec<u8>> {
+        let clean = self.clean(frame);
+        self.pack(&clean)
+    }
+
+    /// Ten milliseconds from the microphone with the echo taken out, silent
+    /// while muted.
+    pub(crate) fn clean(&mut self, frame: &[f32]) -> [f32; FRAME] {
         let mut clean = [0.0; FRAME];
         if self
             .processing
@@ -71,7 +78,7 @@ impl Voice {
             clean.fill(0.0);
         }
         self.own_speech.hear(Instant::now(), &clean);
-        self.pack(&clean)
+        clean
     }
 
     /// Ten milliseconds for a microphone that gives nothing. There is no sound

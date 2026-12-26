@@ -736,6 +736,11 @@ impl SessionState {
             outgoing: false,
             line: self.redact_incoming(&line),
         });
+        // The conversation and the archive are made from what is parsed.
+        let line = match self.is_own(&line) {
+            true => hide_told_to_service(&line),
+            false => line,
+        };
         match Message::parse(&line) {
             Ok(message) => self.handle(&message),
             // A line we cannot parse is the server's problem, not the user's.
@@ -749,13 +754,18 @@ impl SessionState {
     /// `echo-message` returns what the reader told a service, so their own
     /// lines are the ones that can hold a password.
     fn redact_incoming(&self, line: &str) -> String {
-        let (head, _) = split_head(line);
-        let source = head.split(' ').find_map(|word| word.strip_prefix(':'));
-        let nick = source.and_then(|source| source.split('!').next());
-        match nick.is_some_and(|nick| self.is_me(nick)) {
+        match self.is_own(line) {
             true => redact_echo(line),
             false => line.to_string(),
         }
+    }
+
+    /// Whether the server gives the reader as the source of this line.
+    fn is_own(&self, line: &str) -> bool {
+        let (head, _) = split_head(line);
+        let source = head.split(' ').find_map(|word| word.strip_prefix(':'));
+        let nick = source.and_then(|source| source.split('!').next());
+        nick.is_some_and(|nick| self.is_me(nick))
     }
 
     fn redact_registration(&self, line: &str) -> String {
@@ -1443,8 +1453,51 @@ fn redact_service_message(line: &str) -> Option<String> {
     if target.starts_with('#') || target.starts_with('&') {
         return None;
     }
-    let text = redact_service_text(text, target.eq_ignore_ascii_case("Serv"))?;
+    let text = redact_service_text(text, is_serv(target))?;
     Some(format!("{command} {target} :{text}"))
+}
+
+/// The services that take an account's password. Unlike the raw log, a
+/// conversation is what people read, so nothing said to anybody else is
+/// touched. ChanServ is left out: what it registers is a channel.
+/// `src/components/composer/commands.ts` has the same lists.
+const ACCOUNT_SERVICES: &[&str] = &["NickServ", "Serv", "UserServ", "AuthServ"];
+
+/// These go by a single letter, which only with their server is not a person.
+const ACCOUNT_SERVICES_BY_SERVER: &[&str] = &["Q", "X"];
+
+fn is_serv(target: &str) -> bool {
+    let (nick, _) = target.split_once('@').unwrap_or((target, ""));
+    nick.eq_ignore_ascii_case("Serv")
+}
+
+fn is_account_service(target: &str) -> bool {
+    match target.split_once('@') {
+        Some((nick, _)) => {
+            is_one_of(nick, ACCOUNT_SERVICES) || is_one_of(nick, ACCOUNT_SERVICES_BY_SERVER)
+        }
+        None => is_one_of(target, ACCOUNT_SERVICES),
+    }
+}
+
+/// `text` as the conversation and the archive get it: without the password, if
+/// it tells a service one.
+pub(crate) fn as_shown(target: &str, text: &str) -> String {
+    match is_account_service(target) {
+        true => redact_service_text(text, is_serv(target)),
+        false => None,
+    }
+    .unwrap_or_else(|| text.to_string())
+}
+
+/// The same for the reader's own line, as the server echoes it.
+fn hide_told_to_service(line: &str) -> String {
+    let (_, body) = split_head(line);
+    let target = body.split(' ').nth(1).unwrap_or_default();
+    match is_account_service(target) {
+        true => redact_echo(line),
+        false => line.to_string(),
+    }
 }
 
 fn redact_service_text(text: &str, to_serv: bool) -> Option<String> {
@@ -1663,5 +1716,75 @@ mod redaction {
         // Somebody else's message is only a message.
         let theirs = ":alice!~u@host PRIVMSG me :register for the trip";
         assert_eq!(logged(session.on_line(theirs)), [theirs]);
+    }
+
+    /// What is drawn is also what the archive keeps.
+    #[cfg(feature = "calls")]
+    #[test]
+    fn a_conversation_holds_no_password_told_to_a_service() {
+        use ircx_ipc::{ChatMessage, IrcxEvent};
+
+        fn drawn(actions: Vec<super::Action>) -> Vec<ChatMessage> {
+            let mut messages = Vec::new();
+            for action in actions {
+                if let super::Action::Emit(event) = action {
+                    match *event {
+                        IrcxEvent::MessagesAppended { messages: more, .. } => messages.extend(more),
+                        IrcxEvent::MessageUpdated { message } => messages.push(*message),
+                        _ => {}
+                    }
+                }
+            }
+            messages
+        }
+
+        for caps in ["echo-message", "echo-message labeled-response"] {
+            for (target, said, shown) in [
+                (
+                    "Serv",
+                    "nick identify hunter2",
+                    "nick identify <credentials>",
+                ),
+                ("NickServ", "identify hunter2", "identify <credentials>"),
+                (
+                    "Q@CServe.quakenet.org",
+                    "AUTH me hunter2",
+                    "AUTH <credentials>",
+                ),
+                ("alice", "register for the trip", "register for the trip"),
+                ("ChanServ", "register #ircx", "register #ircx"),
+            ] {
+                let mut session = crate::calls::tests::session();
+                session.caps.record_available(caps);
+                session.caps.ack(caps);
+
+                session.dispatch("#ircx", &format!("/msg {target} {said}"), None);
+                let actions = session.drain();
+                let sent = actions
+                    .iter()
+                    .find_map(|action| match action {
+                        super::Action::Send { line, .. } => Some(line.clone()),
+                        _ => None,
+                    })
+                    .expect("a line on the wire");
+                assert!(sent.ends_with(said), "the service gets it whole: {sent}");
+                let copies = drawn(actions);
+                assert_eq!(copies.len(), 1);
+                assert_eq!(copies[0].text, shown);
+
+                let (tags, body) = super::split_head(&sent);
+                let echoed = drawn(session.on_line(&format!("{tags}:me!~u@host {body}")));
+                assert_eq!(echoed.len(), 1, "{caps} {target}");
+                assert_eq!(echoed[0].id, copies[0].id, "the echo is the same message");
+                assert_eq!(echoed[0].text, shown);
+                assert!(echoed[0].raw.ends_with(shown));
+
+                // Sent from another client, so nothing here was waiting for it.
+                let elsewhere = drawn(session.on_line(&format!(":me!~u@host {body}")));
+                assert_eq!(elsewhere.len(), 1);
+                assert_eq!(elsewhere[0].text, shown);
+                assert!(elsewhere[0].raw.ends_with(shown));
+            }
+        }
     }
 }

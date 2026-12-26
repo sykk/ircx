@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { ChatMessage } from "@/types";
+import { hadACredential } from "@/components/composer/commands";
 import { ipc } from "@/lib/ipc";
 import { nickColor } from "@/lib/nickColor";
 import { serverMsgid, useAppStore } from "@/store";
@@ -327,11 +328,14 @@ function FailureNotice({ message, run }: { message: ChatMessage; run: ChatMessag
   const [retrying, setRetrying] = useState(false);
   const detail = message.delivery.state === "failed" ? message.delivery.detail : "";
 
+  // A password was not kept, so that line has to be typed again.
+  const kept = run.filter((failed) => !hadACredential(failed));
+
   // In the order they were said, and one at a time.
   const retry = async () => {
     setRetrying(true);
     try {
-      for (const failed of run) {
+      for (const failed of kept) {
         await ipc.submitInput(failed.network, failed.target, failed.text);
       }
     } finally {
@@ -349,15 +353,18 @@ function FailureNotice({ message, run }: { message: ChatMessage; run: ChatMessag
           ? `Not sent — ${detail}`
           : `${run.length} messages were not sent — ${detail}`}
       </span>
-      <button
-        type="button"
-        onClick={retry}
-        disabled={retrying}
-        className="underline"
-        style={{ color: "var(--accent)" }}
-      >
-        {retrying ? "Retrying" : "Retry"}
-      </button>
+      {kept.length < run.length && <span>Type the password again to send it.</span>}
+      {kept.length > 0 && (
+        <button
+          type="button"
+          onClick={retry}
+          disabled={retrying}
+          className="underline"
+          style={{ color: "var(--accent)" }}
+        >
+          {retrying ? "Retrying" : "Retry"}
+        </button>
+      )}
     </div>
   );
 }

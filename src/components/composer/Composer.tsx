@@ -105,8 +105,9 @@ function ComposerFor({
   /** Where the next picked emoji goes while the picker stays open. */
   const emojiCaretRef = useRef<number | null>(null);
 
-  // A line being looked at is not a draft.
-  const draft = recall.pending ?? value;
+  // A line being looked at is not a draft, and a password is not one to keep.
+  const typed = recall.pending ?? value;
+  const draft = carriesACredential(typed, target) ? "" : typed;
 
   useEffect(() => {
     draftRef.current = draft;
@@ -268,7 +269,7 @@ function ComposerFor({
     stopTyping();
     // Everything submitted is recallable, refusals included: a line the server
     // would not take is exactly one worth getting back to fix.
-    if (carriesACredential(text)) recall.reset();
+    if (carriesACredential(text, target)) recall.reset();
     else recall.remember(text);
     void ipc.setDraft(network, target, "");
 

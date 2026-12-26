@@ -3,7 +3,9 @@ use ircx_proto::{MessageBuilder, MAX_MESSAGE_BYTES};
 use uuid::Uuid;
 
 use crate::multiline;
-use crate::session::{build, Action, AwaySource, SaslCredentials, SessionState, SERVER_TARGET};
+use crate::session::{
+    as_shown, build, Action, AwaySource, SaslCredentials, SessionState, SERVER_TARGET,
+};
 use crate::text;
 
 mod account;
@@ -508,7 +510,7 @@ impl SessionState {
                     };
                     let ticket = self.send_line(closing.to_line());
 
-                    let mut message = self.local_message(&filed, kind, text);
+                    let mut message = self.local_message(&filed, kind, as_shown(target, &text));
                     message.reply_to = parent.map(str::to_string);
                     message.delivery = Delivery::Pending;
                     self.track_pending(ticket, label, message.clone());
@@ -543,7 +545,7 @@ impl SessionState {
             let Ok(line) = builder.build() else { continue };
             let ticket = self.send_line(line.to_line());
 
-            let mut message = self.local_message(&filed, kind, piece);
+            let mut message = self.local_message(&filed, kind, as_shown(target, &piece));
             message.reply_to = parent.map(str::to_string);
             // Queued is not sent.
             message.delivery = Delivery::Pending;

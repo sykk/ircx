@@ -1,9 +1,46 @@
 import { ipc } from "@/lib/ipc";
+import type { ChatMessage } from "@/types";
 
-/** The commands ircx knows, in one place. */
-/** Whether what was typed carries a secret in it. */
-export function carriesACredential(input: string): boolean {
-  return /^\/oper(\s|$)/i.test(input.trim());
+/** The services that take an account's password, as `session.rs` lists them. */
+const ACCOUNT_SERVICE = /^(?:(?:nickserv|serv|userserv|authserv)(?:@.*)?|[qx]@.*)$/i;
+
+/** What a service is told a password with, once Serv's word for NickServ is
+ * past. A space after it is where the password starts. */
+const CREDENTIAL_VERB =
+  /^(?:identify|id|register|saregister|setpass|passwd|password|resetpass|ghost|release|regain|login|auth)\s/i;
+const SERV_ACCOUNT_GROUP = /^(?:nick|nickserv|ns|account|n)\s+/i;
+
+function tellsAServiceASecret(target: string, text: string): boolean {
+  if (!ACCOUNT_SERVICE.test(target)) return false;
+  const said = text.trimStart();
+  const isServ = /^serv(?:@|$)/i.test(target);
+  return CREDENTIAL_VERB.test(isServ ? said.replace(SERV_ACCOUNT_GROUP, "") : said);
+}
+
+/** Whether what was typed in this conversation carries a secret in it, so that
+ * it is neither recalled nor kept as a draft. */
+export function carriesACredential(input: string, target: string): boolean {
+  const typed = input.trimStart();
+  if (!typed.startsWith("/")) return tellsAServiceASecret(target, typed);
+  if (/^\/oper(\s|$)/i.test(typed)) return true;
+
+  const told = /^\/(?:msg|notice|query)\s+(\S+)\s+([^]*)$/i.exec(typed);
+  if (told) return tellsAServiceASecret(told[1]!, told[2]!);
+
+  const line = /^\/(?:raw|quote)\s+([^]*)$/i.exec(typed)?.[1];
+  if (line === undefined) return false;
+  if (/^(?:pass|oper|authenticate|register)\s/i.test(line)) return true;
+  const message = /^(?:privmsg|notice)\s+(\S+)\s+:?([^]*)$/i.exec(line);
+  if (message) return tellsAServiceASecret(message[1]!, message[2]!);
+  const service = /^(nickserv|ns|serv)\s+:?([^]*)$/i.exec(line);
+  if (!service) return false;
+  return tellsAServiceASecret(/^serv$/i.test(service[1]!) ? "Serv" : "NickServ", service[2]!);
+}
+
+/** Whether the core took a password out of this message, which leaves nothing
+ * to send again. */
+export function hadACredential(message: ChatMessage): boolean {
+  return message.sender.isSelf && message.text.endsWith(" <credentials>");
 }
 
 export interface SlashCommand {

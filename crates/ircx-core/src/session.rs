@@ -734,7 +734,7 @@ impl SessionState {
         self.emit(IrcxEvent::RawLine {
             network: self.config.network.clone(),
             outgoing: false,
-            line: line.clone(),
+            line: self.redact_incoming(&line),
         });
         match Message::parse(&line) {
             Ok(message) => self.handle(&message),
@@ -744,6 +744,18 @@ impl SessionState {
         #[cfg(feature = "calls")]
         self.refresh_voice_rooms();
         self.drain()
+    }
+
+    /// `echo-message` returns what the reader told a service, so their own
+    /// lines are the ones that can hold a password.
+    fn redact_incoming(&self, line: &str) -> String {
+        let (head, _) = split_head(line);
+        let source = head.split(' ').find_map(|word| word.strip_prefix(':'));
+        let nick = source.and_then(|source| source.split('!').next());
+        match nick.is_some_and(|nick| self.is_me(nick)) {
+            true => redact_echo(line),
+            false => line.to_string(),
+        }
     }
 
     fn redact_registration(&self, line: &str) -> String {
@@ -1328,12 +1340,58 @@ pub(crate) fn build(command: &str, params: &[&str]) -> Option<String> {
 
 /// What somebody tells a service to prove who they are.
 const CREDENTIAL_VERBS: &[&str] = &[
-    "identify", "id", "register", "setpass", "ghost", "release", "regain", "login", "auth",
+    "identify",
+    "id",
+    "register",
+    "saregister",
+    "setpass",
+    "passwd",
+    "password",
+    "resetpass",
+    "ghost",
+    "release",
+    "regain",
+    "login",
+    "auth",
 ];
+
+/// What Serv, one service in front of the others, calls NickServ.
+const SERV_ACCOUNT_GROUPS: &[&str] = &["nick", "nickserv", "ns", "account", "n"];
+
+fn is_one_of(word: &str, words: &[&str]) -> bool {
+    words.iter().any(|known| word.eq_ignore_ascii_case(known))
+}
+
+/// Splits off the tags and the source, which say nothing about the command.
+fn split_head(line: &str) -> (&str, &str) {
+    let mut body = line;
+    for mark in ['@', ':'] {
+        if body.starts_with(mark) {
+            body = body.split_once(' ').map_or("", |(_, rest)| rest);
+            body = body.trim_start_matches(' ');
+        }
+    }
+    line.split_at(line.len() - body.len())
+}
 
 /// The raw log is a UI surface, so what is only ever a password does not reach
 /// it.
 fn redact(line: &str) -> String {
+    let (head, body) = split_head(line);
+    format!("{head}{}", redact_command(body))
+}
+
+/// The same for the reader's own message, sent back by the server. Only
+/// messages: what the server adds to its other commands is no secret.
+fn redact_echo(line: &str) -> String {
+    let (head, body) = split_head(line);
+    match redact_service_message(body) {
+        Some(body) => format!("{head}{body}"),
+        None => line.to_string(),
+    }
+}
+
+fn redact_command(line: &str) -> String {
     let Some((command, rest)) = line.split_once(' ') else {
         return line.to_string();
     };
@@ -1363,6 +1421,14 @@ fn redact(line: &str) -> String {
             false => format!("{command} {channels} <credentials>"),
         };
     }
+    // `/NS IDENTIFY` and the like, which some servers take as commands.
+    let to_serv = command.eq_ignore_ascii_case("SERV");
+    if to_serv || is_one_of(command, &["NICKSERV", "NS"]) {
+        return match redact_service_text(rest.trim_start_matches(':'), to_serv) {
+            Some(text) => format!("{command} {text}"),
+            None => line.to_string(),
+        };
+    }
     redact_service_message(line).unwrap_or_else(|| line.to_string())
 }
 
@@ -1377,16 +1443,32 @@ fn redact_service_message(line: &str) -> Option<String> {
     if target.starts_with('#') || target.starts_with('&') {
         return None;
     }
-    let (verb, secret) = text.split_once(' ')?;
-    let known = CREDENTIAL_VERBS
-        .iter()
-        .any(|candidate| verb.eq_ignore_ascii_case(candidate));
-    (known && !secret.is_empty()).then(|| format!("{command} {target} :{verb} <credentials>"))
+    let text = redact_service_text(text, target.eq_ignore_ascii_case("Serv"))?;
+    Some(format!("{command} {target} :{text}"))
+}
+
+fn redact_service_text(text: &str, to_serv: bool) -> Option<String> {
+    let (first, rest) = split_word(text);
+    let (group, verb, secret) = if to_serv && is_one_of(first, SERV_ACCOUNT_GROUPS) {
+        let (verb, secret) = split_word(rest);
+        (format!("{first} "), verb, secret)
+    } else {
+        (String::new(), first, rest)
+    };
+    (is_one_of(verb, CREDENTIAL_VERBS) && !secret.is_empty())
+        .then(|| format!("{group}{verb} <credentials>"))
+}
+
+/// The first word, and what follows it.
+fn split_word(text: &str) -> (&str, &str) {
+    let text = text.trim_start();
+    text.split_once(char::is_whitespace)
+        .map_or((text, ""), |(word, rest)| (word, rest.trim_start()))
 }
 
 #[cfg(test)]
 mod redaction {
-    use super::redact;
+    use super::{redact, redact_echo};
 
     #[test]
     fn keeps_a_line_that_carries_no_secret() {
@@ -1484,5 +1566,102 @@ mod redaction {
             "PRIVMSG nickserv :identify"
         );
         assert_eq!(redact("PRIVMSG nickserv :help"), "PRIVMSG nickserv :help");
+    }
+
+    /// Serv takes the service it stands in front of as its first word.
+    #[test]
+    fn takes_out_what_serv_was_told_for_nickserv() {
+        for (line, expected) in [
+            (
+                "PRIVMSG Serv :nick identify syk hunter2",
+                "PRIVMSG Serv :nick identify <credentials>",
+            ),
+            (
+                "PRIVMSG serv :NS  REGISTER hunter2",
+                "PRIVMSG serv :NS REGISTER <credentials>",
+            ),
+            (
+                "PRIVMSG Serv :account passwd hunter2 hunter3 hunter3",
+                "PRIVMSG Serv :account passwd <credentials>",
+            ),
+            (
+                "SERV nick identify syk hunter2",
+                "SERV nick identify <credentials>",
+            ),
+            ("NS identify syk hunter2", "NS identify <credentials>"),
+            (
+                "nickserv :register hunter2",
+                "nickserv register <credentials>",
+            ),
+        ] {
+            assert_eq!(redact(line), expected);
+        }
+        for line in [
+            "PRIVMSG Serv :nick identify",
+            "PRIVMSG Serv :nick help identify",
+            "PRIVMSG Serv :chan register #ircx",
+            "SERV chan register #ircx",
+            "PRIVMSG alice :nick register soon",
+        ] {
+            assert_eq!(redact(line), line);
+        }
+    }
+
+    /// `labeled-response` puts a tag in front of everything the reader sends.
+    #[test]
+    fn takes_out_credentials_behind_tags_and_a_source() {
+        assert_eq!(
+            redact("@label=ircx-1 PRIVMSG NickServ :identify hunter2"),
+            "@label=ircx-1 PRIVMSG NickServ :identify <credentials>"
+        );
+        assert_eq!(
+            redact("@label=ircx-1 PRIVMSG #ircx :identify yourself"),
+            "@label=ircx-1 PRIVMSG #ircx :identify yourself"
+        );
+    }
+
+    /// `echo-message` sends the reader's own line back, password and all.
+    #[test]
+    fn takes_out_credentials_the_server_echoes() {
+        assert_eq!(
+            redact_echo("@label=ircx-1 :syk!~u@host PRIVMSG Serv :nick identify hunter2"),
+            "@label=ircx-1 :syk!~u@host PRIVMSG Serv :nick identify <credentials>"
+        );
+        // With `extended-join`, what follows the channel is no key.
+        let join = ":syk!~u@host JOIN #ircx syk :Real Name";
+        assert_eq!(redact_echo(join), join);
+    }
+
+    /// What reaches the raw log from a session, both ways.
+    #[cfg(feature = "calls")]
+    #[test]
+    fn a_session_logs_no_password_it_sends_or_is_echoed() {
+        use ircx_ipc::IrcxEvent;
+
+        let logged = |actions: Vec<super::Action>| -> Vec<String> {
+            actions
+                .into_iter()
+                .filter_map(|action| match action {
+                    super::Action::Emit(event) => match *event {
+                        IrcxEvent::RawLine { line, .. } => Some(line),
+                        _ => None,
+                    },
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut session = crate::calls::tests::session();
+        session.send_line("@label=a PRIVMSG Serv :nick identify hunter2".into());
+        assert_eq!(
+            logged(session.drain()),
+            ["@label=a PRIVMSG Serv :nick identify <credentials>"]
+        );
+        assert_eq!(
+            logged(session.on_line("@label=a :me!~u@host PRIVMSG Serv :nick identify hunter2")),
+            ["@label=a :me!~u@host PRIVMSG Serv :nick identify <credentials>"]
+        );
+        // Somebody else's message is only a message.
+        let theirs = ":alice!~u@host PRIVMSG me :register for the trip";
+        assert_eq!(logged(session.on_line(theirs)), [theirs]);
     }
 }

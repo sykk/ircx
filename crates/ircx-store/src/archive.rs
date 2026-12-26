@@ -384,10 +384,7 @@ impl Store {
             tx.execute(&format!("DELETE FROM {table}"), [])?;
         }
         tx.commit()?;
-        // A delete leaves the rows in the file's free pages, where anybody
-        // reading the bytes still finds them and where the size on disk still
-        // counts them.
-        conn.execute_batch("VACUUM")?;
+        clear_what_was_deleted(&conn)?;
         Ok(())
     }
 
@@ -409,7 +406,7 @@ impl Store {
             params![network, target],
         )?;
         tx.commit()?;
-        conn.execute_batch("VACUUM")?;
+        clear_what_was_deleted(&conn)?;
         Ok(())
     }
 
@@ -425,9 +422,28 @@ impl Store {
         tx.execute("DELETE FROM messages WHERE network = ?1", params![network])?;
         tx.execute("DELETE FROM drafts WHERE network = ?1", params![network])?;
         tx.commit()?;
-        conn.execute_batch("VACUUM")?;
+        clear_what_was_deleted(&conn)?;
         Ok(())
     }
+}
+
+/// Takes what was deleted out of the file, where anybody reading the bytes
+/// would still find it and where the size on disk would still count it.
+fn clear_what_was_deleted(conn: &Connection) -> Result<(), StoreError> {
+    // The search indexes only note that a row is gone, and keep its words until
+    // their segments are merged.
+    for index in ["messages_fts", "messages_substr"] {
+        conn.execute(
+            &format!("INSERT INTO {index} ({index}) VALUES ('optimize')"),
+            [],
+        )?;
+    }
+    // The rows themselves are left in the file's free pages.
+    conn.execute_batch("VACUUM")?;
+    // And all of it is still in the write-ahead log. A reader in the middle of
+    // something puts this off to a later checkpoint, which is no failure.
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+    Ok(())
 }
 
 /// Takes the reactions, annotations and raised marks of the messages `owned`
@@ -540,5 +556,75 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].id, "2");
         assert_eq!(lines[0].text, "waves");
+    }
+
+    /// Whoever reads the bytes of the file is who a deletion is meant to keep
+    /// out, so these look there rather than ask the store.
+    #[test]
+    fn a_deleted_message_leaves_nothing_in_the_file() {
+        type Delete = fn(&Store);
+        let ways: [(&str, Delete); 3] = [
+            ("conversation", |store| {
+                store.delete_target("libera", "sable").unwrap()
+            }),
+            ("network", |store| {
+                store.delete_network_archive("libera").unwrap()
+            }),
+            ("everything", |store| store.delete_everything().unwrap()),
+        ];
+        for (what, delete) in ways {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("archive.db");
+            let store = Store::open_without_keyring(&path).unwrap();
+            let mut kept = said("kept", "#ircx", MessageKind::Privmsg, 0, "marmalade");
+            kept.network = "oftc".into();
+            store.append_messages(&[kept]).unwrap();
+            for (id, at) in [("1", 1), ("2", 2), ("3", 3)] {
+                store
+                    .append_messages(&[said(
+                        id,
+                        "sable",
+                        MessageKind::Privmsg,
+                        at,
+                        "xylophones here",
+                    )])
+                    .unwrap();
+            }
+            store
+                .set_draft("libera", "sable", "xylophones again")
+                .unwrap();
+            assert!(in_the_files(directory.path(), "xylophones"), "{what}");
+
+            delete(&store);
+
+            // With the archive still open, as it is when somebody deletes.
+            assert!(!in_the_files(directory.path(), "xylophones"), "{what}");
+            let found = |query: &str| {
+                store
+                    .search(&ircx_ipc::SearchRequest {
+                        query: query.into(),
+                        network: None,
+                        target: None,
+                        sender: None,
+                        after: None,
+                        limit: 10,
+                    })
+                    .unwrap()
+                    .len()
+            };
+            assert_eq!(found("xylophones"), 0, "{what}");
+            let left = usize::from(what != "everything");
+            assert_eq!(found("marmalade"), left, "{what}");
+            assert_eq!(found("rmala"), left, "{what}");
+        }
+    }
+
+    fn in_the_files(directory: &std::path::Path, word: &str) -> bool {
+        std::fs::read_dir(directory).unwrap().any(|entry| {
+            std::fs::read(entry.unwrap().path())
+                .unwrap()
+                .windows(word.len())
+                .any(|bytes| bytes == word.as_bytes())
+        })
     }
 }
